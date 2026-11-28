@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Color, CourseOut } from '../../types';
 import BuilderView from './BuilderView';
 import ColourHome from './ColourHome';
+import CourseView from './CourseView';
 import OverviewView from './OverviewView';
 
 /**
@@ -40,11 +41,7 @@ export default function RepertoireTab({ onOpenLearn }: { onOpenLearn: () => void
         </button>
       )}
       {course ? (
-        // Placeholder until the course player (Task 9)
-        <div>
-          <h3>{course.name}</h3>
-          <button type="button" className="link-button" onClick={() => setCourse(null)}>Back</button>
-        </div>
+        <CourseView key={course.id} course={course} onExit={() => setCourse(null)} />
       ) : mode === 'home' ? (
         <ColourHome color={color} onStart={setCourse}
           onOverview={() => setMode('overview')} onLearn={onOpenLearn} />

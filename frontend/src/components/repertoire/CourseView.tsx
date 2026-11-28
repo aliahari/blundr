@@ -1,0 +1,305 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Chessboard } from 'react-chessboard';
+import { Chess } from 'chess.js';
+import { ApiError, conflictsOf, getCourseStep, goDeeper, playCourseMove } from '../../services/api';
+import type { CourseConflict, CourseOut, CourseStep } from '../../types';
+import BoardWithPanel from '../BoardWithPanel';
+import { ExplanationBox } from '../LineReview';
+import ConflictDialog from './ConflictDialog';
+import { pct } from './cells';
+
+/**
+ * Playing a course (specs/features/02-openings/opening-course.md): the server
+ * hands out one step at a time from `line` (uci moves from the start). The
+ * opponent's replies play themselves; your new moves are shown with their
+ * explanation and an arrow, moves you know are asked without help until a
+ * wrong one. Off the spine you can swap to one of the other options.
+ */
+
+const BOARD_LIGHT = '#e9dcc3';
+const BOARD_DARK = '#8b6b4a';
+const OPPONENT_MS = 450;
+const BUSY_RETRY_MS = 1500;
+const BUSY_TRIES = 10;
+
+type Status = 'loading' | 'thinking' | 'ready' | 'error';
+
+/** "3.f4" or "3...exf4" for the move about to be played from `fen`. */
+function numberedMove(fen: string, san: string): string {
+  const [, turn, , , , full] = fen.split(' ');
+  return `${full}${turn === 'w' ? '.' : '...'}${san}`;
+}
+
+function lineSans(line: string[]): string {
+  const chess = new Chess();
+  return line.map((uci, i) => {
+    const m = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+    return i % 2 === 0 ? `${i / 2 + 1}. ${m.san}` : m.san;
+  }).join(' ');
+}
+
+function fenAfter(fen: string, uci: string): string {
+  const chess = new Chess(fen);
+  chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+  return chess.fen();
+}
+
+export default function CourseView({ course, onExit }: { course: CourseOut; onExit: () => void }) {
+  const [line, setLine] = useState<string[]>([]);
+  const [step, setStep] = useState<CourseStep | null>(null);
+  const [fen, setFen] = useState(new Chess().fen());
+  const [status, setStatus] = useState<Status>('loading');
+  const [error, setError] = useState<string | null>(null);
+  const [wrong, setWrong] = useState(false);
+  const [depth, setDepth] = useState(course.depth);
+  const [atCap, setAtCap] = useState(false);
+  const [pending, setPending] = useState<{ uci: string; conflicts: CourseConflict[] } | null>(null);
+  const run = useRef(0); // the latest request; older ones are dropped
+  const retry = useRef<() => void>(() => {});
+  const timer = useRef<number | undefined>(undefined);
+
+  /** One server call that answers with a step at `next`; a busy engine is retried. */
+  const fetchStep = useCallback(async (call: () => Promise<CourseStep>, next: string[], onConflict?: (c: CourseConflict[]) => void) => {
+    const id = ++run.current;
+    retry.current = () => { fetchStep(call, next, onConflict); };
+    setStatus('loading');
+    setError(null);
+    for (let tries = 1; ; tries++) {
+      try {
+        const s = await call();
+        if (id !== run.current) return;
+        setLine(next);
+        setStep(s);
+        setFen(s.fen);
+        setWrong(false);
+        setStatus('ready');
+        return;
+      } catch (err) {
+        if (id !== run.current) return;
+        if (err instanceof ApiError && err.status === 503 && tries < BUSY_TRIES) {
+          setStatus('thinking');
+          await new Promise((r) => window.setTimeout(r, BUSY_RETRY_MS));
+          if (id !== run.current) return;
+          continue;
+        }
+        const conflicts = conflictsOf(err);
+        if (conflicts && onConflict) {
+          setStatus('ready');
+          onConflict(conflicts);
+          return;
+        }
+        setError(err instanceof ApiError && err.status === 503
+          ? 'The engine is busy. Try again in a moment.'
+          : err instanceof Error ? err.message : "Couldn't load the next move.");
+        setStatus('error');
+        return;
+      }
+    }
+  }, []);
+
+  const load = useCallback((next: string[]) => {
+    fetchStep(() => getCourseStep(course.id, next), next);
+  }, [course.id, fetchStep]);
+
+  useEffect(() => {
+    load([]);
+    return () => { run.current++; window.clearTimeout(timer.current); };
+  }, [load]);
+
+  // The opponent's reply plays itself, then the next step is fetched
+  useEffect(() => {
+    if (status !== 'ready' || step?.kind !== 'theirs' || !step.move_uci) return;
+    const uci = step.move_uci;
+    timer.current = window.setTimeout(() => {
+      setFen(fenAfter(step.fen, uci));
+      load([...line, uci]);
+    }, OPPONENT_MS);
+    return () => window.clearTimeout(timer.current);
+  }, [status, step, line, load]);
+
+  const play = (uci: string, replace = false) => {
+    if (!step) return;
+    setPending(null);
+    setFen(fenAfter(step.fen, uci));
+    fetchStep(() => playCourseMove(course.id, line, uci, replace), [...line, uci], (conflicts) => {
+      setFen(step.fen);
+      setPending({ uci, conflicts });
+    });
+  };
+
+  const yourTurn = status === 'ready' && step?.kind === 'yours' && !!step.move_uci && !pending;
+
+  const onPieceDrop = (from: string, to: string, piece: string): boolean => {
+    if (!yourTurn || !step?.move_uci) return false;
+    const game = new Chess(step.fen);
+    let tried;
+    try {
+      const promotion = piece[1]?.toLowerCase() === 'p' && (to[1] === '8' || to[1] === '1') ? 'q' : undefined;
+      tried = game.move({ from, to, promotion });
+    } catch {
+      return false;
+    }
+    const uci = tried.from + tried.to + (tried.promotion ?? '');
+    if (uci !== step.move_uci) {
+      setWrong(true);
+      return false;
+    }
+    play(uci);
+    return true;
+  };
+
+  const deeper = async () => {
+    setStatus('loading');
+    try {
+      const out = await goDeeper(course.id);
+      setDepth(out.depth);
+      load([]);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 400) {
+        setAtCap(true);
+        setStatus('ready');
+      } else {
+        retry.current = () => { deeper(); };
+        setError(err instanceof Error ? err.message : "Couldn't make the course deeper.");
+        setStatus('error');
+      }
+    }
+  };
+
+  const ownColor = course.color === 'white' ? 'w' : 'b';
+  const showHelp = step?.kind === 'yours' && (!step.known || wrong);
+  const arrows: Array<[any, any, string]> = showHelp && step?.move_uci && status === 'ready'
+    ? [[step.move_uci.slice(0, 2), step.move_uci.slice(2, 4), '#5cb87a']] : [];
+  const done = step?.done ?? course.done;
+  const total = step?.total ?? course.total;
+  const others = step && !step.on_spine ? step.options.filter((o) => o.uci !== step.move_uci) : [];
+
+  const board = (
+    <>
+      <div className="review-board">
+        <Chessboard
+          position={fen}
+          onPieceDrop={onPieceDrop}
+          boardOrientation={course.color}
+          arePiecesDraggable={yourTurn}
+          isDraggablePiece={({ piece }) => piece[0] === ownColor}
+          animationDuration={250}
+          customBoardStyle={{ borderRadius: '6px' }}
+          customLightSquareStyle={{ backgroundColor: BOARD_LIGHT }}
+          customDarkSquareStyle={{ backgroundColor: BOARD_DARK }}
+          customArrows={arrows}
+        />
+      </div>
+      <p className="line-moves">{line.length ? lineSans(line) : 'Starting position'}</p>
+    </>
+  );
+
+  const explanation = step?.move_san && (step.explanation
+    ? <ExplanationBox explanation={step.explanation} moveSan={step.move_san} />
+    : step.why ? <p className="course-why">{step.why}</p> : null);
+
+  const panel = (
+    <div className="course-panel">
+      <div className="course-panel-head">
+        <button type="button" className="link-button" onClick={onExit}>
+          ← {course.color === 'white' ? 'White' : 'Black'} openings
+        </button>
+        <h3>{course.name}</h3>
+        {total > 0 && (
+          <div className="course-progress">
+            <span className="progress-label" title="Counts can grow as the course is played">
+              Variation {Math.min(done + 1, total)} of {total} <span className="muted">so far</span>
+            </span>
+            <div className="progress-bar">
+              <div className="progress-fill" style={{ width: `${Math.round((done / total) * 100)}%` }} />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {status === 'loading' && !step && <p className="muted">Loading the course…</p>}
+      {status === 'thinking' && <p className="muted">Thinking…</p>}
+      {status === 'error' && (
+        <div>
+          <div className="error-message">{error}</div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => retry.current()}>Retry</button>
+        </div>
+      )}
+
+      {step && status !== 'error' && status !== 'thinking' && (
+        <>
+          {step.kind === 'theirs' && step.move_san && (
+            <p>
+              <span className="sym">{numberedMove(step.fen, step.move_san)}</span>
+              {step.share !== null && ` — ${Math.round(step.share * 100)}% at your level`}
+            </p>
+          )}
+
+          {step.kind === 'yours' && step.move_san && (
+            <>
+              {wrong ? (
+                <p className="attempt-wrong">
+                  Not this one — play <span className="sym move-good">{numberedMove(step.fen, step.move_san)}</span>
+                </p>
+              ) : step.known ? (
+                <p>Your move.</p>
+              ) : (
+                <p>Play <span className="sym move-good">{numberedMove(step.fen, step.move_san)}</span></p>
+              )}
+              {showHelp && explanation}
+              {others.length > 0 && (
+                <details className="course-options">
+                  <summary>Other options</summary>
+                  <ul>
+                    {others.map((o) => (
+                      <li key={o.uci}>
+                        <button type="button" className="link-button" disabled={!yourTurn} onClick={() => play(o.uci)}>
+                          {numberedMove(step.fen, o.san)}
+                        </button>
+                        <span className="colour-home-note">
+                          {o.engine_rank !== null ? ` engine #${o.engine_rank}` : ''}
+                          {o.level_share !== null ? ` · played ${pct(o.level_share)}` : ''}
+                          {o.level_score !== null ? ` · scores ${pct(o.level_score)}` : ''}
+                          {o.master_games > 0 ? ` · ${o.master_games} master games` : ''}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </>
+          )}
+
+          {step.kind === 'end' && !step.finished && (
+            <>
+              <p className="attempt-correct">Variation {step.done} of {step.total} done</p>
+              <button type="button" className="btn btn-primary" disabled={status !== 'ready'} onClick={() => load([])}>
+                Next variation
+              </button>
+            </>
+          )}
+
+          {step.kind === 'end' && step.finished && (
+            <>
+              <p className="attempt-correct">Course complete</p>
+              {atCap ? (
+                <p className="intro-note">This course is at its deepest.</p>
+              ) : (
+                <button type="button" className="btn btn-primary" disabled={status !== 'ready'} onClick={deeper}>
+                  Go deeper: up to move {depth + 2}
+                </button>
+              )}
+            </>
+          )}
+        </>
+      )}
+
+      {pending && (
+        <ConflictDialog conflicts={pending.conflicts} busy={status === 'loading'}
+          onNo={() => setPending(null)} onYes={() => play(pending.uci, true)} />
+      )}
+    </div>
+  );
+
+  return <BoardWithPanel board={board} panel={panel} />;
+}

@@ -3,6 +3,7 @@ import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
 import { answerCard, getLine, REVIEW_MORE_STEP } from '../services/api';
 import type { LinePractice } from '../types';
+import BoardWithPanel from './BoardWithPanel';
 import LineReview, { ExplanationBox, OwnerEdit } from './LineReview';
 
 /**
@@ -145,76 +146,83 @@ export default function OpeningPractice({ isOwner }: { isOwner: boolean }) {
   const yoursDone = line.moves.slice(0, index).filter((m) => m.by === 'user').length;
 
   return (
-    <div className="review-panel">
-      <div className="review-meta">
-        <span>
-          <span className="card-type-badge card-type-avoid">LINE</span>
-          {yoursDone} of {yours.length} moves
-        </span>
-        <span title={line.title ?? undefined}>{line.title ?? 'Your repertoire'}</span>
-      </div>
+    <BoardWithPanel
+      board={(
+        <>
+          <div className="review-board">
+            <Chessboard
+              position={fen}
+              onPieceDrop={onPieceDrop}
+              boardOrientation={line.color}
+              arePiecesDraggable={phase === 'ask' || phase === 'learn' || phase === 'wrong'}
+              isDraggablePiece={({ piece }) => piece[0] === ownColor}
+              animationDuration={250}
+              customBoardStyle={{ borderRadius: '6px' }}
+              customLightSquareStyle={{ backgroundColor: BOARD_LIGHT }}
+              customDarkSquareStyle={{ backgroundColor: BOARD_DARK }}
+              customArrows={arrows}
+            />
+          </div>
 
-      <div className="review-board">
-        <Chessboard
-          position={fen}
-          onPieceDrop={onPieceDrop}
-          boardOrientation={line.color}
-          arePiecesDraggable={phase === 'ask' || phase === 'learn' || phase === 'wrong'}
-          isDraggablePiece={({ piece }) => piece[0] === ownColor}
-          animationDuration={250}
-          customBoardStyle={{ borderRadius: '6px' }}
-          customLightSquareStyle={{ backgroundColor: BOARD_LIGHT }}
-          customDarkSquareStyle={{ backgroundColor: BOARD_DARK }}
-          customArrows={arrows}
-        />
-      </div>
+          <p className="line-moves">{sansSoFar.length ? numbered(sansSoFar) : 'Starting position'}</p>
+        </>
+      )}
+      panel={(
+        <div className="practice-panel">
+          <div className="review-meta">
+            <span>
+              <span className="card-type-badge card-type-avoid">LINE</span>
+              {yoursDone} of {yours.length} moves
+            </span>
+            <span title={line.title ?? undefined}>{line.title ?? 'Your repertoire'}</span>
+          </div>
 
-      <p className="line-moves">{sansSoFar.length ? numbered(sansSoFar) : 'Starting position'}</p>
+          <div className="review-prompt">
+            {error && <div className="error-message">{error}</div>}
 
-      <div className="review-prompt">
-        {error && <div className="error-message">{error}</div>}
+            {phase === 'opponent' && <p className="muted">Your opponent plays {move.san}…</p>}
 
-        {phase === 'opponent' && <p className="muted">Your opponent plays {move.san}…</p>}
+            {phase === 'learn' && (
+              <>
+                <p>New move. Here you play <span className="sym move-good">{move.san}</span>: play it on the board.</p>
+                {move.explanation
+                  ? <ExplanationBox explanation={move.explanation} moveSan={move.san} />
+                  : <p className="intro-note">The explanation for this move is still being written.</p>}
+              </>
+            )}
 
-        {phase === 'learn' && (
-          <>
-            <p>New move. Here you play <span className="sym move-good">{move.san}</span>: play it on the board.</p>
-            {move.explanation
-              ? <ExplanationBox explanation={move.explanation} moveSan={move.san} />
-              : <p className="intro-note">The explanation for this move is still being written.</p>}
-          </>
-        )}
+            {phase === 'ask' && (
+              <p>{move.graded ? 'Your move.' : 'Your move (already learned, not graded).'}</p>
+            )}
 
-        {phase === 'ask' && (
-          <p>{move.graded ? 'Your move.' : 'Your move (already learned, not graded).'}</p>
-        )}
+            {phase === 'wrong' && (
+              <>
+                <p className="attempt-wrong">
+                  {played ? `${played} isn't it. ` : ''}The move here is <span className="sym move-good">{move.san}</span>.
+                  Play it to go on.
+                </p>
+                {move.explanation && <ExplanationBox explanation={move.explanation} moveSan={move.san} />}
+              </>
+            )}
 
-        {phase === 'wrong' && (
-          <>
-            <p className="attempt-wrong">
-              {played ? `${played} isn't it. ` : ''}The move here is <span className="sym move-good">{move.san}</span>.
-              Play it to go on.
-            </p>
-            {move.explanation && <ExplanationBox explanation={move.explanation} moveSan={move.san} />}
-          </>
-        )}
+            {(phase === 'learn' || phase === 'wrong') && isOwner && (
+              <OwnerEdit key={`${move.fen_before}|${move.uci}`} fen={move.fen_before} moveUci={move.uci} moveSan={move.san} />
+            )}
 
-        {(phase === 'learn' || phase === 'wrong') && isOwner && (
-          <OwnerEdit key={`${move.fen_before}|${move.uci}`} fen={move.fen_before} moveUci={move.uci} moveSan={move.san} />
-        )}
-
-        {phase === 'done' && (
-          <>
-            <p className="attempt-correct">Line done: {numbered(line.moves.map((m) => m.san))}</p>
-            <div className="review-grades">
-              <button type="button" className="btn btn-primary"
-                onClick={() => { setLinesDone((n) => n + 1); load(extraNew); }}>
-                Next line
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
+            {phase === 'done' && (
+              <>
+                <p className="attempt-correct">Line done: {numbered(line.moves.map((m) => m.san))}</p>
+                <div className="review-grades">
+                  <button type="button" className="btn btn-primary"
+                    onClick={() => { setLinesDone((n) => n + 1); load(extraNew); }}>
+                    Next line
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    />
   );
 }

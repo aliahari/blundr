@@ -1764,3 +1764,32 @@ body {
 }
 .modal h4 { margin: 0 0 0.5rem; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.75rem; }
+
+/* Board left, panel right; the panel stacks under the board below 768px
+   (opening courses and line practice) */
+.board-with-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 480px) minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+  max-width: 900px;
+  margin: 0 auto;
+}
+.board-with-panel-board,
+.board-with-panel-panel { min-width: 0; }
+.board-with-panel .review-prompt { margin-top: 0; text-align: left; }
+.board-with-panel .review-grades { justify-content: flex-start; }
+@media (max-width: 767.98px) {
+  .board-with-panel { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+}
+
+.course-panel-head { margin-bottom: 1rem; }
+.course-panel-head h3 { margin: 0.25rem 0 0.5rem; overflow-wrap: anywhere; }
+.course-progress { display: flex; align-items: center; gap: 0.75rem; }
+.course-progress .muted { font-size: 0.8rem; }
+.course-why { color: var(--text-secondary); }
+.course-options { margin-top: 1rem; }
+.course-options summary { cursor: pointer; color: var(--text-secondary); }
+.course-options ul { list-style: none; padding: 0; margin: 0.5rem 0 0; }
+.course-options li { padding: 0.25rem 0; overflow-wrap: anywhere; }
+.modal { margin: 0 1rem; }

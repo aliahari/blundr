@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Chess } from 'chess.js';
 import { conflictsOf, getCourses, getSuggestedOpenings, searchOpenings, startCourse } from '../../services/api';
+import ConflictDialog from './ConflictDialog';
 import type { Color, CourseConflict, CourseOut, NamedLine, SuggestedFamily } from '../../types';
 
 /**
@@ -133,23 +134,8 @@ export default function OpeningPicker({ color, onStart }: Props) {
       </div>
 
       {pending && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <div className="modal">
-            <h4>Replace part of your repertoire?</h4>
-            {pending.conflicts.map((c) => (
-              <p key={c.position_key}>
-                This course plays {c.course_san} instead of your {c.yours_san}. Replace it?{' '}
-                {c.removed_below} of your moves below {c.yours_san} would be removed.
-              </p>
-            ))}
-            <div className="modal-actions">
-              <button type="button" className="btn btn-secondary btn-sm" disabled={busy}
-                onClick={() => setPending(null)}>No</button>
-              <button type="button" className="btn btn-primary btn-sm" disabled={busy}
-                onClick={() => start(pending.line, true)}>Yes, replace</button>
-            </div>
-          </div>
-        </div>
+        <ConflictDialog conflicts={pending.conflicts} busy={busy}
+          onNo={() => setPending(null)} onYes={() => start(pending.line, true)} />
       )}
     </div>
   );
