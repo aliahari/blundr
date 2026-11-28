@@ -3,7 +3,10 @@ Opening course routes (specs/features/02-openings/opening-course.md,
 "Choosing an opening"): search the named lines, suggest openings from the
 user's own games, list the user's courses, and start one ("Conflicts with
 your repertoire": nothing in the repertoire changes without a yes).
+"Stepping through a course" (the step endpoints) serves the course player one
+move at a time.
 """
+import asyncio
 import json
 from collections import Counter
 from typing import Literal
@@ -15,8 +18,16 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import get_db
-from ..models.db_models import AnalyzedGame, OpeningCourse, User
-from ..models.schemas import CourseOut, CreateCourseRequest, NamedLineOut, SuggestedFamily
+from ..models.db_models import AnalyzedGame, OpeningCourse, RepertoireMove, User
+from ..models.schemas import (
+    CandidateRow,
+    CourseOut,
+    CourseStep,
+    CreateCourseRequest,
+    NamedLineOut,
+    PlayCourseRequest,
+    SuggestedFamily,
+)
 from ..services import builder_prefetch, builder_service, course_service, opening_catalog
 from ..services.course_walk import course_walk, variation_counts
 from ..services.opening_catalog import NamedLine
@@ -24,12 +35,16 @@ from ..services.repertoire_builder import Walk, completion
 from ..services.repertoire_service import reachable
 from .deps import get_current_user
 from .repertoire import (
+    ENGINE_WAIT_S,
+    NEXT_BUDGET_S,
     _accepted_rows,
     _add_card,
+    _candidates,
     _delete_cards,
     _depth,
     _kick_explanations,
     _load_book,
+    _master_moves,
     _masters_book,
     _prune,
     _recheck_in_background,
@@ -178,6 +193,20 @@ def _spine_moves(spine: list[str]) -> list[tuple[str, chess.Move, str, bool]]:
     return out
 
 
+def _conflict(
+    color: str, accepted: dict[str, str], key: str, yours_san: str, uci: str, san: str,
+) -> dict:
+    """A 409's entry: the course's move against the repertoire's at `key`,
+    and how many repertoire moves replacing it would remove."""
+    planned = dict(accepted)
+    planned[key] = uci
+    kept = reachable(color, planned)
+    return {
+        "position_key": key, "yours_san": yours_san, "course_san": san,
+        "removed_below": sum(1 for k in accepted if k not in kept),
+    }
+
+
 async def _find_course(
     db: AsyncSession, user_id: int, color: str, spine_uci: str
 ) -> OpeningCourse | None:
@@ -228,16 +257,10 @@ async def create_course(
         if white == (color == "white") and key in accepted and accepted[key] != move.uci()
     ]
     if conflicts and not body.replace:
-        detail = []
-        for key, move, san in conflicts:
-            planned = dict(accepted)
-            planned[key] = move.uci()
-            kept = reachable(color, planned)
-            detail.append({
-                "position_key": key, "yours_san": by_key[key].move_san, "course_san": san,
-                "removed_below": sum(1 for k in accepted if k not in kept),
-            })
-        raise HTTPException(status.HTTP_409_CONFLICT, {"conflicts": detail})
+        raise HTTPException(status.HTTP_409_CONFLICT, {"conflicts": [
+            _conflict(color, accepted, key, by_key[key].move_san, move.uci(), san)
+            for key, move, san in conflicts
+        ]})
 
     spine_uci = " ".join(line.ucis)
     course = await _find_course(db, user.id, color, spine_uci)
@@ -279,5 +302,168 @@ async def create_course(
 
     repertoire = {
         r.position_key: r.move_uci for r in await _accepted_rows(db, user.id, color)
+    }
+    return await _course_out(db, request, user, course, repertoire)
+
+
+# --- stepping through a course ------------------------------------------------
+
+def _depth_cap(spine: list[str]) -> int:
+    """The deepest a course goes: move 20, or the spine's last move if later."""
+    return max(MAX_EVEN_DEPTH, (len(spine) + 1) // 2)
+
+
+def _board_after(line: list[str]) -> chess.Board:
+    """The board after `line` (uci from the start), or a 400 if it isn't legal."""
+    board = chess.Board()
+    for _, move, _, _ in _spine_moves(line):
+        board.push(move)
+    return board
+
+
+async def _own_course(db: AsyncSession, user: User, course_id: int) -> OpeningCourse:
+    course = await db.get(OpeningCourse, course_id)
+    if course is None or course.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such course")
+    return course
+
+
+async def _step(
+    db: AsyncSession, request: Request, user: User, course: OpeningCourse, line: list[str],
+) -> CourseStep:
+    """The course's step at `line`: the walk waits on the explorer up to the
+    builder's budget, then falls back to master games."""
+    color, spine = course.color, course.spine_uci.split()
+    repertoire = {r.position_key: r.move_uci for r in await _accepted_rows(db, user.id, color)}
+    http, book = request.app.state.oauth_http, _masters_book(request)
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + NEXT_BUDGET_S
+    result, _ = await builder_service.next_gaps(
+        db, http=http, masters=book, user=user, color=color, depth=course.depth,
+        repertoire=repertoire, my_games={}, budget_s=NEXT_BUDGET_S,
+        make_walk=lambda replies: course_walk(color, spine, course.entry_ply, repertoire,
+                                              replies, course.depth),
+    )
+
+    async def candidates_at(board: chess.Board, key: str, chosen: str | None) -> list[CandidateRow]:
+        theory, names = await _load_book(db)
+        masters_here = (await _master_moves(book, [key])).get(key)
+        level = await builder_service.level_moves(
+            db, http, user, key, budget_s=max(0.0, deadline - loop.time()))
+        candidates, _ = await _candidates(
+            db, board, key, played=[], masters_here=masters_here, theory=theory,
+            available=book is not None, chosen=chosen, level=level, engine_wait=ENGINE_WAIT_S,
+            names=names, include_level=True,
+        )
+        return candidates
+
+    step = await course_service.course_step(
+        db, course=course, line=line, result=result, repertoire=repertoire,
+        candidates_at=candidates_at,
+    )
+    await db.commit()  # finished_at, when the walk has no gaps left
+    return step
+
+
+@router.get("/{course_id}/step", response_model=CourseStep)
+async def get_step(
+    course_id: int,
+    request: Request,
+    line: str = Query("", description="uci moves from the start, comma-separated"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CourseStep:
+    """The course's next step from `line`: the user's move, the opponent's
+    reply, or the end of the variation."""
+    course = await _own_course(db, user, course_id)
+    ucis = [u.strip() for u in line.split(",")] if line.strip() else []
+    _board_after(ucis)
+    return await _step(db, request, user, course, ucis)
+
+
+@router.post("/{course_id}/play", response_model=CourseStep)
+async def play_move(
+    course_id: int,
+    body: PlayCourseRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CourseStep:
+    """
+    Play the user's move at `line`: it becomes the repertoire move there
+    (source "course", its card introduced) if it isn't already. A different
+    repertoire move there is a 409 (as when starting a course) unless
+    `replace`. Answers with the step after the move.
+    """
+    course = await _own_course(db, user, course_id)
+    color, spine = course.color, course.spine_uci.split()
+    board = _board_after(body.line)
+    n = len(body.line)
+    if (n % 2 == 0) != (color == "white"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "It's the opponent's move there")
+    try:
+        move = chess.Move.from_uci(body.move_uci)
+    except ValueError:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Not a move: {body.move_uci!r}") from None
+    if move not in board.legal_moves:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "That move isn't legal there")
+    uci, san, key = move.uci(), board.san(move), board.epd()
+    if n < len(spine) and spine[:n] == body.line and uci != spine[n]:
+        spine_san = board.san(chess.Move.from_uci(spine[n]))
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"This course plays {spine_san} here")
+
+    rows = await _accepted_rows(db, user.id, color)
+    accepted = {r.position_key: r.move_uci for r in rows}
+    row = next((r for r in rows if r.position_key == key), None)
+    if row is None or row.move_uci != uci:
+        planned = dict(accepted)
+        planned[key] = uci
+        if key not in reachable(color, planned):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                "Your repertoire doesn't reach that position yet")
+        if row is not None and not body.replace:
+            raise HTTPException(status.HTTP_409_CONFLICT, {"conflicts": [
+                _conflict(color, accepted, key, row.move_san, uci, san)]})
+        builder_prefetch.cancel_prefetch(request.app, user.id)
+        if row is None:
+            row = RepertoireMove(
+                user_id=user.id, color=color, position_key=key, move_uci=uci, move_san=san,
+                source="course", cards=[],  # loaded (empty), so no async lazy load
+            )
+            db.add(row)
+            rows.append(row)
+        else:
+            # A different move to learn: the old card's history doesn't apply
+            await _delete_cards(db, row)
+            row.move_uci, row.move_san, row.source = uci, san, "course"
+        await _add_card(db, row)
+        course_service.introduce(row.cards[0], await course_service.first_due_day(user.id, db))
+        await _prune(db, rows, color)
+        await db.commit()
+        # As after a builder pick: recheck the games, wake the explanations worker
+        _recheck_in_background(request, user.id, color)
+        _kick_explanations(request)
+    return await _step(db, request, user, course, [*body.line, uci])
+
+
+@router.post("/{course_id}/deeper", response_model=CourseOut)
+async def go_deeper(
+    course_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CourseOut:
+    """Raise the course's depth by two moves (up to move 20, or the spine's
+    length if longer); the course carries on with the new variations."""
+    course = await _own_course(db, user, course_id)
+    cap = _depth_cap(course.spine_uci.split())
+    if course.depth >= cap:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            f"This course already goes up to move {cap}")
+    course.depth = min(course.depth + 2, cap)
+    course.finished_at = None
+    await db.commit()
+    repertoire = {
+        r.position_key: r.move_uci for r in await _accepted_rows(db, user.id, course.color)
     }
     return await _course_out(db, request, user, course, repertoire)

@@ -42,6 +42,7 @@ from ..models.db_models import (
     RepertoireMove,
     TheoryMove,
 )
+from ..models.schemas import ExplanationResponse
 from .analysis_service import MATE_SCORE, _analysis_limit, _open_engine
 from .repertoire_service import TreeGame, build_tree, line_to, reachable
 
@@ -464,6 +465,15 @@ async def explanation_worker(kick: asyncio.Event) -> None:
 # Which explanation a player sees: the owner's own text first, then Claude's.
 # "refused" rows are markers that stop resubmission, never shown.
 SOURCE_PREFERENCE = ("owner", "claude")
+
+
+def explanation_response(row: OpeningExplanation) -> ExplanationResponse:
+    body = json.loads(row.body)
+    return ExplanationResponse(
+        id=row.id, position_key=row.position_key, move_uci=row.move_uci, source=row.source,
+        plan=body.get("plan", ""), why_this_move=body.get("why_this_move", ""),
+        pawn_structure=body.get("pawn_structure") or None, model=row.model,
+    )
 
 
 async def preferred_explanation(db, position_key: str, move_uci: str) -> OpeningExplanation | None:
