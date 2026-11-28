@@ -24,32 +24,32 @@ function toUci(sans: string[]): string[] {
 }
 
 export default function OpeningPicker({ color, onStart }: Props) {
-  const [open, setOpen] = useState(false);
   const [suggested, setSuggested] = useState<SuggestedFamily[]>([]);
   const [courses, setCourses] = useState<CourseOut[]>([]);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<NamedLine[]>([]);
+  const [familyLine, setFamilyLine] = useState<NamedLine | null>(null);
+  const [searched, setSearched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<{ line: NamedLine; conflicts: CourseConflict[] } | null>(null);
 
   useEffect(() => {
-    if (!open) return;
     let cancelled = false;
     setError(null);
     Promise.all([getSuggestedOpenings(color), getCourses(color)])
       .then(([s, c]) => { if (!cancelled) { setSuggested(s); setCourses(c); } })
       .catch((err) => { if (!cancelled) setError(err instanceof Error ? err.message : "Couldn't load openings."); });
     return () => { cancelled = true; };
-  }, [color, open]);
+  }, [color]);
 
   useEffect(() => {
     const q = query.trim();
-    if (!q) { setResults([]); return; }
+    if (!q) { setResults([]); setSearched(false); return; }
     let cancelled = false;
     const timer = setTimeout(() => {
       searchOpenings(q)
-        .then((r) => { if (!cancelled) setResults(r); })
+        .then((r) => { if (!cancelled) { setResults(r); setSearched(true); setError(null); } })
         .catch((err) => { if (!cancelled) setError(err instanceof Error ? err.message : 'Search failed.'); });
     }, 300);
     return () => { cancelled = true; clearTimeout(timer); };
@@ -71,19 +71,14 @@ export default function OpeningPicker({ color, onStart }: Props) {
     }
   };
 
-  if (!open) {
-    return (
-      <button type="button" className="colour-home-action" onClick={() => setOpen(true)}>
-        <span>Learn an opening</span>
-      </button>
-    );
-  }
+  const shown = familyLine
+    ? [familyLine, ...results.filter((r) => !(r.eco === familyLine.eco && r.name === familyLine.name))]
+    : results;
 
   return (
     <div className="opening-picker">
       <div className="opening-picker-head">
         <h3>Learn an opening</h3>
-        <button type="button" className="link-button" onClick={() => setOpen(false)}>Close</button>
       </div>
       {error && <div className="error-message">{error}</div>}
 
@@ -103,10 +98,10 @@ export default function OpeningPicker({ color, onStart }: Props) {
 
       {suggested.length > 0 && (
         <div className="opening-picker-section">
-          <h4>From your games</h4>
+          <h4>Suggested for you</h4>
           <div className="opening-cards">
             {suggested.map((s) => (
-              <button key={s.family} type="button" className="opening-card" onClick={() => setQuery(s.family)}>
+              <button key={s.family} type="button" className="opening-card" onClick={() => { setFamilyLine(s.line); setQuery(s.family); }}>
                 <strong>{s.family}</strong>
                 <span className="colour-home-note">
                   {s.games} games{s.prepared !== null ? ` · ${Math.round(s.prepared * 100)}% prepared` : ''}
@@ -119,10 +114,10 @@ export default function OpeningPicker({ color, onStart }: Props) {
 
       <div className="opening-picker-section">
         <input className="input" type="search" placeholder="Search openings (e.g. Vienna, B12)"
-          value={query} onChange={(e) => setQuery(e.target.value)} />
-        {results.length > 0 && (
+          value={query} onChange={(e) => { setFamilyLine(null); setQuery(e.target.value); }} />
+        {shown.length > 0 && (
           <ul className="opening-list">
-            {results.map((r) => (
+            {shown.map((r) => (
               <li key={`${r.eco}-${r.name}`}>
                 <span>
                   <strong>{r.name}</strong> <span className="colour-home-note">{r.eco} · {r.sans.length} moves</span>
@@ -134,6 +129,7 @@ export default function OpeningPicker({ color, onStart }: Props) {
             ))}
           </ul>
         )}
+        {searched && shown.length === 0 && <p className="intro-note">No openings match.</p>}
       </div>
 
       {pending && (
