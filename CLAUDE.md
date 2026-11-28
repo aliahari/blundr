@@ -241,7 +241,7 @@ of a week-long session's usage was re-reading its own history). So:
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
 
-- **2026-11-28 · Opening courses.** "Learn an opening" on the colour page replaces the Build button
+- **2026-11-28 · Opening courses (#42).** "Learn an opening" on the colour page replaces the Build button
   and "Next unprepared position" (the navigator and overview stay). Course and line-practice
   boards have the panel on the right. The direct-explanation cap is in memory and resets on each
   deploy; direct explanations use cached engine lines only, so they are thinner than batch ones.
