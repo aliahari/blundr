@@ -110,3 +110,24 @@ def test_variation_counts():
         prepared_lines=[([], 1.0), (["e2e4", "e7e5"], 0.6), (["e2e4", "c7c5"], 0.4)],
     )
     assert variation_counts(w) == (1, 3)
+
+
+def test_spine_replies_always_followed():
+    # Black's spine: 1.e4 c5 2.Nf3 d6 3.b4?! — 3.b4 is 0.5% of games, and there's
+    # no data after 3...cxb4; the walk still reaches the spine's end
+    spine = ucis("e4", "c5", "Nf3", "d6", "b4", "cxb4", "a3")
+    replies = {
+        START: [("e2e4", 100)],
+        key_after("e4", "c5"): [("g1f3", 100)],
+        key_after("e4", "c5", "Nf3", "d6"): [("d2d4", 198), ("b2b4", 1), ("a2a4", 1)],
+    }
+    w = course_walk("black", spine, 2, {}, replies, 10)
+    end = key_after("e4", "c5", "Nf3", "d6", "b4", "cxb4", "a3")
+    assert w.gaps[0].key == end
+    assert w.gaps[0].line == spine
+    b4 = key_after("e4", "c5", "Nf3", "d6", "b4")
+    assert w.likelihood[b4] == pytest.approx(0.005)  # its real share, below the floor
+    assert w.likelihood[end] == pytest.approx(0.005)  # no data: the parent's likelihood
+    assert key_after("e4", "c5", "Nf3", "d6", "b4", "cxb4") in w.missing  # still fetched
+    # Other replies keep the floor: a 0.5% non-spine reply is out
+    assert key_after("e4", "c5", "Nf3", "d6", "a4") not in w.likelihood

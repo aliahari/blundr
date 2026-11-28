@@ -29,15 +29,18 @@ def course_walk(
     depth: int,
 ) -> Walk:
     """The repertoire with the spine's user moves overriding it at spine
-    positions, walked from the position after `spine[:entry_ply]`."""
+    positions, walked from the position after `spine[:entry_ply]`. The
+    spine's opponent replies are always followed, below the floor or without
+    data, so the first variation reaches the spine's end."""
     user_turn = chess.WHITE if color == "white" else chess.BLACK
     moves = dict(repertoire)
+    spine_replies: dict[str, str] = {}
     board = chess.Board()
     for move in spine:
-        if board.turn == user_turn:
-            moves[board.epd()] = move
+        (moves if board.turn == user_turn else spine_replies)[board.epd()] = move
         board.push_uci(move)
-    result = walk(color, moves, replies, depth, floor=COURSE_FLOOR, start=spine[:entry_ply])
+    result = walk(color, moves, replies, depth, floor=COURSE_FLOOR, start=spine[:entry_ply],
+                  forced=spine_replies)
     # Stable: the walk's own order (shallowest, likeliest, own games) within each group
     result.gaps.sort(key=lambda g: not _on_spine(g.line, spine))
     return result

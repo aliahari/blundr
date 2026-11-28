@@ -60,12 +60,16 @@ def walk(
     max_ply: int = MAX_PLY,
     min_games: int = EXPLORER_MIN_GAMES,
     start: Sequence[str] = (),
+    forced: Mapping[str, str] | None = None,
 ) -> Walk:
     """Walk the repertoire: every position up to the user's move at move
     `depth` that comes up in at least `floor` of games. With `start` (uci
     moves from the initial position), the walk begins at the position after
     it with likelihood 1; gap and prepared lines still start from the initial
-    position."""
+    position. `forced` maps opponent positions to a reply that is always
+    followed, whatever the floor or the data (a course's spine): at its real
+    share when the data has it, else at the position's own likelihood."""
+    forced = forced or {}
     my_games = my_games or {}
     user_turn = chess.WHITE if color == "white" else chess.BLACK
     result = Walk()
@@ -113,17 +117,21 @@ def walk(
         if board.fullmove_number + (1 if board.turn == chess.BLACK else 0) > depth:
             continue
         here = replies.get(key)
+        must = forced.get(key)
+        total = sum(games for _, games in here) if here else 0
         if here is None:
             result.missing.add(key)
-            continue
-        total = sum(games for _, games in here)
-        if total < min_games:
+            here = []
+        elif total < min_games:
             result.thin.add(key)
-            continue
-        for reply, games in here:
-            share = games / total
-            child_likelihood = likelihood * share
-            if child_likelihood + _EPS < floor:
+        candidates = here if total >= min_games else []
+        if must is not None and must not in {reply for reply, _ in candidates}:
+            games = next((g for reply, g in here if reply == must), None)
+            candidates = [*candidates, (must, games)]
+        for reply, games in candidates:
+            share = games / total if games is not None and total else None
+            child_likelihood = likelihood * share if share is not None else likelihood
+            if child_likelihood + _EPS < floor and reply != must:
                 continue
             try:
                 move = chess.Move.from_uci(reply)
