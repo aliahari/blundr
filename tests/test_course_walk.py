@@ -44,7 +44,7 @@ def test_start_resets_likelihood():
 
 
 def test_spine_overrides_repertoire():
-    repertoire = {key_after("e4", "e5"): "g1f3"}
+    repertoire = {START: "e2e4", key_after("e4", "e5"): "g1f3"}
     replies = {
         key_after("e4", "e5", "Nc3"): [("g8f6", 60), ("b8c6", 40)],
         key_after("e4", "e5", "Nf3"): [("b8c6", 100)],
@@ -58,7 +58,7 @@ def test_spine_overrides_repertoire():
 def test_spine_gap_first():
     # Caro-Kann spine for White: 1...c6 is less likely than 1...e5, both gaps at move 2
     replies = {key_after("e4"): [("e7e5", 60), ("c7c6", 40)]}
-    w = course_walk("white", ucis("e4", "c6"), 1, {}, replies, 10)
+    w = course_walk("white", ucis("e4", "c6"), 1, {START: "e2e4"}, replies, 10)
     assert [g.key for g in w.gaps] == [key_after("e4", "c6"), key_after("e4", "e5")]
 
 
@@ -69,7 +69,8 @@ def test_spine_extension_gaps_first():
         key_after("e4", "e5", "Nc3"): [("g8f6", 50), ("b8c6", 50)],
         key_after("e4", "e5", "Nc3", "Nf6", "f4"): [("d7d5", 70), ("e5f4", 30)],
     }
-    learned = {key_after("e4", "e5", "Nc3", "Nf6"): "f2f4"}
+    learned = {START: "e2e4", key_after("e4", "e5"): "b1c3",
+               key_after("e4", "e5", "Nc3", "Nf6"): "f2f4"}
     w = course_walk("white", spine, 3, learned, replies, 10)
     assert [g.key for g in w.gaps] == [
         key_after("e4", "e5", "Nc3", "Nf6", "f4", "d5"),
@@ -80,7 +81,7 @@ def test_spine_extension_gaps_first():
 
 def _two_branch_walk():
     replies = {key_after("e4"): [("e7e5", 60), ("c7c5", 40)]}
-    return course_walk("white", ucis("e4"), 1, {}, replies, 10)
+    return course_walk("white", ucis("e4"), 1, {START: "e2e4"}, replies, 10)
 
 
 def test_next_target_prefers_current_line():
@@ -92,7 +93,7 @@ def test_next_target_prefers_current_line():
 
 def test_next_target_none_when_complete():
     assert next_target(Walk(), ucis("e4")) is None
-    repertoire = {key_after("e4", "e5"): "g1f3", key_after("e4", "c5"): "g1f3"}
+    repertoire = {START: "e2e4", key_after("e4", "e5"): "g1f3", key_after("e4", "c5"): "g1f3"}
     replies = {key_after("e4"): [("e7e5", 60), ("c7c5", 40)]}
     w = course_walk("white", ucis("e4"), 1, repertoire, replies, 2)
     assert w.gaps == []
@@ -137,9 +138,36 @@ def test_spine_replies_always_followed():
 
 
 def test_fresh_course_has_nothing_learned():
-    # An empty repertoire: the first spine user position after the entry is the only gap
+    # An empty repertoire: 1.e4 (before the entry) and the first spine user
+    # position after it are the gaps
     spine = ucis("e4", "e5", "Nc3")
     replies = {key_after("e4"): [("e7e5", 100)]}
     w = course_walk("white", spine, 1, {}, replies, 10)
-    assert [g.key for g in w.gaps] == [key_after("e4", "e5")]
+    assert [g.key for g in w.gaps] == [START, key_after("e4", "e5")]
+    assert variation_counts(w) == (0, 1)
+
+
+def test_spine_before_entry_is_gaps_first():
+    # Vienna, entry after 2.Nc3, no reply data yet: 1.e4 and 2.Nc3 are the gaps
+    spine = ucis("e4", "e5", "Nc3")
+    w = course_walk("white", spine, 3, {}, {}, 6)
+    assert [g.line for g in w.gaps] == [[], ucis("e4", "e5")]
+    assert all(g.likelihood == 1.0 for g in w.gaps)
+    assert next_target(w, []) == []
+    assert variation_counts(w) == (0, 1)
+    # Once the spine's moves are in the repertoire those gaps go
+    learned = {START: "e2e4", key_after("e4", "e5"): "b1c3"}
+    w = course_walk("white", spine, 3, learned, {}, 6)
+    assert w.gaps == []
+    # A different repertoire move there is no help: still a gap
+    w = course_walk("white", spine, 3, {START: "d2d4"}, {}, 6)
+    assert [g.line for g in w.gaps] == [[], ucis("e4", "e5")]
+
+
+def test_spine_before_entry_black():
+    # Black's Najdorf spine, entry after 1.e4 c5: the first user ply is 1...c5
+    spine = ucis("e4", "c5", "Nf3", "d6")
+    w = course_walk("black", spine, 2, {}, {}, 6)
+    assert w.gaps[0].line == ucis("e4")
+    assert w.gaps[0].key == key_after("e4")
     assert variation_counts(w) == (0, 1)

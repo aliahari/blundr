@@ -129,10 +129,27 @@ def test_step_end_of_variation(explorer):
     assert _finished_at(cid) is None
 
 
+def _learn_spine(h, cid):
+    assert _play(h, cid, [], "e2e4").status_code == 200
+    assert _play(h, cid, ["e2e4", "e7e5"], "b1c3").status_code == 200
+
+
+def test_fresh_course_with_thin_data_starts_at_spine(explorer):
+    explorer.data[AFTER_NC3] = [mv("g8f6", 5)]  # too few games: nothing past the entry
+    h = make_user("cs_thin", lichess_token="lio_cs12")
+    cid = _course(h)
+    body = _step(h, cid).json()
+    assert body["kind"] == "yours" and body["move_uci"] == "e2e4"
+    assert body["finished"] is False
+    assert (body["done"], body["total"]) == (0, 1)
+    assert _finished_at(cid) is None
+
+
 def test_step_without_gaps_finishes(explorer):
     explorer.data[AFTER_NC3] = [mv("g8f6", 5)]  # too few games: nothing in scope
     h = make_user("cs_finish", lichess_token="lio_cs5")
     cid = _course(h)
+    _learn_spine(h, cid)
     body = _step(h, cid).json()
     assert body["kind"] == "end" and body["finished"] is True
     assert _finished_at(cid) is not None
@@ -212,6 +229,7 @@ def test_deeper_extends_and_unfinishes(explorer):
     explorer.data[AFTER_NC3] = [mv("g8f6", 5)]
     h = make_user("cs_deeper", lichess_token="lio_cs11")
     cid = _course(h)
+    _learn_spine(h, cid)
     assert _step(h, cid).json()["finished"] is True
     r = client.post(f"/api/courses/{cid}/deeper", headers=h)
     assert r.status_code == 200, r.text
