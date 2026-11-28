@@ -301,3 +301,19 @@ def test_finished_cleared_when_gaps_reappear(explorer):
     body = _step(h, cid).json()
     assert body["finished"] is False
     assert _finished_at(cid) is None
+
+
+def test_step_and_play_schedule_the_course_prefetch(explorer, monkeypatch):
+    from app.services import builder_prefetch
+    calls = []
+    monkeypatch.setattr(builder_prefetch, "schedule_course_prefetch",
+                        lambda app, uid, cid, line: calls.append((uid, cid, line)))
+    h = make_user("cs_prefetch", lichess_token="lio_cs_pf")
+    cid = _course(h)
+    assert _step(h, cid, ["e2e4"]).status_code == 200
+    assert _play(h, cid, [], "e2e4").status_code == 200
+    uid = user_id(h)
+    assert calls == [(uid, cid, ["e2e4"]), (uid, cid, ["e2e4"])]
+    calls.clear()
+    assert _play(h, cid, ["e2e4", "e7e5"], "b1c3").status_code == 200
+    assert calls == [(uid, cid, ["e2e4", "e7e5", "b1c3"])]

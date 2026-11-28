@@ -1,6 +1,7 @@
 """Preparing a course ahead of the user, and explanations without waiting for a
 batch (opening-course.md, "Getting explanations in time", "Speed: preparing
 ahead"; task 7). No real API calls: Claude is the fake from test_explanations."""
+import asyncio
 import json
 from types import SimpleNamespace
 
@@ -24,17 +25,23 @@ START = chess.Board().epd()
 
 
 @pytest_asyncio.fixture
-async def factory(tmp_path):
+async def factory(tmp_path, monkeypatch):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'course_prefetch.db'}")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-    yield async_sessionmaker(engine, expire_on_commit=False)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    monkeypatch.setattr(explanation_service, "async_session", factory)  # the detached store's
+    yield factory
+    for task in list(explanation_service._direct_tasks):
+        task.cancel()
+    await asyncio.gather(*explanation_service._direct_tasks, return_exceptions=True)
     await engine.dispose()
 
 
 @pytest.fixture(autouse=True)
 def fresh_day_count(monkeypatch):
     monkeypatch.setattr(explanation_service, "_direct_calls", {})
+    monkeypatch.setattr(explanation_service, "_in_flight", set())
 
 
 async def _explanations(factory):
@@ -106,10 +113,9 @@ class EveryPosition:
                              white=200, draws=100, black=200)]
 
 
-@pytest.mark.asyncio
-async def test_prefetch_window_limits(factory, monkeypatch):
-    explorer = EveryPosition()
-    monkeypatch.setattr(explorer_service, "explorer_moves", explorer)
+def _fake_data(monkeypatch):
+    """Every position answered: one reply at the user's level, one engine move."""
+    monkeypatch.setattr(explorer_service, "explorer_moves", EveryPosition())
     engine_keys = []
 
     async def engine(db, key, **kwargs):
@@ -119,7 +125,10 @@ async def test_prefetch_window_limits(factory, monkeypatch):
         return [EngineMove(move.uci(), board.san(move), 20)] if move else []
     monkeypatch.setattr(repertoire_routes, "get_engine_lines", engine)
     monkeypatch.setattr(builder_prefetch, "get_engine_lines", engine)
+    return engine_keys
 
+
+async def _course(factory):
     async with factory() as s:
         user = User(username="course_prefetch")
         s.add(user)
@@ -129,11 +138,21 @@ async def test_prefetch_window_limits(factory, monkeypatch):
                                spine_uci="e2e4 e7e5", entry_ply=2, depth=12)
         s.add(course)
         await s.commit()
-        uid, cid = user.id, course.id
+        return user.id, course.id
+
+
+def _app():
+    return SimpleNamespace(state=SimpleNamespace(builder_jobs={}, oauth_http=None,
+                                                 masters_book=None))
+
+
+@pytest.mark.asyncio
+async def test_prefetch_window_limits(factory, monkeypatch):
+    engine_keys = _fake_data(monkeypatch)
+    uid, cid = await _course(factory)
 
     claude = FakeClaude()
-    app = SimpleNamespace(state=SimpleNamespace(builder_jobs={}, oauth_http=None,
-                                                masters_book=None))
+    app = _app()
     await builder_prefetch._run_course(app, uid, cid, [], factory, claude)
 
     assert 1 <= len(claude.direct_calls) <= 4
@@ -145,6 +164,40 @@ async def test_prefetch_window_limits(factory, monkeypatch):
     # Run again: everything is explained already, so no further calls
     await builder_prefetch._run_course(app, uid, cid, [], factory, claude)
     assert len(claude.direct_calls) == 4
+
+
+@pytest.mark.asyncio
+async def test_cancelled_job_keeps_the_paid_call(factory, monkeypatch):
+    """A newer job replacing one mid-call: the call finishes and is stored,
+    and the newer job doesn't pay for the same move again."""
+    _fake_data(monkeypatch)
+    monkeypatch.setattr(builder_prefetch, "COURSE_USER_MOVES", 1)
+    uid, cid = await _course(factory)
+    release = asyncio.Event()
+
+    class Blocking(FakeClaude):
+        async def create_with_fallback(self, params):
+            self.direct_calls.append(params)
+            await release.wait()
+            return self.direct_reply
+    claude = Blocking()
+    app = _app()
+
+    first = asyncio.create_task(builder_prefetch._run_course(app, uid, cid, [], factory, claude))
+    while not claude.direct_calls:
+        await asyncio.sleep(0.01)
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    # 1.e4 is in flight: the newer job doesn't wait on (or pay for) it again
+    await asyncio.wait_for(builder_prefetch._run_course(app, uid, cid, [], factory, claude), 5)
+    release.set()
+    await asyncio.wait_for(asyncio.gather(*explanation_service._direct_tasks), 5)
+
+    assert len(claude.direct_calls) == 1
+    (row,) = await _explanations(factory)
+    assert (row.position_key, row.move_uci) == (START, "e2e4")
+    assert explanation_service._in_flight == set()
 
 
 @pytest.mark.asyncio

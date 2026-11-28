@@ -378,16 +378,27 @@ def _claim_direct_call() -> bool:
     return True
 
 
+# (position, move) with a direct call under way, and the detached tasks making
+# them (referenced here so they aren't garbage-collected mid-call).
+_in_flight: set[tuple[str, str]] = set()
+_direct_tasks: set[asyncio.Task] = set()
+
+
 async def explain_now(db, claude: ClaudeClient | None, color: str, line: list[str],
                       move_uci: str) -> bool:
     """
     Explain playing `move_uci` after `line` (uci from the start) with a direct
     call (full price) rather than waiting for a batch, and store it as an
     ordinary shared explanation. False, without calling the API, when there
-    is no client, the move already has an explanation (or a refusal marker),
-    or today's COURSE_EXPLANATIONS_PER_DAY is used up; False too when the
-    call fails or the answer is unusable (the batch picks it up later).
-    Grounded in the engine lines cached for the position, if any.
+    is no client, the move already has an explanation (or a refusal marker)
+    or a call for it under way, or today's COURSE_EXPLANATIONS_PER_DAY is used
+    up; False too when the call fails or the answer is unusable (the batch
+    picks it up later). Grounded in the engine lines cached for the position,
+    if any.
+
+    The paid call and its store run as their own task with their own session:
+    cancelling the caller (a newer prefetch job replacing it) doesn't lose an
+    answer already paid for, and `db` is only read.
     """
     if claude is None:
         return False
@@ -395,6 +406,8 @@ async def explain_now(db, claude: ClaudeClient | None, color: str, line: list[st
     for uci in line:
         board.push_uci(uci)
     key = board.epd()
+    if (key, move_uci) in _in_flight:
+        return False
     if await db.scalar(select(OpeningExplanation.id).where(
         OpeningExplanation.position_key == key, OpeningExplanation.move_uci == move_uci,
     ).limit(1)) is not None:
@@ -406,27 +419,45 @@ async def explain_now(db, claude: ClaudeClient | None, color: str, line: list[st
     if engine_moves:
         item.eval_before_cp, item.best_san = engine_moves[0].eval_cp, engine_moves[0].san
         item.eval_after_cp = next((m.eval_cp for m in engine_moves if m.uci == move_uci), None)
-    if not _claim_direct_call():  # claimed before awaiting, so concurrent calls keep the cap
+    # Synchronous from here to create_task: no other caller can slip in between
+    if (key, move_uci) in _in_flight or not _claim_direct_call():
         return False
+    _in_flight.add((key, move_uci))
     model = settings.EXPLANATION_MODEL
+    task = asyncio.create_task(_call_and_store(claude, key, move_uci, build_params(item, model),
+                                               model))
+    _direct_tasks.add(task)
+    task.add_done_callback(_direct_tasks.discard)
+    return await asyncio.shield(task)
+
+
+async def _call_and_store(claude: ClaudeClient, key: str, uci: str, params: dict,
+                          model: str) -> bool:
+    """The direct call for (key, uci) and its store, in a session of its own.
+    Never raises: failures are logged and give False."""
     try:
-        message = await claude.create_with_fallback(build_params(item, model))
-    except asyncio.CancelledError:
-        raise
+        try:
+            message = await claude.create_with_fallback(params)
+        except Exception:
+            logger.exception(f"Direct explanation failed: {key} {uci}")
+            return False
+        parsed = parse_explanation(message)
+        if parsed is None:
+            logger.warning(f"Direct explanation refused or unusable: {key} {uci}")
+            return False
+        async with async_session() as db:
+            _store(db, key, uci, "claude", parsed, model)
+            try:
+                await db.commit()
+            except IntegrityError:  # explained meanwhile (a batch, or the owner)
+                await db.rollback()
+                return False
+        return True
     except Exception:
-        logger.exception(f"Direct explanation failed: {key} {move_uci}")
+        logger.exception(f"Storing a direct explanation failed: {key} {uci}")
         return False
-    parsed = parse_explanation(message)
-    if parsed is None:
-        logger.warning(f"Direct explanation refused or unusable: {key} {move_uci}")
-        return False
-    _store(db, key, move_uci, "claude", parsed, model)
-    try:
-        await db.commit()
-    except IntegrityError:  # explained meanwhile (another user's course, or a batch)
-        await db.rollback()
-        return False
-    return True
+    finally:
+        _in_flight.discard((key, uci))
 
 
 _claude: AnthropicClaude | None = None
