@@ -153,6 +153,26 @@ def test_create_course_replace():
     assert _key(["e4", "e5", "Nf3", "Nc6"]) not in [k for k, _, _ in rows]
     assert len(rows) == 2  # 1.e4 and 2.Nc3
     assert len(_course_rows(h)) == 1
+    # The replaced move's card is introduced: seen, first review tomorrow
+    import sqlite3
+    from datetime import UTC, datetime, timedelta
+
+    from tests.conftest import _TEST_DB
+
+    con = sqlite3.connect(str(_TEST_DB))
+    try:
+        last, due = con.execute(
+            "SELECT rc.last_reviewed_at, rc.due_at FROM review_cards rc"
+            " JOIN repertoire_moves rm ON rm.id = rc.repertoire_move_id"
+            " WHERE rm.position_key = ? AND rm.move_uci = 'b1c3' AND rm.source = 'course'"
+            " AND rc.user_id = (SELECT user_id FROM repertoire_moves WHERE id = rm.id)",
+            (_key(["e4", "e5"]),),
+        ).fetchone()
+    finally:
+        con.close()
+    tomorrow = datetime.now(UTC).date() + timedelta(days=1)
+    assert last is not None
+    assert datetime.fromisoformat(due) == datetime.combine(tomorrow, datetime.min.time())
 
 
 def test_create_course_bad_spine():
@@ -187,3 +207,25 @@ def test_course_depth_at_least_spine():
     short = _line("Vienna Game")  # 2 moves: the colour's depth (6)
     r = client.post("/api/courses", json={"color": "white", "spine_uci": short.ucis}, headers=h)
     assert r.json()["depth"] == 6
+
+
+def test_create_course_race_resumes(monkeypatch):
+    """A second first POST that loses the race on the unique row resumes the winner's course."""
+    from app.routes import courses
+
+    h = _user_with_games("course_race", [])
+    vienna = _line("Vienna Game")
+    first = client.post("/api/courses", json={"color": "white", "spine_uci": vienna.ucis},
+                        headers=h).json()
+    real = courses._find_course
+    calls = []
+
+    async def miss_once(*args):
+        calls.append(1)
+        return None if len(calls) == 1 else await real(*args)
+
+    monkeypatch.setattr(courses, "_find_course", miss_once)
+    r = client.post("/api/courses", json={"color": "white", "spine_uci": vienna.ucis}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["id"] == first["id"]
+    assert len(_course_rows(h)) == 1

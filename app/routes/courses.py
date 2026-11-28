@@ -11,12 +11,13 @@ from typing import Literal
 import chess
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import get_db
-from ..models.db_models import AnalyzedGame, OpeningCourse, RepertoireMove, User
+from ..models.db_models import AnalyzedGame, OpeningCourse, User
 from ..models.schemas import CourseOut, CreateCourseRequest, NamedLineOut, SuggestedFamily
-from ..services import builder_service, course_service, opening_catalog
+from ..services import builder_prefetch, builder_service, course_service, opening_catalog
 from ..services.course_walk import course_walk, variation_counts
 from ..services.opening_catalog import NamedLine
 from ..services.repertoire_builder import Walk, completion
@@ -27,9 +28,11 @@ from .repertoire import (
     _add_card,
     _delete_cards,
     _depth,
+    _kick_explanations,
     _load_book,
     _masters_book,
     _prune,
+    _recheck_in_background,
 )
 
 router = APIRouter(prefix="/courses", tags=["courses"])
@@ -175,6 +178,15 @@ def _spine_moves(spine: list[str]) -> list[tuple[str, chess.Move, str, bool]]:
     return out
 
 
+async def _find_course(
+    db: AsyncSession, user_id: int, color: str, spine_uci: str
+) -> OpeningCourse | None:
+    return await db.scalar(select(OpeningCourse).where(
+        OpeningCourse.user_id == user_id, OpeningCourse.color == color,
+        OpeningCourse.spine_uci == spine_uci,
+    ))
+
+
 async def _course_out(
     db: AsyncSession, request: Request, user: User, course: OpeningCourse,
     repertoire: dict[str, str],
@@ -228,21 +240,23 @@ async def create_course(
         raise HTTPException(status.HTTP_409_CONFLICT, {"conflicts": detail})
 
     spine_uci = " ".join(line.ucis)
-    course = await db.scalar(select(OpeningCourse).where(
-        OpeningCourse.user_id == user.id, OpeningCourse.color == color,
-        OpeningCourse.spine_uci == spine_uci,
-    ))
+    course = await _find_course(db, user.id, color, spine_uci)
 
-    for key, move, san in conflicts:
-        row: RepertoireMove = by_key[key]
-        await _delete_cards(db, row)
-        row.move_uci, row.move_san, row.source = move.uci(), san, "course"
-        await _add_card(db, row)
-        due = await course_service.first_due_day(user.id, db)
-        course_service.introduce(row.cards[0], due)
-        await db.flush()  # the next first_due_day counts this card
     if conflicts:
+        builder_prefetch.cancel_prefetch(request.app, user.id)
+        for key, move, san in conflicts:
+            row = by_key[key]
+            await _delete_cards(db, row)
+            row.move_uci, row.move_san, row.source = move.uci(), san, "course"
+            await _add_card(db, row)
+            due = await course_service.first_due_day(user.id, db)
+            course_service.introduce(row.cards[0], due)
+            await db.flush()  # the next first_due_day counts this card
         await _prune(db, rows, color)
+        await db.commit()  # before the course row, so losing a race below keeps it
+        # As after a builder pick: recheck the games, wake the explanations worker
+        _recheck_in_background(request, user.id, color)
+        _kick_explanations(request)
 
     if course is None:
         _, names = await _load_book(db)
@@ -252,8 +266,16 @@ async def create_course(
             depth=_course_depth(user, color, line.ucis),
         )
         db.add(course)
-    await db.commit()
-    await db.refresh(course)
+        try:
+            await db.commit()
+        except IntegrityError:
+            # A simultaneous request created it first: resume that one
+            await db.rollback()
+            await db.refresh(user)  # the rollback expired it
+            course = await _find_course(db, user.id, color, spine_uci)
+            if course is None:
+                raise
+        await db.refresh(course)
 
     repertoire = {
         r.position_key: r.move_uci for r in await _accepted_rows(db, user.id, color)
