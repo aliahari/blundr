@@ -69,7 +69,8 @@ def test_spine_extension_gaps_first():
         key_after("e4", "e5", "Nc3"): [("g8f6", 50), ("b8c6", 50)],
         key_after("e4", "e5", "Nc3", "Nf6", "f4"): [("d7d5", 70), ("e5f4", 30)],
     }
-    w = course_walk("white", spine, 3, {}, replies, 10)
+    learned = {key_after("e4", "e5", "Nc3", "Nf6"): "f2f4"}
+    w = course_walk("white", spine, 3, learned, replies, 10)
     assert [g.key for g in w.gaps] == [
         key_after("e4", "e5", "Nc3", "Nf6", "f4", "d5"),
         key_after("e4", "e5", "Nc3", "Nf6", "f4", "exf4"),
@@ -121,7 +122,9 @@ def test_spine_replies_always_followed():
         key_after("e4", "c5"): [("g1f3", 100)],
         key_after("e4", "c5", "Nf3", "d6"): [("d2d4", 198), ("b2b4", 1), ("a2a4", 1)],
     }
-    w = course_walk("black", spine, 2, {}, replies, 10)
+    learned = {key_after("e4"): "c7c5", key_after("e4", "c5", "Nf3"): "d7d6",
+               key_after("e4", "c5", "Nf3", "d6", "b4"): "c5b4"}
+    w = course_walk("black", spine, 2, learned, replies, 10)
     end = key_after("e4", "c5", "Nf3", "d6", "b4", "cxb4", "a3")
     assert w.gaps[0].key == end
     assert w.gaps[0].line == spine
@@ -131,3 +134,12 @@ def test_spine_replies_always_followed():
     assert key_after("e4", "c5", "Nf3", "d6", "b4", "cxb4") in w.missing  # still fetched
     # Other replies keep the floor: a 0.5% non-spine reply is out
     assert key_after("e4", "c5", "Nf3", "d6", "a4") not in w.likelihood
+
+
+def test_fresh_course_has_nothing_learned():
+    # An empty repertoire: the first spine user position after the entry is the only gap
+    spine = ucis("e4", "e5", "Nc3")
+    replies = {key_after("e4"): [("e7e5", 100)]}
+    w = course_walk("white", spine, 1, {}, replies, 10)
+    assert [g.key for g in w.gaps] == [key_after("e4", "e5")]
+    assert variation_counts(w) == (0, 1)

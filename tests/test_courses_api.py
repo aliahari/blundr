@@ -54,4 +54,4 @@ def test_course_list_most_recent_first_with_counts():
     body = client.get("/api/courses", params={"color": "white"}, headers=h).json()
     assert [c["name"] for c in body] == ["Newer", "Older"]
     assert body[0]["finished"] is False and body[0]["depth"] == 6
-    assert body[0]["total"] >= 1 and body[0]["done"] <= body[0]["total"]
+    assert body[0]["total"] >= 1 and body[0]["done"] == 0

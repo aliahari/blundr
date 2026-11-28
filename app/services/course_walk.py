@@ -28,8 +28,9 @@ def course_walk(
     replies: Mapping[str, list[tuple[str, int]]],
     depth: int,
 ) -> Walk:
-    """The repertoire with the spine's user moves overriding it at spine
-    positions, walked from the position after `spine[:entry_ply]`. The
+    """The repertoire with the spine's user moves replacing a different
+    repertoire move at spine positions (a position without one stays a gap:
+    a move is learned only once it is in the repertoire), walked from the position after `spine[:entry_ply]`. The
     spine's opponent replies are always followed, below the floor or without
     data, so the first variation reaches the spine's end."""
     user_turn = chess.WHITE if color == "white" else chess.BLACK
@@ -37,7 +38,11 @@ def course_walk(
     spine_replies: dict[str, str] = {}
     board = chess.Board()
     for move in spine:
-        (moves if board.turn == user_turn else spine_replies)[board.epd()] = move
+        key = board.epd()
+        if board.turn != user_turn:
+            spine_replies[key] = move
+        elif key in moves:
+            moves[key] = move  # override a different repertoire move; an empty one stays a gap
         board.push_uci(move)
     result = walk(color, moves, replies, depth, floor=COURSE_FLOOR, start=spine[:entry_ply],
                   forced=spine_replies)
