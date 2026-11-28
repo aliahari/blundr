@@ -79,6 +79,19 @@ def introduce(card: ReviewCard, due: date) -> None:
     card.due_at = _day_start(due)
 
 
+async def _introduced(db: AsyncSession, course: OpeningCourse, key: str, uci: str) -> bool:
+    """`uci` is the course's user's repertoire move at `key` and its card has
+    been introduced (seen)."""
+    return await db.scalar(
+        select(ReviewCard.id)
+        .join(RepertoireMove, RepertoireMove.id == ReviewCard.repertoire_move_id)
+        .where(RepertoireMove.user_id == course.user_id, RepertoireMove.color == course.color,
+               RepertoireMove.position_key == key, RepertoireMove.move_uci == uci,
+               ReviewCard.last_reviewed_at.is_not(None))
+        .limit(1)
+    ) is not None
+
+
 # (board, position key, the move to include) -> the choices at the user's turn
 CandidatesAt = Callable[[chess.Board, str, str | None], Awaitable[list[CandidateRow]]]
 
@@ -198,7 +211,7 @@ async def course_step(
     explanation = await preferred_explanation(db, key, uci)
     return step(
         "yours", move_uci=uci, move_san=board.san(chess.Move.from_uci(uci)),
-        known=chosen == uci, on_spine=on_spine,
+        known=chosen == uci and await _introduced(db, course, key, uci), on_spine=on_spine,
         explanation=explanation_response(explanation) if explanation else None,
         why=f"{reason} {why_line(row, '')}".strip() if reason else why_line(row, fallback),
         options=[] if on_spine else candidates,

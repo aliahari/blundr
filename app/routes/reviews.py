@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 import chess
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -178,6 +178,8 @@ async def _items_started_today(
     Count distinct training items whose FIRST review (across any of their
     cards) happened today. A blunder's same-day avoid+punish pair counts
     once — that's what makes an item spend a single daily-intake slot.
+    A course move's card is left out: the course introduced it (no review
+    log), so its first real review isn't a new item (opening-course.md).
     """
     first_review_per_card = (
         select(ReviewLog.card_id, func.min(ReviewLog.reviewed_at).label("first_at"))
@@ -194,7 +196,9 @@ async def _items_started_today(
         )
         .select_from(first_review_per_card)
         .join(ReviewCard, ReviewCard.id == first_review_per_card.c.card_id)
-        .where(*_kind_filter(kinds))
+        .outerjoin(RepertoireMove, RepertoireMove.id == ReviewCard.repertoire_move_id)
+        .where(*_kind_filter(kinds),
+               or_(RepertoireMove.id.is_(None), RepertoireMove.source != "course"))
         .group_by(ReviewCard.kind, source_id)
         .subquery()
     )

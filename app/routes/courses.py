@@ -273,10 +273,7 @@ async def create_course(
             row = by_key[key]
             await _delete_cards(db, row)
             row.move_uci, row.move_san, row.source = move.uci(), san, "course"
-            await _add_card(db, row)
-            due = await course_service.first_due_day(user.id, db)
-            course_service.introduce(row.cards[0], due)
-            await db.flush()  # the next first_due_day counts this card
+            await _add_card(db, row)  # not introduced: the course shows it, explained, first
         await _prune(db, rows, color)
         await db.commit()  # before the course row, so losing a race below keeps it
         # As after a builder pick: recheck the games, wake the explanations worker
@@ -396,7 +393,8 @@ async def get_step(
     ucis = [u.strip() for u in line.split(",")] if line.strip() else []
     _board_after(ucis)
     step = await _step(db, request, user, course, ucis)
-    builder_prefetch.schedule_course_prefetch(request.app, user.id, course.id, ucis)
+    if step.kind != "theirs":  # the client plays the reply and asks again at once
+        builder_prefetch.schedule_course_prefetch(request.app, user.id, course.id, ucis)
     return step
 
 
@@ -410,7 +408,8 @@ async def play_move(
 ) -> CourseStep:
     """
     Play the user's move at `line`: it becomes the repertoire move there
-    (source "course", its card introduced) if it isn't already. A different
+    (source "course", its card introduced) if it isn't already; if it is,
+    its card is introduced if it hasn't been yet. A different
     repertoire move there is a 409 (as when starting a course) unless
     `replace`. Answers with the step after the move.
     """
@@ -462,6 +461,10 @@ async def play_move(
         # As after a builder pick: recheck the games, wake the explanations worker
         _recheck_in_background(request, user.id, color)
         _kick_explanations(request)
+    elif row.cards and row.cards[0].last_reviewed_at is None:
+        # Already the repertoire move (say, replaced at course start) but not yet shown
+        course_service.introduce(row.cards[0], await course_service.first_due_day(user.id, db))
+        await db.commit()
     after = [*body.line, uci]
     step = await _step(db, request, user, course, after)
     builder_prefetch.schedule_course_prefetch(request.app, user.id, course.id, after)

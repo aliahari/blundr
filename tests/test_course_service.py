@@ -121,3 +121,26 @@ def test_introduced_card_not_new_in_line():
     mine = [m for m in body["moves"] if m["by"] == "user"]
     assert [m["san"] for m in mine] == ["e4", "Nf3"]
     assert all(m["graded"] and m["new"] is False for m in mine)
+
+
+def test_course_card_first_review_uses_no_new_quota():
+    h = make_user("cs_quota")
+    client.put("/api/settings", headers=h, json={"max_new_per_day": 1})
+    uid, ids = _course_cards(h, ["e4"])
+    today = datetime.now(UTC).date()
+
+    async def intro(db):
+        introduce(await db.get(ReviewCard, ids[0]), today)  # due now
+        await db.commit()
+    _run(intro)
+
+    assert client.get("/api/reviews/stats", headers=h).json()["new_remaining_today"] == 1
+    r = client.post(f"/api/reviews/{ids[0]}", headers=h, json={"grade": "good"})
+    assert r.status_code == 200, r.text
+    # The course card's first real review is not a new item started today
+    assert client.get("/api/reviews/stats", headers=h).json()["new_remaining_today"] == 1
+    # ...so a new non-course opening card still gets today's slot
+    set_line(h, "black", ["e4", "e5"])
+    body = client.get("/api/reviews/line", headers=h).json()
+    assert body is not None and body["color"] == "black"
+    assert [m["san"] for m in body["moves"] if m["by"] == "user"] == ["e5"]

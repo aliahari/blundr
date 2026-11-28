@@ -191,6 +191,39 @@ def test_play_adds_course_move_with_introduced_card(explorer):
     assert _step(h, cid).json()["known"] is True
 
 
+def test_play_introduces_a_move_replaced_at_course_start(explorer):
+    from tests.helpers import set_line
+
+    h = make_user("cs_replaced", lichess_token="lio_cs_rp")
+    set_line(h, "white", ["e4", "e5", "Nf3"])
+    r = client.post("/api/courses", json={"color": "white", "spine_uci": VIENNA, "replace": True},
+                    headers=h)
+    assert r.status_code == 200, r.text
+    cid = r.json()["id"]
+    line = ["e2e4", "e7e5"]
+    # 2.Nc3 is the repertoire move now, but the user hasn't been shown it yet
+    body = _step(h, cid, line).json()
+    assert body["kind"] == "yours" and body["move_uci"] == "b1c3"
+    assert body["known"] is False
+
+    def card():
+        con = sqlite3.connect(str(_TEST_DB))
+        try:
+            return con.execute(
+                "SELECT rc.last_reviewed_at, rc.due_at FROM review_cards rc"
+                " JOIN repertoire_moves rm ON rm.id = rc.repertoire_move_id"
+                " WHERE rc.user_id = ? AND rm.move_uci = 'b1c3'", (user_id(h),)).fetchone()
+        finally:
+            con.close()
+    assert card()[0] is None
+    assert _play(h, cid, line, "b1c3").status_code == 200
+    last, due = card()
+    tomorrow = datetime.now(UTC).date() + timedelta(days=1)
+    assert last is not None
+    assert datetime.fromisoformat(due) == datetime.combine(tomorrow, datetime.min.time())
+    assert _step(h, cid, line).json()["known"] is True
+
+
 def test_play_swap_needs_replace(explorer):
     h = make_user("cs_swap", lichess_token="lio_cs9")
     cid = _course(h)
@@ -311,10 +344,15 @@ def test_step_and_play_schedule_the_course_prefetch(explorer, monkeypatch):
                         lambda app, uid, cid, line: calls.append((uid, cid, line)))
     h = make_user("cs_prefetch", lichess_token="lio_cs_pf")
     cid = _course(h)
-    assert _step(h, cid, ["e2e4"]).status_code == 200
-    assert _play(h, cid, [], "e2e4").status_code == 200
     uid = user_id(h)
-    assert calls == [(uid, cid, ["e2e4"]), (uid, cid, ["e2e4"])]
+    assert _step(h, cid, []).json()["kind"] == "yours"
+    assert calls == [(uid, cid, [])]
+    calls.clear()
+    # An opponent's step: the client plays it out and asks again at once, so no job
+    assert _step(h, cid, ["e2e4"]).json()["kind"] == "theirs"
+    assert calls == []
+    assert _play(h, cid, [], "e2e4").status_code == 200
+    assert calls == [(uid, cid, ["e2e4"])]
     calls.clear()
     assert _play(h, cid, ["e2e4", "e7e5"], "b1c3").status_code == 200
     assert calls == [(uid, cid, ["e2e4", "e7e5", "b1c3"])]

@@ -171,3 +171,44 @@ def test_spine_before_entry_black():
     assert w.gaps[0].line == ucis("e4")
     assert w.gaps[0].key == key_after("e4")
     assert variation_counts(w) == (0, 1)
+
+
+def _long_line(plies: int) -> list[str]:
+    """A legal line of `plies` moves with no position repeated (first fresh move by uci)."""
+    board = chess.Board()
+    seen = {board.epd()}
+    line = []
+    for _ in range(plies):
+        for move in sorted(board.legal_moves, key=lambda m: m.uci()):
+            board.push(move)
+            if board.epd() not in seen and not board.is_game_over():
+                seen.add(board.epd())
+                line.append(move.uci())
+                break
+            board.pop()
+    assert len(line) == plies
+    return line
+
+
+def _learned(color: str, line: list[str]) -> dict[str, str]:
+    user_turn = chess.WHITE if color == "white" else chess.BLACK
+    board = chess.Board()
+    out = {}
+    for move in line:
+        if board.turn == user_turn:
+            out[board.epd()] = move
+        board.push_uci(move)
+    return out
+
+
+def test_go_deeper_past_move_15_has_a_gap():
+    # Depth 16, the spine learned through move 15: White's 16th move (ply 30) is a gap
+    spine = _long_line(30)
+    w = course_walk("white", spine, 2, _learned("white", spine), {}, 16)
+    assert [g.line for g in w.gaps] == [spine]
+
+
+def test_long_spine_followed_to_its_end():
+    spine = _long_line(36)
+    w = course_walk("white", spine, 2, _learned("white", spine), {}, 19)
+    assert [g.line for g in w.gaps] == [spine]

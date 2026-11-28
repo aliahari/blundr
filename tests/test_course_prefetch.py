@@ -19,7 +19,7 @@ from app.services import builder_prefetch, explanation_service, explorer_service
 from app.services.engine_lines import EngineMove
 from app.services.explanation_service import PROMPT_VERSION, explain_now
 from app.services.explorer_service import ExplorerMove
-from tests.test_explanations import GOOD, FakeClaude, _key
+from tests.test_explanations import GOOD, FakeClaude, _key, _message
 
 START = chess.Board().epd()
 
@@ -95,6 +95,18 @@ async def test_api_error_stores_nothing(factory):
     async with factory() as db:
         assert await explain_now(db, claude, "white", [], "e2e4") is False
     assert await _explanations(factory) == []
+
+
+@pytest.mark.asyncio
+async def test_refused_answer_is_not_paid_for_again(factory):
+    claude = FakeClaude()
+    claude.direct_reply = _message(GOOD, stop_reason="refusal")
+    async with factory() as db:
+        assert await explain_now(db, claude, "white", [], "e2e4") is False
+    assert [(e.source, e.move_uci) for e in await _explanations(factory)] == [("refused", "e2e4")]
+    async with factory() as db:
+        assert await explain_now(db, claude, "white", [], "e2e4") is False
+    assert len(claude.direct_calls) == 1
 
 
 class EveryPosition:

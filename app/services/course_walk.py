@@ -9,7 +9,7 @@ from collections.abc import Mapping
 
 import chess
 
-from app.services.repertoire_builder import Gap, Walk, walk
+from app.services.repertoire_builder import MAX_PLY, Gap, Walk, walk
 
 COURSE_FLOOR = 0.01
 
@@ -50,8 +50,10 @@ def course_walk(
             if key in moves:
                 moves[key] = move  # override a different repertoire move; an empty one stays a gap
         board.push_uci(move)
+    # Deep enough for the user's move at `depth` and for the whole spine
+    max_ply = max(MAX_PLY, 2 * depth + 2, len(spine))
     result = walk(color, moves, replies, depth, floor=COURSE_FLOOR, start=spine[:entry_ply],
-                  forced=spine_replies)
+                  forced=spine_replies, max_ply=max_ply)
     # Stable: the walk's own order (shallowest, likeliest, own games) within each group
     result.gaps.sort(key=lambda g: not _on_spine(g.line, spine))
     # The spine's own moves before the entry point come first, in line order

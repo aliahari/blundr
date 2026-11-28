@@ -392,8 +392,9 @@ async def explain_now(db, claude: ClaudeClient | None, color: str, line: list[st
     ordinary shared explanation. False, without calling the API, when there
     is no client, the move already has an explanation (or a refusal marker)
     or a call for it under way, or today's COURSE_EXPLANATIONS_PER_DAY is used
-    up; False too when the call fails or the answer is unusable (the batch
-    picks it up later). Grounded in the engine lines cached for the position,
+    up; False too when the call fails (the batch picks it up later) or the
+    answer is refused or unusable (a refusal marker is stored, as the batch
+    does, so it isn't paid for again). Grounded in the engine lines cached for the position,
     if any.
 
     The paid call and its store run as their own task with their own session:
@@ -443,16 +444,16 @@ async def _call_and_store(claude: ClaudeClient, key: str, uci: str, params: dict
             return False
         parsed = parse_explanation(message)
         if parsed is None:
+            # Marker, as the batch stores: don't ask (and pay) again; the owner can still write one
             logger.warning(f"Direct explanation refused or unusable: {key} {uci}")
-            return False
         async with async_session() as db:
-            _store(db, key, uci, "claude", parsed, model)
+            _store(db, key, uci, "claude" if parsed else "refused", parsed or {}, model)
             try:
                 await db.commit()
             except IntegrityError:  # explained meanwhile (a batch, or the owner)
                 await db.rollback()
                 return False
-        return True
+        return parsed is not None
     except Exception:
         logger.exception(f"Storing a direct explanation failed: {key} {uci}")
         return False

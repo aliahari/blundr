@@ -153,26 +153,23 @@ def test_create_course_replace():
     assert _key(["e4", "e5", "Nf3", "Nc6"]) not in [k for k, _, _ in rows]
     assert len(rows) == 2  # 1.e4 and 2.Nc3
     assert len(_course_rows(h)) == 1
-    # The replaced move's card is introduced: seen, first review tomorrow
+    # The replaced move's card isn't introduced yet: the course shows it first
     import sqlite3
-    from datetime import UTC, datetime, timedelta
 
     from tests.conftest import _TEST_DB
 
     con = sqlite3.connect(str(_TEST_DB))
     try:
-        last, due = con.execute(
-            "SELECT rc.last_reviewed_at, rc.due_at FROM review_cards rc"
+        (last,) = con.execute(
+            "SELECT rc.last_reviewed_at FROM review_cards rc"
             " JOIN repertoire_moves rm ON rm.id = rc.repertoire_move_id"
             " WHERE rm.position_key = ? AND rm.move_uci = 'b1c3' AND rm.source = 'course'"
-            " AND rc.user_id = (SELECT user_id FROM repertoire_moves WHERE id = rm.id)",
-            (_key(["e4", "e5"]),),
+            " AND rc.user_id = ?",
+            (_key(["e4", "e5"]), client.get("/api/auth/me", headers=h).json()["id"]),
         ).fetchone()
     finally:
         con.close()
-    tomorrow = datetime.now(UTC).date() + timedelta(days=1)
-    assert last is not None
-    assert datetime.fromisoformat(due) == datetime.combine(tomorrow, datetime.min.time())
+    assert last is None
 
 
 def test_create_course_bad_spine():
