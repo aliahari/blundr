@@ -203,6 +203,7 @@ def test_play_swap_needs_replace(explorer):
     assert r.status_code == 409
     assert r.json()["detail"] == {"conflicts": [{
         "position_key": AFTER_NF6, "yours_san": "f4", "course_san": "Nf3", "removed_below": 0,
+        "ply": 4,
     }]}
     assert _rows(h) == before
     r = _play(h, cid, line, "g1f3", replace=True)

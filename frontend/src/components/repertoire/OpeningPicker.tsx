@@ -24,6 +24,11 @@ function toUci(sans: string[]): string[] {
   });
 }
 
+/** "1.e4 e5 2.Nc3 Nf6 3.f4" */
+function moveText(sans: string[]): string {
+  return sans.map((san, i) => (i % 2 === 0 ? `${i / 2 + 1}.${san}` : san)).join(' ');
+}
+
 export default function OpeningPicker({ color, onStart }: Props) {
   const [suggested, setSuggested] = useState<SuggestedFamily[]>([]);
   const [courses, setCourses] = useState<CourseOut[]>([]);
@@ -121,7 +126,7 @@ export default function OpeningPicker({ color, onStart }: Props) {
             {shown.map((r) => (
               <li key={`${r.eco}-${r.name}`}>
                 <span>
-                  <strong>{r.name}</strong> <span className="colour-home-note">{r.eco} · {r.sans.length} moves</span>
+                  <strong>{r.name}</strong> <span className="colour-home-note opening-moves" title={moveText(r.sans)}>{r.eco} · {moveText(r.sans)}</span>
                 </span>
                 <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => start(r)}>
                   Start

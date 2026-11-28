@@ -195,16 +195,17 @@ def _spine_moves(spine: list[str]) -> list[tuple[str, chess.Move, str, bool]]:
 
 
 def _conflict(
-    color: str, accepted: dict[str, str], key: str, yours_san: str, uci: str, san: str,
+    color: str, accepted: dict[str, str], key: str, yours_san: str, uci: str, san: str, ply: int,
 ) -> dict:
-    """A 409's entry: the course's move against the repertoire's at `key`,
-    and how many repertoire moves replacing it would remove."""
+    """A 409's entry: the course's move against the repertoire's at `key`
+    (`ply` moves from the start, for the move number), and how many
+    repertoire moves replacing it would remove."""
     planned = dict(accepted)
     planned[key] = uci
     kept = reachable(color, planned)
     return {
         "position_key": key, "yours_san": yours_san, "course_san": san,
-        "removed_below": sum(1 for k in accepted if k not in kept),
+        "removed_below": sum(1 for k in accepted if k not in kept), "ply": ply,
     }
 
 
@@ -254,13 +255,13 @@ async def create_course(
 
     # User-turn spine positions where the repertoire holds a different move
     conflicts = [
-        (key, move, san) for key, move, san, white in spine
+        (ply, key, move, san) for ply, (key, move, san, white) in enumerate(spine)
         if white == (color == "white") and key in accepted and accepted[key] != move.uci()
     ]
     if conflicts and not body.replace:
         raise HTTPException(status.HTTP_409_CONFLICT, {"conflicts": [
-            _conflict(color, accepted, key, by_key[key].move_san, move.uci(), san)
-            for key, move, san in conflicts
+            _conflict(color, accepted, key, by_key[key].move_san, move.uci(), san, ply)
+            for ply, key, move, san in conflicts
         ]})
 
     spine_uci = " ".join(line.ucis)
@@ -268,7 +269,7 @@ async def create_course(
 
     if conflicts:
         builder_prefetch.cancel_prefetch(request.app, user.id)
-        for key, move, san in conflicts:
+        for _ply, key, move, san in conflicts:
             row = by_key[key]
             await _delete_cards(db, row)
             row.move_uci, row.move_san, row.source = move.uci(), san, "course"
@@ -441,7 +442,7 @@ async def play_move(
                                 "Your repertoire doesn't reach that position yet")
         if row is not None and not body.replace:
             raise HTTPException(status.HTTP_409_CONFLICT, {"conflicts": [
-                _conflict(color, accepted, key, row.move_san, uci, san)]})
+                _conflict(color, accepted, key, row.move_san, uci, san, n)]})
         builder_prefetch.cancel_prefetch(request.app, user.id)
         if row is None:
             row = RepertoireMove(

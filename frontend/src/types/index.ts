@@ -500,6 +500,7 @@ export interface CourseConflict {
   yours_san: string;
   course_san: string;
   removed_below: number;
+  ply: number; // moves before the conflicting position
 }
 
 export interface CourseStep {

@@ -132,7 +132,7 @@ def test_create_course_conflict_changes_nothing():
     assert r.status_code == 409
     assert r.json()["detail"] == {"conflicts": [{
         "position_key": _key(["e4", "e5"]), "yours_san": "Nf3", "course_san": "Nc3",
-        "removed_below": 2,
+        "removed_below": 2, "ply": 2,
     }]}
     assert _repertoire_rows(h) == before
     assert _course_rows(h) == []

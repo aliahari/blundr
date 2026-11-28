@@ -1793,3 +1793,5 @@ body {
 .course-options ul { list-style: none; padding: 0; margin: 0.5rem 0 0; }
 .course-options li { padding: 0.25rem 0; overflow-wrap: anywhere; }
 .modal { margin: 0 1rem; }
+.opening-list li > span:first-child { min-width: 0; }
+.opening-moves { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

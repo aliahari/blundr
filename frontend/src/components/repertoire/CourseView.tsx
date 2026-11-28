@@ -59,9 +59,13 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
   const timer = useRef<number | undefined>(undefined);
 
   /** One server call that answers with a step at `next`; a busy engine is retried. */
-  const fetchStep = useCallback(async (call: () => Promise<CourseStep>, next: string[], onConflict?: (c: CourseConflict[]) => void) => {
+  const fetchStep = useCallback(async (
+    call: () => Promise<CourseStep>, next: string[],
+    onConflict?: (c: CourseConflict[]) => void,
+    onError?: () => void, // instead of retrying `call`: the caller resets and sets `retry`
+  ) => {
     const id = ++run.current;
-    retry.current = () => { fetchStep(call, next, onConflict); };
+    retry.current = () => { fetchStep(call, next, onConflict, onError); };
     setStatus('loading');
     setError(null);
     for (let tries = 1; ; tries++) {
@@ -88,6 +92,7 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
           onConflict(conflicts);
           return;
         }
+        onError?.();
         setError(err instanceof ApiError && err.status === 503
           ? 'The engine is busy. Try again in a moment.'
           : err instanceof Error ? err.message : "Couldn't load the next move.");
@@ -121,9 +126,14 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
     if (!step) return;
     setPending(null);
     setFen(fenAfter(step.fen, uci));
-    fetchStep(() => playCourseMove(course.id, line, uci, replace), [...line, uci], (conflicts) => {
+    const at = line;
+    fetchStep(() => playCourseMove(course.id, at, uci, replace), [...at, uci], (conflicts) => {
       setFen(step.fen);
       setPending({ uci, conflicts });
+    }, () => {
+      // The move didn't go through: take it back; Retry asks for the step again
+      setFen(step.fen);
+      retry.current = () => load(at);
     });
   };
 
@@ -149,12 +159,15 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
   };
 
   const deeper = async () => {
+    const id = ++run.current;
     setStatus('loading');
     try {
       const out = await goDeeper(course.id);
+      if (id !== run.current) return;
       setDepth(out.depth);
       load([]);
     } catch (err) {
+      if (id !== run.current) return;
       if (err instanceof ApiError && err.status === 400) {
         setAtCap(true);
         setStatus('ready');
