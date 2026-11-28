@@ -617,6 +617,12 @@ class SuggestedFamily(BaseModel):
     line: NamedLineOut
 
 
+class CreateCourseRequest(BaseModel):
+    color: Literal["white", "black"]
+    spine_uci: list[str]
+    replace: bool = False
+
+
 class CourseOut(BaseModel):
     id: int
     color: Literal["white", "black"]

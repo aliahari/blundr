@@ -1,26 +1,36 @@
 """
 Opening course routes (specs/features/02-openings/opening-course.md,
 "Choosing an opening"): search the named lines, suggest openings from the
-user's own games, and list the user's courses.
+user's own games, list the user's courses, and start one ("Conflicts with
+your repertoire": nothing in the repertoire changes without a yes).
 """
 import json
 from collections import Counter
 from typing import Literal
 
 import chess
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import get_db
-from ..models.db_models import AnalyzedGame, OpeningCourse, User
-from ..models.schemas import CourseOut, NamedLineOut, SuggestedFamily
-from ..services import builder_service, opening_catalog
+from ..models.db_models import AnalyzedGame, OpeningCourse, RepertoireMove, User
+from ..models.schemas import CourseOut, CreateCourseRequest, NamedLineOut, SuggestedFamily
+from ..services import builder_service, course_service, opening_catalog
 from ..services.course_walk import course_walk, variation_counts
 from ..services.opening_catalog import NamedLine
 from ..services.repertoire_builder import Walk, completion
+from ..services.repertoire_service import reachable
 from .deps import get_current_user
-from .repertoire import _accepted_rows, _depth, _load_book, _masters_book
+from .repertoire import (
+    _accepted_rows,
+    _add_card,
+    _delete_cards,
+    _depth,
+    _load_book,
+    _masters_book,
+    _prune,
+)
 
 router = APIRouter(prefix="/courses", tags=["courses"])
 
@@ -28,6 +38,7 @@ Color = Literal["white", "black"]
 
 SUGGESTED_LIMIT = 5
 GAME_PLIES = 20  # a game's opening is the deepest named position in its first 20 plies
+MAX_EVEN_DEPTH = 20  # course depths are even up to move 20; a longer spine keeps its length
 
 
 def _line_out(line: NamedLine) -> NamedLineOut:
@@ -127,13 +138,124 @@ async def list_courses(
             repertoires[course.color] = {
                 r.position_key: r.move_uci for r in await _accepted_rows(db, user.id, course.color)
             }
-        walked = await _cached_walk(
-            db, request, user, course.color, course.spine_uci.split(), course.entry_ply,
-            repertoires[course.color], course.depth,
-        )
-        done, total = variation_counts(walked)
-        out.append(CourseOut(
-            id=course.id, color=course.color, name=course.name, eco=course.eco,
-            depth=course.depth, done=done, total=total, finished=course.finished_at is not None,
-        ))
+        out.append(await _course_out(db, request, user, course, repertoires[course.color]))
     return out
+
+
+def _course_depth(user: User, color: str, spine: list[str]) -> int:
+    """The colour's depth, raised to at least the spine's last move number;
+    even up to move 20."""
+    depth = max(_depth(user, color), (len(spine) + 1) // 2)
+    if depth <= MAX_EVEN_DEPTH and depth % 2:
+        depth += 1
+    return depth
+
+
+def _catalogue_line(spine: list[str]) -> NamedLine:
+    """The named line with exactly these moves, or a 400."""
+    line = next((line for line in opening_catalog.load_catalog() if line.ucis == spine), None)
+    if line is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "That isn't one of the named lines")
+    return line
+
+
+def _spine_moves(spine: list[str]) -> list[tuple[str, chess.Move, str, bool]]:
+    """(position key, move, SAN, White to move) for each spine move, or a 400 if one is illegal."""
+    board = chess.Board()
+    out = []
+    for uci in spine:
+        try:
+            move = chess.Move.from_uci(uci)
+        except ValueError:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Not a move: {uci!r}") from None
+        if move not in board.legal_moves:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{uci} isn't legal on that line")
+        out.append((board.epd(), move, board.san(move), board.turn == chess.WHITE))
+        board.push(move)
+    return out
+
+
+async def _course_out(
+    db: AsyncSession, request: Request, user: User, course: OpeningCourse,
+    repertoire: dict[str, str],
+) -> CourseOut:
+    walked = await _cached_walk(
+        db, request, user, course.color, course.spine_uci.split(), course.entry_ply,
+        repertoire, course.depth,
+    )
+    done, total = variation_counts(walked)
+    return CourseOut(
+        id=course.id, color=course.color, name=course.name, eco=course.eco,
+        depth=course.depth, done=done, total=total, finished=course.finished_at is not None,
+    )
+
+
+@router.post("", response_model=CourseOut)
+async def create_course(
+    body: CreateCourseRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CourseOut:
+    """
+    Start a course on a named line, or resume it if the user already has it.
+    Where the line's own moves differ from the user's repertoire, a 409 lists
+    the conflicts (and how many moves replacing each would remove) unless
+    `replace` is set; then the line's moves replace them.
+    """
+    line = _catalogue_line(body.spine_uci)
+    color = body.color
+    spine = _spine_moves(line.ucis)
+    rows = await _accepted_rows(db, user.id, color)
+    by_key = {r.position_key: r for r in rows}
+    accepted = {r.position_key: r.move_uci for r in rows}
+
+    # User-turn spine positions where the repertoire holds a different move
+    conflicts = [
+        (key, move, san) for key, move, san, white in spine
+        if white == (color == "white") and key in accepted and accepted[key] != move.uci()
+    ]
+    if conflicts and not body.replace:
+        detail = []
+        for key, move, san in conflicts:
+            planned = dict(accepted)
+            planned[key] = move.uci()
+            kept = reachable(color, planned)
+            detail.append({
+                "position_key": key, "yours_san": by_key[key].move_san, "course_san": san,
+                "removed_below": sum(1 for k in accepted if k not in kept),
+            })
+        raise HTTPException(status.HTTP_409_CONFLICT, {"conflicts": detail})
+
+    spine_uci = " ".join(line.ucis)
+    course = await db.scalar(select(OpeningCourse).where(
+        OpeningCourse.user_id == user.id, OpeningCourse.color == color,
+        OpeningCourse.spine_uci == spine_uci,
+    ))
+
+    for key, move, san in conflicts:
+        row: RepertoireMove = by_key[key]
+        await _delete_cards(db, row)
+        row.move_uci, row.move_san, row.source = move.uci(), san, "course"
+        await _add_card(db, row)
+        due = await course_service.first_due_day(user.id, db)
+        course_service.introduce(row.cards[0], due)
+        await db.flush()  # the next first_due_day counts this card
+    if conflicts:
+        await _prune(db, rows, color)
+
+    if course is None:
+        _, names = await _load_book(db)
+        course = OpeningCourse(
+            user_id=user.id, color=color, name=line.name, eco=line.eco, spine_uci=spine_uci,
+            entry_ply=opening_catalog.entry_ply(line, names),
+            depth=_course_depth(user, color, line.ucis),
+        )
+        db.add(course)
+    await db.commit()
+    await db.refresh(course)
+
+    repertoire = {
+        r.position_key: r.move_uci for r in await _accepted_rows(db, user.id, color)
+    }
+    return await _course_out(db, request, user, course, repertoire)
