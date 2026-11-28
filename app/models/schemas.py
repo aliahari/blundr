@@ -601,3 +601,28 @@ ExploreResponse.model_rebuild()
 CandidateRow.model_rebuild()
 NextResponse.model_rebuild()
 RepertoireChangeResponse.model_rebuild()
+
+
+class NamedLineOut(BaseModel):
+    eco: str
+    name: str
+    family: str
+    sans: list[str]
+
+
+class SuggestedFamily(BaseModel):
+    family: str
+    games: int
+    prepared: float | None
+    line: NamedLineOut
+
+
+class CourseOut(BaseModel):
+    id: int
+    color: Literal["white", "black"]
+    name: str
+    eco: str
+    depth: int
+    done: int
+    total: int
+    finished: bool

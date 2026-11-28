@@ -5,7 +5,7 @@ from the Lichess explorer, at the user's level, within a time budget, with
 master games standing in wherever the explorer can't answer in time.
 """
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -54,17 +54,24 @@ async def next_gaps(
     repertoire: Mapping[str, str],
     my_games: Mapping[str, int],
     budget_s: float = 3.0,
+    make_walk: Callable[[dict[str, list[tuple[str, int]]]], Walk] | None = None,
 ) -> tuple[Walk, str]:
     """Walk the repertoire, fetching the reply data the walk needs. Returns
     the walk and where its numbers came from ("lichess", or "masters" when any
-    position fell back to master games)."""
+    position fell back to master games). `make_walk(replies)` replaces the
+    plain walk, e.g. with a course's."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + budget_s
     token = user_lichess_token(user)
     band = band_for(user)
     replies: dict[str, list[tuple[str, int]]] = {}
     from_masters = False
-    result = walk(color, repertoire, replies, depth, my_games=my_games)
+    def run() -> Walk:
+        if make_walk is not None:
+            return make_walk(replies)
+        return walk(color, repertoire, replies, depth, my_games=my_games)
+
+    result = run()
     for _ in range(MAX_ROUNDS):
         if not result.missing:
             break
@@ -81,6 +88,6 @@ async def next_gaps(
             found = await asyncio.to_thread(masters.moves, fallback) if masters else {}
             for key in fallback:
                 replies[key] = [(m.uci, m.games) for m in found.get(key, [])]
-        result = walk(color, repertoire, replies, depth, my_games=my_games)
+        result = run()
     result.replies = replies
     return result, "masters" if from_masters else "lichess"

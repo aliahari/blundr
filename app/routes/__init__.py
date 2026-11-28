@@ -9,6 +9,7 @@ from .settings import router as settings_router
 from .stats import router as stats_router
 from .repertoire import router as repertoire_router
 from .openings import router as openings_router
+from .courses import router as courses_router
 
 __all__ = [
     "games_router",
@@ -19,4 +20,5 @@ __all__ = [
     "stats_router",
     "repertoire_router",
     "openings_router",
+    "courses_router",
 ]
