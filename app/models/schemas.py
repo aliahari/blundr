@@ -557,6 +557,7 @@ class CandidateRow(BaseModel):
     # What players at the user's level do here (Lichess explorer); None without data
     level_share: float | None = None
     level_score: float | None = None  # points per game for the side to move
+    level_games: int = 0  # games at the user's level that played this move
     # Results at the user's level for the side to move: shares of win, draw, loss
     level_win: float | None = None
     level_draw: float | None = None

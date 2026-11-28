@@ -310,6 +310,25 @@ class RepertoireMove(Base):
     )
 
 
+class OpeningCourse(Base):
+    """An opening the user is learning as a course (specs/features/02-openings/opening-course.md)."""
+
+    __tablename__ = "opening_courses"
+    __table_args__ = (UniqueConstraint("user_id", "color", "spine_uci"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    color: Mapped[str] = mapped_column(String(5))  # "white" | "black"
+    name: Mapped[str] = mapped_column(String(200))
+    eco: Mapped[str] = mapped_column(String(3))
+    spine_uci: Mapped[str] = mapped_column(String(400))  # the named line's moves, space separated
+    entry_ply: Mapped[int] = mapped_column(Integer)
+    depth: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    # Null until every variation at the current depth is learned; cleared on "go deeper"
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
 class OpeningExplanation(Base):
     """Why a move makes sense in a position. Shared across users."""
 

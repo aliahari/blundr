@@ -470,6 +470,7 @@ async def _candidates(
             level_share=round((lv.games if lv else 0) / total_level, 3) if total_level else None,
             level_score=round((level_wins + 0.5 * lv.draws) / lv.games, 3)
             if lv and lv.games else None,
+            level_games=lv.games if lv else 0,
             level_win=round(level_wins / lv.games, 3) if lv and lv.games else None,
             level_draw=round(lv.draws / lv.games, 3) if lv and lv.games else None,
             level_loss=round(level_losses / lv.games, 3) if lv and lv.games else None,
