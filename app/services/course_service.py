@@ -132,6 +132,21 @@ def _most_played(candidates: list[CandidateRow]) -> tuple[str, str]:
     raise EngineBusy
 
 
+def course_move(
+    course: OpeningCourse, line: list[str], repertoire: Mapping[str, str], key: str,
+) -> tuple[str | None, str]:
+    """The user's move a course plays at `line` (position `key`) before any
+    recommendation, with its fallback reason: the spine's move on the spine,
+    else the repertoire move, else (None, ...) for recommend() to choose."""
+    spine = course.spine_uci.split()
+    n = len(line)
+    if n < len(spine) and spine[:n] == line:
+        return spine[n], "The move of this line."
+    if key in repertoire:
+        return repertoire[key], "Your repertoire move."
+    return None, "Blundr's pick here."
+
+
 async def course_step(
     db: AsyncSession,
     *,
@@ -172,12 +187,7 @@ async def course_step(
                     on_spine=on_spine, share=_reply_share(result, key, uci))
 
     chosen = repertoire.get(key)
-    if on_spine:
-        uci, fallback = spine[n], "The move of this line."
-    elif chosen is not None:
-        uci, fallback = chosen, "Your repertoire move."
-    else:
-        uci, fallback = None, "Blundr's pick here."
+    uci, fallback = course_move(course, line, repertoire, key)
     candidates = await candidates_at(board, key, uci)
     reason = ""
     if uci is None:

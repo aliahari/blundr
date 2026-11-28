@@ -44,6 +44,7 @@ services:
       # Opening explanations (Phase 2). Empty key = generation off.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       EXPLANATION_MODEL: ${EXPLANATION_MODEL:-claude-opus-5-5}
+      COURSE_EXPLANATIONS_PER_DAY: ${COURSE_EXPLANATIONS_PER_DAY:-200}
       # Master move statistics (repertoire graph). Empty = beside blundr.db.
       MASTERS_DB_PATH: ${MASTERS_DB_PATH:-}
       MASTERS_AUTO_BUILD: ${MASTERS_AUTO_BUILD:-True}

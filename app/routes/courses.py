@@ -9,6 +9,7 @@ move at a time.
 import asyncio
 import json
 from collections import Counter
+from collections.abc import Callable
 from typing import Literal
 
 import chess
@@ -328,6 +329,27 @@ async def _own_course(db: AsyncSession, user: User, course_id: int) -> OpeningCo
     return course
 
 
+def course_candidates_at(
+    db: AsyncSession, http, book, user: User, *,
+    level_budget: Callable[[], float], engine_wait: float,
+) -> course_service.CandidatesAt:
+    """The choices at a course's user turn (course_service.CandidatesAt), with
+    the user's level data waited on up to `level_budget()` seconds and the
+    engine up to `engine_wait` (0: only if it's free). Shared by the step and
+    the course's prefetch."""
+    async def candidates_at(board: chess.Board, key: str, chosen: str | None) -> list[CandidateRow]:
+        theory, names = await _load_book(db)
+        masters_here = (await _master_moves(book, [key])).get(key)
+        level = await builder_service.level_moves(db, http, user, key, budget_s=level_budget())
+        candidates, _ = await _candidates(
+            db, board, key, played=[], masters_here=masters_here, theory=theory,
+            available=book is not None, chosen=chosen, level=level, engine_wait=engine_wait,
+            names=names, include_level=True,
+        )
+        return candidates
+    return candidates_at
+
+
 async def _step(
     db: AsyncSession, request: Request, user: User, course: OpeningCourse, line: list[str],
 ) -> CourseStep:
@@ -345,22 +367,12 @@ async def _step(
                                               replies, course.depth),
     )
 
-    async def candidates_at(board: chess.Board, key: str, chosen: str | None) -> list[CandidateRow]:
-        theory, names = await _load_book(db)
-        masters_here = (await _master_moves(book, [key])).get(key)
-        level = await builder_service.level_moves(
-            db, http, user, key, budget_s=max(0.0, deadline - loop.time()))
-        candidates, _ = await _candidates(
-            db, board, key, played=[], masters_here=masters_here, theory=theory,
-            available=book is not None, chosen=chosen, level=level, engine_wait=ENGINE_WAIT_S,
-            names=names, include_level=True,
-        )
-        return candidates
-
     try:
         step = await course_service.course_step(
             db, course=course, line=line, result=result, repertoire=repertoire,
-            candidates_at=candidates_at,
+            candidates_at=course_candidates_at(
+                db, http, book, user, level_budget=lambda: max(0.0, deadline - loop.time()),
+                engine_wait=ENGINE_WAIT_S),
         )
     except course_service.EngineBusy:
         await db.commit()  # finished_at follows the walk all the same
@@ -382,7 +394,9 @@ async def get_step(
     course = await _own_course(db, user, course_id)
     ucis = [u.strip() for u in line.split(",")] if line.strip() else []
     _board_after(ucis)
-    return await _step(db, request, user, course, ucis)
+    step = await _step(db, request, user, course, ucis)
+    builder_prefetch.schedule_course_prefetch(request.app, user.id, course.id, ucis)
+    return step
 
 
 @router.post("/{course_id}/play", response_model=CourseStep)
@@ -447,7 +461,10 @@ async def play_move(
         # As after a builder pick: recheck the games, wake the explanations worker
         _recheck_in_background(request, user.id, color)
         _kick_explanations(request)
-    return await _step(db, request, user, course, [*body.line, uci])
+    after = [*body.line, uci]
+    step = await _step(db, request, user, course, after)
+    builder_prefetch.schedule_course_prefetch(request.app, user.id, course.id, after)
+    return step
 
 
 @router.post("/{course_id}/deeper", response_model=CourseOut)
