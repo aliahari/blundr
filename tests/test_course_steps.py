@@ -251,3 +251,53 @@ def test_step_without_explorer_uses_masters(explorer, monkeypatch):
     assert r.status_code == 200, r.text
     assert r.json()["kind"] == "theirs" and r.json()["move_uci"] == "g8f6"
     assert r.json()["share"] == pytest.approx(0.7)
+
+
+def _no_engine(monkeypatch):
+    async def busy(db, key, **kwargs):
+        return None
+    monkeypatch.setattr(repertoire_routes, "get_engine_lines", busy)
+
+
+def test_step_engine_busy_without_data_is_503(explorer, monkeypatch):
+    _no_engine(monkeypatch)
+    h = make_user("cs_busy", lichess_token="lio_cs13")
+    cid = _course(h)
+    r = _step(h, cid, VIENNA + ["g8f6"])
+    assert r.status_code == 503
+    assert r.json()["detail"] == "engine busy"
+
+
+def test_step_engine_busy_uses_master_move(explorer, monkeypatch):
+    _no_engine(monkeypatch)
+    monkeypatch.setattr(app.state, "masters_book", _Book({
+        AFTER_NC3: [MasterMove("g8f6", 70, 30, 20, 20), MasterMove("b8c6", 30, 10, 10, 10)],
+        AFTER_NF6: [MasterMove("f2f4", 300, 120, 80, 100), MasterMove("g1f3", 900, 400, 300, 200)],
+    }))
+    h = make_user("cs_busy_masters", lichess_token="lio_cs14")
+    cid = _course(h)
+    body = _step(h, cid, VIENNA + ["g8f6"]).json()
+    assert body["kind"] == "yours" and body["move_uci"] == "g1f3"
+    assert body["why"] == "Most played by masters here. Played in 900 master games."
+
+
+def test_step_engine_busy_uses_level_move(explorer, monkeypatch):
+    _no_engine(monkeypatch)
+    explorer.data[AFTER_NF6] = [mv("f2f4", 200), mv("g1f3", 100)]
+    h = make_user("cs_busy_level", lichess_token="lio_cs15")
+    cid = _course(h)
+    body = _step(h, cid, VIENNA + ["g8f6"]).json()
+    assert body["kind"] == "yours" and body["move_uci"] == "f2f4"
+    assert body["why"].startswith("Most played at your level.")
+
+
+def test_finished_cleared_when_gaps_reappear(explorer):
+    explorer.data[AFTER_NC3] = [mv("g8f6", 5)]
+    h = make_user("cs_reopen", lichess_token="lio_cs16")
+    cid = _course(h)
+    _learn_spine(h, cid)
+    assert _step(h, cid).json()["finished"] is True
+    explorer.data[AFTER_NC3] = [mv("g8f6", 60), mv("b8c6", 40)]  # more data arrives
+    body = _step(h, cid).json()
+    assert body["finished"] is False
+    assert _finished_at(cid) is None

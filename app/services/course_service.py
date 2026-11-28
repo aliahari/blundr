@@ -116,6 +116,22 @@ def _reply_share(result: Walk, key: str, uci: str) -> float | None:
     return round(games / total, 3) if games is not None and total else None
 
 
+class EngineBusy(Exception):
+    """No move to suggest yet: no engine lines and no data. Retry shortly."""
+
+
+def _most_played(candidates: list[CandidateRow]) -> tuple[str, str]:
+    """Without engine lines: the most-played master move, else the most-played
+    move at the user's level, with the reason; EngineBusy without either."""
+    masters = [c for c in candidates if c.master_games > 0]
+    if masters:
+        return max(masters, key=lambda c: c.master_games).uci, "Most played by masters here."
+    level = [c for c in candidates if c.level_games > 0]
+    if level:
+        return max(level, key=lambda c: c.level_games).uci, "Most played at your level."
+    raise EngineBusy
+
+
 async def course_step(
     db: AsyncSession,
     *,
@@ -126,14 +142,19 @@ async def course_step(
     candidates_at: CandidatesAt,
 ) -> CourseStep:
     """The step at `line` (legal uci moves from the start) of the course,
-    given its walk. Sets `course.finished_at` when the walk has no gaps left."""
+    given its walk. Sets `course.finished_at` when the walk has no gaps left,
+    and clears it when it has gaps again. Raises EngineBusy when the user's
+    move can't be chosen yet (no candidates at all)."""
     spine = course.spine_uci.split()
     board = chess.Board()
     for uci in line:
         board.push_uci(uci)
     key, n = board.epd(), len(line)
-    if not result.gaps and course.finished_at is None:
-        course.finished_at = datetime.now(UTC).replace(tzinfo=None)
+    if not result.gaps:
+        if course.finished_at is None:
+            course.finished_at = datetime.now(UTC).replace(tzinfo=None)
+    else:
+        course.finished_at = None  # more data or a swap opened new variations
     done, total = variation_counts(result)
     on_spine = n < len(spine) and spine[:n] == line
 
@@ -158,15 +179,17 @@ async def course_step(
     else:
         uci, fallback = None, "Blundr's pick here."
     candidates = await candidates_at(board, key, uci)
+    reason = ""
     if uci is None:
-        uci = recommend(candidates) or (candidates[0].uci if candidates else None)
-        if uci is None:
-            return step("end")
+        uci = recommend(candidates)
+        if uci is None:  # no engine lines (busy): the data's most-played move
+            uci, reason = _most_played(candidates)
     row = next((c for c in candidates if c.uci == uci), None)
     explanation = await preferred_explanation(db, key, uci)
     return step(
         "yours", move_uci=uci, move_san=board.san(chess.Move.from_uci(uci)),
         known=chosen == uci, on_spine=on_spine,
         explanation=explanation_response(explanation) if explanation else None,
-        why=why_line(row, fallback), options=[] if on_spine else candidates,
+        why=f"{reason} {why_line(row, '')}".strip() if reason else why_line(row, fallback),
+        options=[] if on_spine else candidates,
     )

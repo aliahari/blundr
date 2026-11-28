@@ -357,11 +357,15 @@ async def _step(
         )
         return candidates
 
-    step = await course_service.course_step(
-        db, course=course, line=line, result=result, repertoire=repertoire,
-        candidates_at=candidates_at,
-    )
-    await db.commit()  # finished_at, when the walk has no gaps left
+    try:
+        step = await course_service.course_step(
+            db, course=course, line=line, result=result, repertoire=repertoire,
+            candidates_at=candidates_at,
+        )
+    except course_service.EngineBusy:
+        await db.commit()  # finished_at follows the walk all the same
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "engine busy") from None
+    await db.commit()  # finished_at: set when the walk has no gaps, cleared when it has
     return step
 
 
