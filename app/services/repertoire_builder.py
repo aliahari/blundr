@@ -13,7 +13,7 @@ visited once, at the likelihood of the likeliest line into it.
 """
 import heapq
 import itertools
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 import chess
@@ -59,16 +59,22 @@ def walk(
     my_games: Mapping[str, int] | None = None,
     max_ply: int = MAX_PLY,
     min_games: int = EXPLORER_MIN_GAMES,
+    start: Sequence[str] = (),
 ) -> Walk:
     """Walk the repertoire: every position up to the user's move at move
-    `depth` that comes up in at least `floor` of games."""
+    `depth` that comes up in at least `floor` of games. With `start` (uci
+    moves from the initial position), the walk begins at the position after
+    it with likelihood 1; gap and prepared lines still start from the initial
+    position."""
     my_games = my_games or {}
     user_turn = chess.WHITE if color == "white" else chess.BLACK
     result = Walk()
     order = itertools.count()
-    start = chess.Board()
+    origin = chess.Board()
+    for move in start:
+        origin.push_uci(move)
     # (-likelihood, tiebreak, board, line, last_reply, last_share)
-    heap = [(-1.0, next(order), start, [], None, None)]
+    heap = [(-1.0, next(order), origin, list(start), None, None)]
     seen: set[str] = set()
 
     while heap:
