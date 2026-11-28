@@ -1715,3 +1715,52 @@ body {
 .colour-home-action:disabled { opacity: 0.6; cursor: default; }
 .colour-home-count { color: var(--text-secondary); font-weight: 500; }
 .colour-back { margin-bottom: 0.75rem; }
+
+/* Choosing an opening */
+.opening-picker { display: grid; gap: 1rem; margin-bottom: 0.5rem; }
+.opening-picker-head { display: flex; justify-content: space-between; align-items: center; }
+.opening-picker-head h3, .opening-picker-section h4 { margin: 0; }
+.opening-picker-section { display: grid; gap: 0.5rem; }
+.opening-cards { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.opening-card {
+  display: grid;
+  gap: 0.15rem;
+  text-align: left;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.opening-card:hover { background: var(--surface-light); }
+.opening-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.opening-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+.modal {
+  max-width: 440px;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.modal h4 { margin: 0 0 0.5rem; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.75rem; }

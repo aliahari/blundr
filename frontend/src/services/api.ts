@@ -9,6 +9,11 @@ import {
   BlunderRatePoint,
   RepertoireDepthPoint,
   Color,
+  CourseConflict,
+  CourseOut,
+  CourseStep,
+  NamedLine,
+  SuggestedFamily,
   DeviationInfo,
   PositionPanel,
   RepertoireGraph,
@@ -48,13 +53,16 @@ export class ApiError extends Error {
   code: string;
   status: number;
   retryAfter?: number;
+  /** The raw `detail` from the response (e.g. the conflict list of a 409). */
+  detail?: unknown;
 
-  constructor(message: string, code: string, status: number, retryAfter?: number) {
+  constructor(message: string, code: string, status: number, retryAfter?: number, detail?: unknown) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
     this.retryAfter = retryAfter;
+    this.detail = detail;
   }
 }
 
@@ -173,7 +181,8 @@ const authFetch = async <T>(path: string, options: RequestInit = {}): Promise<T>
       describeErrorDetail(body.detail),
       body.error || 'unknown_error',
       response.status,
-      body.retry_after
+      body.retry_after,
+      body.detail
     );
   }
 
@@ -392,3 +401,42 @@ export const reportExplanation = async (id: number, note: string): Promise<{ rep
     method: 'POST',
     body: JSON.stringify({ note: note || null }),
   });
+
+// --- Opening courses ---
+
+export const searchOpenings = async (q: string): Promise<NamedLine[]> =>
+  authFetch<NamedLine[]>(`/courses/search?q=${encodeURIComponent(q)}`);
+
+export const getSuggestedOpenings = async (color: Color): Promise<SuggestedFamily[]> =>
+  authFetch<SuggestedFamily[]>(`/courses/suggested?color=${color}`);
+
+export const getCourses = async (color: Color): Promise<CourseOut[]> =>
+  authFetch<CourseOut[]>(`/courses?color=${color}`);
+
+/** Start a course on a named line. A 409 (ApiError.detail = {conflicts}) means it clashes with your repertoire. */
+export const startCourse = async (color: Color, spineUci: string[], replace: boolean = false): Promise<CourseOut> =>
+  authFetch<CourseOut>('/courses', {
+    method: 'POST',
+    body: JSON.stringify({ color, spine_uci: spineUci, replace }),
+  });
+
+/** The conflicts of a 409 from startCourse / playCourseMove, or null for any other error. */
+export const conflictsOf = (err: unknown): CourseConflict[] | null => {
+  if (!(err instanceof ApiError) || err.status !== 409) return null;
+  const detail = err.detail as { conflicts?: CourseConflict[] } | undefined;
+  return detail?.conflicts ?? null;
+};
+
+export const getCourseStep = async (id: number, line: string[]): Promise<CourseStep> =>
+  authFetch<CourseStep>(`/courses/${id}/step?line=${encodeURIComponent(line.join(','))}`);
+
+export const playCourseMove = async (
+  id: number, line: string[], moveUci: string, replace: boolean = false,
+): Promise<CourseStep> =>
+  authFetch<CourseStep>(`/courses/${id}/play`, {
+    method: 'POST',
+    body: JSON.stringify({ line, move_uci: moveUci, replace }),
+  });
+
+export const goDeeper = async (id: number): Promise<CourseOut> =>
+  authFetch<CourseOut>(`/courses/${id}/deeper`, { method: 'POST' });
