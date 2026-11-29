@@ -218,12 +218,14 @@ separate overview: design [repertoire-builder.md](repertoire-builder.md), build 
 ## Ship
 
 ### 15. Rollout
-- [ ] The owner sets `ANTHROPIC_API_KEY` in the VPS `.env`.
+- [x] The owner sets `ANTHROPIC_API_KEY` in the VPS `.env`.
       Never commit them. Set `is_owner` for the owner's account by hand.
-- [ ] Back up the production database, then test the migrations on a copy, as in Phase 1.
-- [ ] Merge through a PR. After the deploy:
+- [x] Back up the production database, then test the migrations on a copy, as in Phase 1.
+- [x] Merge through a PR. After the deploy:
   - check the backfill job filled in the old games' moves
   - check a first acceptance produces cards, and its explanation batch completes
-  - compare the cost of the first batch with the estimate in design D4
-- [ ] Update CLAUDE.md (the new services and tables, the new card kinds, and
-      nullable evaluations), and tick off Phase 2 in the roadmap.
+  - compare the cost of the first batch with the estimate in design D4 (not recorded)
+- [x] Update CLAUDE.md (the new services and tables, the new card kinds, and
+      nullable evaluations).
+- [ ] Tick off Phase 2 in the roadmap, once its "done when" holds on the progress chart
+      ([progress-measure.md](progress-measure.md)), after about a month of games.
