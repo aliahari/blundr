@@ -1,15 +1,15 @@
 """
 API routes for the Chess Blunder Analyzer.
 """
-from .games import router as games_router
-from .auth import router as auth_router
 from .analysis import router as analysis_router
+from .auth import router as auth_router
+from .courses import router as courses_router
+from .games import router as games_router
+from .openings import router as openings_router
+from .repertoire import router as repertoire_router
 from .reviews import router as reviews_router
 from .settings import router as settings_router
 from .stats import router as stats_router
-from .repertoire import router as repertoire_router
-from .openings import router as openings_router
-from .courses import router as courses_router
 
 __all__ = [
     "games_router",

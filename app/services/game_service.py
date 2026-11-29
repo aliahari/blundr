@@ -7,14 +7,11 @@ This service provides the business logic for:
 - Preparing game data for responses
 """
 import logging
-from datetime import date
-from typing import List, Dict, Any
 
 from ..models.game import LichessGame
-from ..models.schemas import GameRequest, GameResponse, GameListResponse, PlayerInfo, GameType
+from ..models.schemas import GameListResponse, GameRequest, GameResponse, GameType, PlayerInfo
 from ..services.lichess_client import LichessClient
-from ..utils.exceptions import InvalidDateRangeError, NoGamesFoundError
-from ..utils.date_utils import validate_date_range
+from ..utils.date_utils import date_to_timestamp, validate_date_range
 
 logger = logging.getLogger(__name__)
 
@@ -22,13 +19,13 @@ logger = logging.getLogger(__name__)
 class GameService:
     """
     Service for managing chess games.
-    
+
     This service abstracts the Lichess API and provides a clean interface
     for fetching and working with chess games.
     """
-    
+
     # Mapping of our game types to Lichess API types
-    GAME_TYPE_MAPPING: Dict[GameType, List[str]] = {
+    GAME_TYPE_MAPPING: dict[GameType, list[str]] = {
         GameType.ALL: None,  # None means no filter
         GameType.RAPID: ["rapid"],
         GameType.BLITZ: ["blitz"],
@@ -37,7 +34,7 @@ class GameService:
         GameType.CORRESPONDENCE: ["correspondence"],
         GameType.STANDARD: ["rapid", "classical", "blitz"]
     }
-    
+
     def __init__(self, lichess_client: LichessClient):
         """
         Initialize the game service.
@@ -47,20 +44,20 @@ class GameService:
                 by the app, see app.state.lichess_client)
         """
         self.lichess_client = lichess_client
-    
+
     async def fetch_user_games(
         self,
         request: GameRequest
-    ) -> List[LichessGame]:
+    ) -> list[LichessGame]:
         """
         Fetch games for a user based on the request parameters.
-        
+
         Args:
             request: GameRequest with username, date range, etc.
-            
+
         Returns:
             List of LichessGame objects
-            
+
         Raises:
             InvalidDateRangeError: If start_date > end_date
             NoGamesFoundError: If no games are found
@@ -69,15 +66,15 @@ class GameService:
         """
         # Validate date range
         validate_date_range(request.start_date, request.end_date)
-        
+
         # Get Lichess game types
         game_types = self.GAME_TYPE_MAPPING.get(request.game_type)
-        
+
         logger.info(
             f"Fetching games for user '{request.username}' "
             f"from {request.start_date} to {request.end_date}"
         )
-        
+
         # Fetch games from Lichess
         games = await self.lichess_client.get_user_games(
             username=request.username,
@@ -86,7 +83,7 @@ class GameService:
             max_games=request.max_games or 100,
             game_types=game_types
         )
-        
+
         logger.info(f"Found {len(games)} games for user '{request.username}'")
 
         return games
@@ -132,7 +129,7 @@ class GameService:
             color="black",
             result=game.black.result
         )
-        
+
         return GameResponse(
             id=game.id,
             game_date=game.created_at.date(),
@@ -146,24 +143,24 @@ class GameService:
             moves=game.moves,
             initial_fen=game.initial_fen
         )
-    
+
     def create_list_response(
         self,
-        games: List[LichessGame],
+        games: list[LichessGame],
         request: GameRequest
     ) -> GameListResponse:
         """
         Create a GameListResponse from a list of games.
-        
+
         Args:
             games: List of LichessGame objects
             request: The original GameRequest
-            
+
         Returns:
             GameListResponse object
         """
         game_responses = [self.convert_to_response(game) for game in games]
-        
+
         return GameListResponse(
             games=game_responses,
             total=len(game_responses),
@@ -173,21 +170,21 @@ class GameService:
                 "end": request.end_date
             }
         )
-    
+
     def filter_games_by_result(
         self,
-        games: List[LichessGame],
+        games: list[LichessGame],
         username: str,
         result: str
-    ) -> List[LichessGame]:
+    ) -> list[LichessGame]:
         """
         Filter games by result for a specific user.
-        
+
         Args:
             games: List of games to filter
             username: The username to check results for
             result: The result to filter by ("win", "loss", "draw")
-            
+
         Returns:
             Filtered list of games
         """
@@ -195,19 +192,19 @@ class GameService:
             game for game in games
             if game.get_user_game_result(username) == result
         ]
-    
+
     def sort_games_by_date(
         self,
-        games: List[LichessGame],
+        games: list[LichessGame],
         ascending: bool = False
-    ) -> List[LichessGame]:
+    ) -> list[LichessGame]:
         """
         Sort games by date.
-        
+
         Args:
             games: List of games to sort
             ascending: If True, sort oldest first; if False, newest first
-            
+
         Returns:
             Sorted list of games
         """
@@ -217,6 +214,3 @@ class GameService:
             reverse=not ascending
         )
 
-
-# Helper function for the service
-from ..utils.date_utils import date_to_timestamp

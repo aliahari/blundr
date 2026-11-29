@@ -31,7 +31,9 @@ os.environ["MASTERS_DB_PATH"] = str(pathlib.Path(__file__).parent / "test_master
 # TestClients therefore poison each other the moment both touch Lichess.
 # The env setup above must happen before this import.
 from contextlib import ExitStack  # noqa: E402
+
 from fastapi.testclient import TestClient  # noqa: E402
+
 from app.main import app  # noqa: E402
 
 _client_stack = ExitStack()

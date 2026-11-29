@@ -1,57 +1,55 @@
 """
 Date utility functions.
 """
-from datetime import date, datetime, timezone
-from typing import Optional, Tuple
-import re
+from datetime import UTC, date, datetime
 
 
 def parse_date(date_str: str) -> date:
     """
     Parse a date string into a date object.
-    
+
     Supports formats:
     - YYYY-MM-DD (ISO format)
     - YYYY/MM/DD
     - MM/DD/YYYY
     - DD-MM-YYYY
-    
+
     Args:
         date_str: The date string to parse
-        
+
     Returns:
         A date object
-        
+
     Raises:
         ValueError: If the date string cannot be parsed
     """
     if not date_str:
         raise ValueError("Date string cannot be empty")
-    
+
     # Try ISO format first (YYYY-MM-DD)
     try:
         return datetime.strptime(date_str, "%Y-%m-%d").date()
     except ValueError:
         pass
-    
+
     # Try YYYY/MM/DD
     try:
         return datetime.strptime(date_str, "%Y/%m/%d").date()
     except ValueError:
         pass
-    
+
     # Try MM/DD/YYYY
     try:
         return datetime.strptime(date_str, "%m/%d/%Y").date()
     except ValueError:
         pass
-    
+
     # Try DD-MM-YYYY
     try:
         return datetime.strptime(date_str, "%d-%m-%Y").date()
     except ValueError:
         pass
-    
+
     raise ValueError(
         f"Invalid date format: '{date_str}'. "
         "Supported formats: YYYY-MM-DD, YYYY/MM/DD, MM/DD/YYYY, DD-MM-YYYY"
@@ -61,11 +59,11 @@ def parse_date(date_str: str) -> date:
 def date_to_timestamp(d: date, milliseconds: bool = True) -> int:
     """
     Convert a date to Unix timestamp (UTC).
-    
+
     Args:
         d: The date to convert
         milliseconds: If True, return milliseconds; otherwise seconds
-        
+
     Returns:
         Unix timestamp in milliseconds (default) or seconds
     """
@@ -79,11 +77,11 @@ def date_to_timestamp(d: date, milliseconds: bool = True) -> int:
 def timestamp_to_date(timestamp: int, milliseconds: bool = True) -> date:
     """
     Convert a Unix timestamp to a date.
-    
+
     Args:
         timestamp: The Unix timestamp
         milliseconds: If True, timestamp is in milliseconds; otherwise seconds
-        
+
     Returns:
         A date object
     """
@@ -92,18 +90,18 @@ def timestamp_to_date(timestamp: int, milliseconds: bool = True) -> date:
     # UTC to mirror date_to_timestamp's use of calendar.timegm (UTC); using
     # the local timezone here would shift the date near local midnight
     # depending on the server's timezone.
-    dt = datetime.fromtimestamp(timestamp, tz=timezone.utc)
+    dt = datetime.fromtimestamp(timestamp, tz=UTC)
     return dt.date()
 
 
 def format_date_range(start_date: date, end_date: date) -> str:
     """
     Format a date range as a human-readable string.
-    
+
     Args:
         start_date: The start date
         end_date: The end date
-        
+
     Returns:
         A formatted string like "Jan 1, 2024 - Jan 31, 2024"
     """
@@ -115,11 +113,11 @@ def format_date_range(start_date: date, end_date: date) -> str:
 def validate_date_range(start_date: date, end_date: date) -> None:
     """
     Validate that start_date is before or equal to end_date.
-    
+
     Args:
         start_date: The start date
         end_date: The end date
-        
+
     Raises:
         InvalidDateRangeError: If start_date is after end_date
     """
@@ -131,11 +129,11 @@ def validate_date_range(start_date: date, end_date: date) -> None:
 def get_date_range_days(start_date: date, end_date: date) -> int:
     """
     Calculate the number of days between two dates.
-    
+
     Args:
         start_date: The start date
         end_date: The end date
-        
+
     Returns:
         The number of days (inclusive)
     """
@@ -146,11 +144,11 @@ def get_date_range_days(start_date: date, end_date: date) -> int:
 def is_recent_date(d: date, days: int = 30) -> bool:
     """
     Check if a date is recent (within the last N days).
-    
+
     Args:
         d: The date to check
         days: Number of days to consider as "recent"
-        
+
     Returns:
         True if the date is recent, False otherwise
     """

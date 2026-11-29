@@ -251,6 +251,11 @@ of a week-long session's usage was re-reading its own history). So:
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
 
+- **2026-11-30 · Open items fixed (#55).** `make lint` is clean, with ruff pinned to 0.15; keep it
+  at 0 errors. The blunder tab's stats use `/reviews/stats?kind=blunder`. Production logs at INFO
+  (httpx at WARNING). Course options include the user's own game moves. Shutdown waits up to 5 s
+  for direct explanation calls. The test DB's `-wal`/`-shm` files are no longer tracked.
+
 - **2026-11-30 · How often you leave your repertoire (#52).** The Dashboard's repertoire chart
   is now % of games where you left your repertoire (specs/features/02-openings/progress-measure.md),
   computed on read; the average-depth line and opponent exits are gone from it. The stored
@@ -296,13 +301,5 @@ Newest first. What a fresh session needs to know that the code and specs don't a
 - **2026-11-27 · Sign in with Lichess (#35).** Only way in; tokens Fernet-encrypted
   (`LICHESS_TOKEN_KEY` in the VPS `.env`). The old password accounts were deleted on deploy; backup
   `blundr.db.backup-pre-lichess-signin` on the VPS and locally.
-- **Open follow-ups** (checked against `main` 2026-11-30):
-  - The blunder tab's "today's new-blunder limit" note uses `/reviews/stats`, whose daily count
-    includes every card kind, so opening reviews can trigger it.
-  - App INFO logs don't reach production: `main.py` logs at INFO only when `DEBUG` is on.
-  - `make lint`: 317 errors (249 auto-fixable); ruff is unpinned (`ruff>=0.1.0`).
-  - A course's "Other options" call `_candidates` with `played=[]`, so the user's own game moves
-    are missing unless another source has them.
-  - Direct explanation calls (`explanation_service._direct_tasks`) aren't cancelled or awaited at
-    shutdown; one cut off by a deploy is written later by the batch worker.
-  - Phase 2's "done when" needs about a month of games on the new chart (#52) before it's judged.
+- **Open follow-ups:** Phase 2's "done when" needs about a month of games on the new chart (#52)
+  before it's judged.

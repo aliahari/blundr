@@ -4,18 +4,18 @@ math, and end-to-end blunder detection with a real engine.
 """
 import pathlib
 import shutil
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from app.config import settings
+from app.models.db_models import ReviewCard
+from app.services.analysis_service import _build_pv_line, detect_blunders, win_prob
+from app.services.srs_service import MIN_EASE, apply_grade
 from tests.conftest import client
 from tests.helpers import make_user
 
 _TEST_DB_PATH = pathlib.Path(__file__).parent / "test_blundr.db"
-from app.models.db_models import ReviewCard
-from app.services.srs_service import apply_grade, MIN_EASE
-from app.services.analysis_service import win_prob, detect_blunders, _build_pv_line
-from app.config import settings
 
 
 class _StubEngine:
@@ -234,13 +234,13 @@ class TestStats:
 
     def test_sync_skipped_within_24h_unless_forced(self):
         import sqlite3
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta
 
         h = self._token("stats_user4", lichess_username="whatever_li")
         uid = client.get("/api/auth/me", headers=h).json()["id"]
 
         # Pretend a sync completed 2 hours ago
-        recent = (datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=2))
+        recent = (datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=2))
         con = sqlite3.connect(str(_TEST_DB_PATH))
         con.execute("UPDATE users SET last_synced_at = ? WHERE id = ?",
                     (recent.isoformat(sep=" "), uid))
@@ -401,7 +401,9 @@ class TestMasteredTimeline:
     """Day-by-day mastered-% replay from review history."""
 
     def test_replay(self):
-        from datetime import date as d, datetime as dt
+        from datetime import date as d
+        from datetime import datetime as dt
+
         from app.services.srs_service import mastered_percentage_by_day
 
         # Two cards: card 1 exists from Jan 1, card 2 from Jan 3
@@ -428,6 +430,7 @@ class TestMasteredTimeline:
 
     def test_no_cards_is_gap(self):
         from datetime import date as d
+
         from app.services.srs_service import mastered_percentage_by_day
 
         out = mastered_percentage_by_day({}, [], [d(2026, 1, 1)])
@@ -447,6 +450,7 @@ class TestBlunderDetection:
     async def test_fools_mate_flags_g4(self):
         import chess
         import chess.engine
+
         from app.models.game import LichessGame, Player
 
         game = LichessGame(
@@ -489,6 +493,7 @@ class TestBlunderDetection:
         losing (< BLUNDER_MIN_WINPROB_BEFORE) must not be flagged."""
         import chess
         import chess.engine
+
         from app.models.game import LichessGame, Player
 
         game = LichessGame(
@@ -515,6 +520,7 @@ class TestBlunderDetection:
         """Same size drop, but starting from an even position: must be flagged."""
         import chess
         import chess.engine
+
         from app.models.game import LichessGame, Player
 
         game = LichessGame(

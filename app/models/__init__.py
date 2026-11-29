@@ -1,12 +1,12 @@
 """
 Data models for the Chess Blunder Analyzer.
 """
-from .schemas import GameRequest, GameResponse, GameListResponse
-from .game import LichessGame, Player, GameResult
+from .game import GameResult, LichessGame, Player
+from .schemas import GameListResponse, GameRequest, GameResponse
 
 __all__ = [
     "GameRequest",
-    "GameResponse", 
+    "GameResponse",
     "GameListResponse",
     "LichessGame",
     "Player",

@@ -1,8 +1,8 @@
 """
 Application configuration using Pydantic Settings.
 """
-from typing import List
-from typing_extensions import Annotated
+
+from typing import Annotated
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, NoDecode
@@ -24,7 +24,7 @@ def _split_csv(value):
     return value
 
 
-CsvList = Annotated[List[str], NoDecode]
+CsvList = Annotated[list[str], NoDecode]
 
 
 class Settings(BaseSettings):

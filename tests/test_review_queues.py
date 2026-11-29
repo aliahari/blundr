@@ -26,6 +26,18 @@ def test_each_kind_has_its_own_daily_limit():
     assert sorted(c["card_id"] for c in _due(h, kind="test")) == sorted(ids["X"])
 
 
+def test_stats_kind_counts_only_that_kinds_limit():
+    h, ids = _seed("queue_stats", max_new=1)
+    for card_id in ids["X"]:  # start one item of the other kind today
+        assert client.post(f"/api/reviews/{card_id}", headers=h, json={"grade": "good"}).status_code == 200
+    # Every kind together: today's one new item is used up
+    assert client.get("/api/reviews/stats", headers=h).json()["new_remaining_today"] == 0
+    # Blunders alone (the blunder tab's note): still one left
+    blunders = client.get("/api/reviews/stats", headers=h, params={"kind": "blunder"}).json()
+    assert blunders["new_remaining_today"] == 1
+    assert blunders["total_cards"] == len(ids["A"] + ids["B"])
+
+
 def test_review_more_goes_past_the_limit():
     h, ids = _seed("queue_more", max_new=1)
     assert sorted(c["card_id"] for c in _due(h, kind="blunder")) == sorted(ids["A"])

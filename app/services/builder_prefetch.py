@@ -138,7 +138,7 @@ async def _run_course(app, user_id: int, course_id: int, line: list[str], sessio
             masters = book if book is not None and book.available else None
             http = app.state.oauth_http
             candidates_at = course_candidates_at(
-                db, http, masters, user, level_budget=lambda: LEVEL_BUDGET_S, engine_wait=0)
+                db, http, masters, user, color, level_budget=lambda: LEVEL_BUDGET_S, engine_wait=0)
 
             async def walk_with(repertoire: dict[str, str]):
                 result, _ = await builder_service.next_gaps(
@@ -228,7 +228,7 @@ async def _run_course_explanations(app, user_id: int, course_id: int, session_fa
             masters = book if book is not None and book.available else None
             http = app.state.oauth_http
             candidates_at = course_candidates_at(
-                db, http, masters, user, level_budget=lambda: LEVEL_BUDGET_S, engine_wait=0)
+                db, http, masters, user, color, level_budget=lambda: LEVEL_BUDGET_S, engine_wait=0)
 
             wanted: list[tuple[list[str], str]] = []
             for _ in range(COURSE_EXPLAIN_ROUNDS):

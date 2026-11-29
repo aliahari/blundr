@@ -34,7 +34,7 @@ from ..services import builder_prefetch, builder_service, course_service, openin
 from ..services.course_walk import course_walk, variation_counts
 from ..services.opening_catalog import NamedLine
 from ..services.repertoire_builder import Walk, completion
-from ..services.repertoire_service import reachable
+from ..services.repertoire_service import build_tree, reachable
 from .deps import get_current_user
 from .repertoire import (
     ENGINE_WAIT_S,
@@ -46,6 +46,7 @@ from .repertoire import (
     _depth,
     _kick_explanations,
     _load_book,
+    _load_games,
     _master_moves,
     _masters_book,
     _prune,
@@ -332,19 +333,27 @@ async def _own_course(db: AsyncSession, user: User, course_id: int) -> OpeningCo
 
 
 def course_candidates_at(
-    db: AsyncSession, http, book, user: User, *,
+    db: AsyncSession, http, book, user: User, color: str, *,
     level_budget: Callable[[], float], engine_wait: float,
 ) -> course_service.CandidatesAt:
     """The choices at a course's user turn (course_service.CandidatesAt), with
     the user's level data waited on up to `level_budget()` seconds and the
-    engine up to `engine_wait` (0: only if it's free). Shared by the step and
-    the course's prefetch."""
+    engine up to `engine_wait` (0: only if it's free), and the user's own
+    moves from their games as `color`. Shared by the step and the course's
+    prefetch."""
+    tree_cache: dict = {}
+
     async def candidates_at(board: chess.Board, key: str, chosen: str | None) -> list[CandidateRow]:
         theory, names = await _load_book(db)
+        if "tree" not in tree_cache:  # once per step or prefetch run, not per position
+            tree_cache["tree"] = build_tree(await _load_games(db, user.id, color), color,
+                                            theory=theory)
+        node = tree_cache["tree"].get(key)
+        played = sorted(node.moves.values(), key=lambda e: (-e.count, e.san)) if node else []
         masters_here = (await _master_moves(book, [key])).get(key)
         level = await builder_service.level_moves(db, http, user, key, budget_s=level_budget())
         candidates, _ = await _candidates(
-            db, board, key, played=[], masters_here=masters_here, theory=theory,
+            db, board, key, played=played, masters_here=masters_here, theory=theory,
             available=book is not None, chosen=chosen, level=level, engine_wait=engine_wait,
             names=names, include_level=True,
         )
@@ -373,7 +382,7 @@ async def _step(
         step = await course_service.course_step(
             db, course=course, line=line, result=result, repertoire=repertoire,
             candidates_at=course_candidates_at(
-                db, http, book, user, level_budget=lambda: max(0.0, deadline - loop.time()),
+                db, http, book, user, color, level_budget=lambda: max(0.0, deadline - loop.time()),
                 engine_wait=ENGINE_WAIT_S),
         )
     except course_service.EngineBusy:

@@ -521,6 +521,22 @@ async def explain_now(db, claude: ClaudeClient | None, color: str, line: list[st
     return await asyncio.shield(task)
 
 
+async def finish_direct_calls(timeout_s: float = 5.0) -> int:
+    """At shutdown: give the direct calls under way up to `timeout_s` to finish
+    (they're paid for), then cancel the rest; the batch worker writes those
+    explanations later. Returns how many were cancelled."""
+    pending = list(_direct_tasks)
+    if not pending:
+        return 0
+    _, still_running = await asyncio.wait(pending, timeout=timeout_s)
+    for task in still_running:
+        task.cancel()
+    await asyncio.gather(*still_running, return_exceptions=True)
+    if still_running:
+        logger.info(f"Shutdown cancelled {len(still_running)} direct explanation call(s)")
+    return len(still_running)
+
+
 async def _call_and_store(claude: ClaudeClient, key: str, uci: str, params: dict,
                           model: str) -> bool:
     """The direct call for (key, uci) and its store, in a session of its own.

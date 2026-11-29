@@ -333,7 +333,7 @@ function ReviewPanel() {
     try {
       // Blunders only: openings have their own queue (and daily limit) in Learn
       const [cards, s] = await Promise.all([
-        getDueCards(20, { kinds: ['blunder'], extraNew: extra }), getReviewStats(),
+        getDueCards(20, { kinds: ['blunder'], extraNew: extra }), getReviewStats(['blunder']),
       ]);
       setStats(s);
       // Cards taught this session are deliberately left ungraded, which
@@ -377,7 +377,7 @@ function ReviewPanel() {
     setMissedIds(prev => new Set(prev).add(c.card_id));
     if (isTaught(c)) return;
     answerCard(c.card_id, 'again')
-      .then(() => getReviewStats().then(setStats).catch(() => {}))
+      .then(() => getReviewStats(['blunder']).then(setStats).catch(() => {}))
       .catch(err => setError(err instanceof Error ? err.message : 'Failed to save review'));
   };
 
@@ -480,7 +480,7 @@ function ReviewPanel() {
       if (!isTaught(card)) await answerCard(card.card_id, g);
       const rest = queue.slice(1);
       presentCard(rest);
-      getReviewStats().then(setStats).catch(() => {});
+      getReviewStats(['blunder']).then(setStats).catch(() => {});
       if (rest.length === 0) refresh(extraNew); // "again" cards may already be re-due
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save review');

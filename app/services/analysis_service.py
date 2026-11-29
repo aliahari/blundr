@@ -13,7 +13,6 @@ import json
 import logging
 import math
 from dataclasses import dataclass, field
-from typing import List, Optional
 
 import chess
 import chess.engine
@@ -67,12 +66,12 @@ class AnalysisJob:
     games_total: int = 0
     games_done: int = 0
     blunders_found: int = 0
-    error: Optional[str] = None
+    error: str | None = None
     # Move backfill for games analyzed before Phase 1 (backfill_service),
     # run at the tail of the same sync task.
     backfill_total: int = 0
     backfill_done: int = 0
-    task: Optional[asyncio.Task] = field(default=None, repr=False)
+    task: asyncio.Task | None = field(default=None, repr=False)
 
 
 @dataclass
@@ -96,20 +95,20 @@ class DetectedBlunder:
     eval_after_cp: int
     win_prob_before: float
     win_prob_drop: float
-    refutation_uci: Optional[str] = None  # engine's punish of the played move
-    refutation_san: Optional[str] = None
+    refutation_uci: str | None = None  # engine's punish of the played move
+    refutation_san: str | None = None
     # Up to REFUTATION_LINE_PLIES plies continuing from refutation_uci, for
     # the avoid card's first-exposure teaching animation. Empty when there's
     # no refutation (game ended on the blunder move itself).
-    refutation_line: List[PvPly] = field(default_factory=list)
+    refutation_line: list[PvPly] = field(default_factory=list)
     # The mirror image: up to REFUTATION_LINE_PLIES plies of what best play
     # looks like instead, starting with the opponent's reply to best_move.
     # Answers "why was that the best move?" once the card is solved — the
     # refutation line can't, since it follows the move that wasn't played.
-    best_line: List[PvPly] = field(default_factory=list)
+    best_line: list[PvPly] = field(default_factory=list)
 
 
-def _dump_line(plies: List[PvPly]) -> Optional[str]:
+def _dump_line(plies: list[PvPly]) -> str | None:
     """Serialize a PV line for its TEXT column; None rather than '[]' when empty."""
     if not plies:
         return None
@@ -131,9 +130,9 @@ async def _build_pv_line(
     engine: chess.engine.Protocol,
     limit: chess.engine.Limit,
     from_fen: str,
-    pv: List[chess.Move],
+    pv: list[chess.Move],
     user_color: chess.Color,
-) -> List[PvPly]:
+) -> list[PvPly]:
     """
     Walk up to REFUTATION_LINE_PLIES moves of pv (already known — free, it's
     the same PV already fetched from the engine) starting at from_fen,
@@ -146,7 +145,7 @@ async def _build_pv_line(
     been played.
     """
     line_board = chess.Board(from_fen)
-    line: List[PvPly] = []
+    line: list[PvPly] = []
     for mv in pv[: settings.REFUTATION_LINE_PLIES]:
         san = line_board.san(mv)
         line_board.push(mv)
@@ -175,7 +174,7 @@ async def detect_blunders(
     engine: chess.engine.Protocol,
     game: LichessGame,
     user_color: chess.Color,
-) -> List[DetectedBlunder]:
+) -> list[DetectedBlunder]:
     """The user's blunders in a game (see analyze_game for the full result)."""
     return (await analyze_game(engine, game, user_color)).blunders
 
@@ -198,7 +197,7 @@ async def analyze_game(
     limit = _analysis_limit()
     board = chess.Board()
 
-    blunders: List[DetectedBlunder] = []
+    blunders: list[DetectedBlunder] = []
     positions: list[dict] = []
     user_moves = 0
 
@@ -329,7 +328,7 @@ async def run_analysis_job(
     job: AnalysisJob,
     user_id: int,
     lichess_username: str,
-    games: List[LichessGame],
+    games: list[LichessGame],
 ) -> None:
     """
     Analyze a batch of games for a user, persisting results per game.
@@ -458,12 +457,12 @@ async def best_reply_to_move(fen: str, move_uci: str) -> dict:
     try:
         board = chess.Board(fen)
     except ValueError:
-        raise ValueError("Invalid FEN")
+        raise ValueError("Invalid FEN") from None
 
     try:
         move = chess.Move.from_uci(move_uci)
     except ValueError:
-        raise ValueError(f"Invalid move: {move_uci!r}")
+        raise ValueError(f"Invalid move: {move_uci!r}") from None
     if move not in board.legal_moves:
         raise ValueError(f"Illegal move for this position: {move_uci!r}")
 
@@ -499,7 +498,7 @@ async def best_reply_to_move(fen: str, move_uci: str) -> dict:
     }
 
 
-async def already_analyzed_ids(user_id: int, game_ids: List[str]) -> set:
+async def already_analyzed_ids(user_id: int, game_ids: list[str]) -> set:
     """Return the subset of game_ids already analyzed for this user."""
     if not game_ids:
         return set()

@@ -5,8 +5,7 @@ Grades map to SM-2 quality: again=2 (fail), good=4, easy=5. A failed card
 resets its repetition streak and comes back in 10 minutes; passed cards
 follow the classic 1 day → 6 days → interval*ease progression.
 """
-from datetime import date, datetime, timedelta, timezone
-from typing import Dict, List, Optional, Tuple
+from datetime import UTC, date, datetime, timedelta
 
 from ..models.db_models import ReviewCard
 
@@ -32,7 +31,7 @@ def apply_grade(card: ReviewCard, grade: str, now: datetime | None = None) -> Re
     if grade not in GRADE_QUALITY:
         raise ValueError(f"Unknown grade: {grade!r}")
     quality = GRADE_QUALITY[grade]
-    now = now or datetime.now(timezone.utc).replace(tzinfo=None)
+    now = now or datetime.now(UTC).replace(tzinfo=None)
 
     if quality < 3:
         # Failed: reset the streak, retry soon
@@ -61,10 +60,10 @@ def apply_grade(card: ReviewCard, grade: str, now: datetime | None = None) -> Re
 
 
 def mastered_percentage_by_day(
-    card_created: Dict[int, date],
-    logs: List[Tuple[int, str, datetime]],
-    days: List[date],
-) -> List[Optional[float]]:
+    card_created: dict[int, date],
+    logs: list[tuple[int, str, datetime]],
+    days: list[date],
+) -> list[float | None]:
     """
     Reconstruct the day-end "mastered %" for each day by replaying the
     review history: a card's repetition streak resets on "again" and grows
@@ -80,10 +79,10 @@ def mastered_percentage_by_day(
         One value per day: mastered/existing*100, or None for days with no
         cards yet (a gap, not a zero — there was nothing to master).
     """
-    reps: Dict[int, int] = {cid: 0 for cid in card_created}
+    reps: dict[int, int] = dict.fromkeys(card_created, 0)
     ordered = sorted(logs, key=lambda entry: entry[2])
     li = 0
-    out: List[Optional[float]] = []
+    out: list[float | None] = []
 
     for d in days:
         while li < len(ordered) and ordered[li][2].date() <= d:

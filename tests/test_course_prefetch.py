@@ -263,3 +263,39 @@ async def test_course_explanations_queue_the_whole_course(factory, monkeypatch):
 async def test_schedule_course_explanations_off_when_disabled(monkeypatch):
     monkeypatch.setattr(settings, "BUILDER_PREFETCH", False)
     assert builder_prefetch.schedule_course_explanations(_app(), 1, 1) is None
+
+
+@pytest.mark.asyncio
+async def test_finish_direct_calls_waits_then_cancels(monkeypatch):
+    # Shutdown lets a paid call that's nearly done finish, and cancels one still running
+    done = asyncio.Event()
+
+    async def quick():
+        await asyncio.sleep(0.01)
+        done.set()
+
+    slow_started = asyncio.Event()
+
+    async def slow():
+        slow_started.set()
+        await asyncio.sleep(60)
+
+    tasks: set[asyncio.Task] = set()
+    monkeypatch.setattr(explanation_service, "_direct_tasks", tasks)
+    for coro in (quick(), slow()):
+        task = asyncio.create_task(coro)
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+    await slow_started.wait()
+
+    cancelled = await explanation_service.finish_direct_calls(timeout_s=0.2)
+    assert done.is_set()
+    assert cancelled == 1
+    await asyncio.sleep(0)
+    assert tasks == set()
+
+
+@pytest.mark.asyncio
+async def test_finish_direct_calls_nothing_running(monkeypatch):
+    monkeypatch.setattr(explanation_service, "_direct_tasks", set())
+    assert await explanation_service.finish_direct_calls(timeout_s=0.1) == 0

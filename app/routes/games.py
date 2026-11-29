@@ -15,15 +15,9 @@ exceptions propagate.
 """
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status, Query, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, status
 
-from ..models.schemas import (
-    GameRequest,
-    GameResponse,
-    GameListResponse,
-    ErrorResponse,
-    GameType
-)
+from ..models.schemas import ErrorResponse, GameListResponse, GameRequest, GameResponse, GameType
 from ..services.game_service import GameService
 from ..utils.date_utils import parse_date
 

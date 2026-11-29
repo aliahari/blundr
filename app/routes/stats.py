@@ -3,7 +3,7 @@ Dashboard statistics routes.
 """
 import json
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
@@ -42,7 +42,7 @@ router = APIRouter(prefix="/stats", tags=["stats"])
 
 
 def _utcnow_naive() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 @router.get("/overview", response_model=StatsOverviewResponse)
