@@ -1,7 +1,9 @@
 # Opening courses
 
 Status: design approved in conversation 2026-11-28; plan in
-[opening-course-plan.md](opening-course-plan.md).
+[opening-course-plan.md](opening-course-plan.md). Added by the owner 2026-11-29: shorter
+three-part explanations (The explanation) and two clean runs of each new variation (Two clean runs
+before the next variation).
 
 ## Why
 
@@ -21,7 +23,8 @@ first, down to a depth you choose. You play through each variation on the board:
   on the board. You play it. If you'd rather play something else, "Other options" lists the
   alternatives and you can swap; the course then continues from your move.
 - **Opponent's turn:** their reply plays itself; the panel says how often it comes up at your level.
-- **End of a variation:** "Variation 2 of 5", on to the next.
+- **End of a variation:** if you learned a new move in it, you play it again from the start, twice
+  without a mistake (below). Then "Variation 2 of 5", on to the next.
 
 Every move you learn in a course becomes part of your repertoire, with its review card. Reviewing
 later is the existing line practice (Learn → Openings), which gets the same side-panel layout.
@@ -113,6 +116,25 @@ rarity floor ends it). The server hands them out one at a time:
 - **Moves you already know** on the way to new ones are still played by you, quickly: no explanation
   unless you get one wrong (same as line practice). The opponent's moves play themselves.
 
+## Two clean runs before the next variation
+
+A variation in which you learned at least one new move (a "yours" step that wasn't `known`) isn't
+finished when you reach its end. You play it again from the start, as a drill:
+
+- Your moves: no arrow, no explanation, no "Other options" (as for moves you already know).
+- Opponent moves play themselves, as in the course.
+- A wrong move snaps back and shows the right one with its explanation ("Not this one — play …");
+  you then play it and the run continues to the end, but that run doesn't count.
+- You need **two clean runs in a row** (no wrong move). A run with a mistake resets the count to 0.
+  *(Builder's call, flagged: "in a row" read from "at least two times without the mistake".)*
+  The panel shows "Replay 1 of 2".
+- Only then does the course hand out the next variation. "Variation k of n" doesn't change during
+  the drill (the moves already count as learned).
+- The drill is kept on the server, so leaving and resuming the course resumes the drill.
+- Drill runs don't grade cards or write `ReviewLog`; scheduling stays with line practice.
+- A variation made only of moves you already knew (one you'd learned in the builder, say) is not
+  drilled.
+
 ## Your move: the recommendation and the swap
 
 **Recommendation** at a user-turn position (off the spine, not yet in your repertoire):
@@ -133,6 +155,20 @@ from a move already in your repertoire is asked first, as in Conflicts.
 Each of your moves shows, in the side panel:
 
 - **Claude's explanation** (`opening_explanations`, owner text first, as today) when there is one.
+  **Shorter, in three parts (owner, 2026-11-29),** each one or two sentences, about 60 words in all:
+  1. **Their move:** what the opponent's last move does: its idea, threat or what it gives up.
+     Empty when there is no opponent move yet (1st move as White).
+  2. **Why <your move>:** why your move answers it.
+  3. **The plan:** what you are aiming for over the next few moves.
+
+  This replaces today's plan / why / pawn structure for every explanation, not only in courses:
+  it's one prompt (`PROMPT_VERSION` 2). The old explanations Claude wrote are rewritten by the
+  batch worker (half price) and keep showing until their replacement arrives. Owner-written text is
+  never rewritten; it keeps its old parts until the owner edits it in the new form.
+  *(Builder's call, flagged: explanations are shared per (position, move), so a position reached
+  by transposition gets the "their move" text of whichever line it was written for. The prompt
+  asks Claude to describe the opponent's move by what it does in the position, which mostly holds
+  either way.)*
 - **Until it exists:** a short line built from the numbers, e.g. "Engine's top move. Scores 58% at
   your level, played in 41% of games." It is replaced by Claude's text when that arrives (the panel
   re-checks when you return to that move; no live push needed).
@@ -181,7 +217,9 @@ under the board.
 
 - **New table `opening_courses`:** `id`, `user_id`, `color`, `name`, `eco`, `spine_uci` (the named
   line's moves, space separated), `entry_ply`, `depth`, `created_at`, `finished_at` (null until all
-  variations at the current depth are learned; cleared on "go deeper"). Unique on
+  variations at the current depth are learned; cleared on "go deeper"), `drill_uci` (nullable:
+  null = no drill; `""` = the current variation has a new move, its line not reached yet; else the
+  variation being drilled, space separated) and `drill_clean` (clean runs in a row so far). Unique on
   (`user_id`, `color`, `spine_uci`): picking the same opening again resumes it.
 - **Repertoire moves:** a move learned in a course is a `RepertoireMove` with `source = "course"`
   and a card made with the existing `_add_card`. "Learned" = the move is in the repertoire and the
