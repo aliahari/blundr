@@ -115,9 +115,9 @@ export interface BlunderRatePoint {
 
 export interface RepertoireDepthPoint {
   week: string; // Monday the week starts on, YYYY-MM-DD
-  games: number; // games checked against the repertoire that week
-  avg_moves: number | null; // average moves played inside the repertoire
-  left_pct: number | null; // share of games that left it, in %
+  games: number; // games that reached a prepared position on your turn
+  left: number; // of those, games where you played another move
+  left_pct: number | null; // left / games, in %; null without games
 }
 
 // --- Analysis ---

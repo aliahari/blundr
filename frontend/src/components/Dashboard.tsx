@@ -87,8 +87,8 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
   // The game count per week is the same whatever the phase filter, so
   // "enough data" doesn't flicker when switching phases.
   const solidWeeks = rate.filter(p => p.games >= RATE_MIN_GAMES).length;
-  // Repertoire depth (Phase 2, R7.2) follows the same "enough games" rule,
-  // counting only games checked against the repertoire.
+  // How often you leave your repertoire (Phase 2, progress-measure.md) follows
+  // the same "enough games" rule, counting only games that reached it.
   const depthSolidWeeks = depth.filter(p => p.games >= RATE_MIN_GAMES).length;
   const depthGames = depth.reduce((sum, p) => sum + p.games, 0);
 
@@ -300,10 +300,12 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
         )}
         {depthSolidWeeks >= RATE_MIN_WEEKS ? (
           <ComboChart
-            title="Moves in your repertoire, by week"
-            points={depth.map(p => ({ date: p.week, bar: p.games, line: p.avg_moves }))}
-            barLabel="Games"
-            lineLabel="Average moves in your repertoire"
+            title="How often you leave your repertoire"
+            points={depth.map(p => ({ date: p.week, bar: p.games, line: p.left_pct }))}
+            barLabel="Games that reached your repertoire"
+            lineLabel="% where you left it"
+            lineMax={100}
+            lineSuffix="%"
             barColor="#8a7f6f"
             lineColor="#c9a227"
             labelEvery={3}
@@ -311,13 +313,13 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
         ) : (
           <div className="chart-card">
             <div className="chart-header">
-              <h4 className="chart-title">Moves in your repertoire, by week</h4>
+              <h4 className="chart-title">How often you leave your repertoire</h4>
             </div>
             <p className="chart-note">
               {depthGames === 0
-                ? 'Add positions to your repertoire to see how far your games follow it.'
+                ? "Once your games reach positions you've prepared, this shows how often you leave your repertoire."
                 : `Not enough games yet. This chart appears once you have ${RATE_MIN_WEEKS} weeks
-                  with at least ${RATE_MIN_GAMES} games checked against your repertoire
+                  with at least ${RATE_MIN_GAMES} games that reached your repertoire
                   (${depthSolidWeeks} so far).`}
             </p>
           </div>
