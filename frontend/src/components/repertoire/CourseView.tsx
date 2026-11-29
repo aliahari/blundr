@@ -30,6 +30,8 @@ const BUSY_TRIES = 10;
 
 type Status = 'loading' | 'thinking' | 'ready' | 'error';
 type LastRun = 'clean' | 'mistake' | 'learned' | null;
+/** The opponent's move on screen: shown as it plays, and kept, unchanged, for your reply. */
+type Theirs = { ply: number; label: string; text: string | null; share: number | null };
 
 /** "3.f4" or "3...exf4" for the move about to be played from `fen`. */
 function numberedMove(fen: string, san: string): string {
@@ -75,6 +77,7 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
   const [drilling, setDrilling] = useState(false);
   const [runClean, setRunClean] = useState(true);
   const [lastRun, setLastRun] = useState<LastRun>(null);
+  const [theirs, setTheirs] = useState<Theirs | null>(null);
   const clickToMove = useClickToMove();
   const run = useRef(0); // the latest request; older ones are dropped
   const retry = useRef<() => void>(() => {});
@@ -147,6 +150,21 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
     }, OPPONENT_MS);
     return () => window.clearTimeout(timer.current);
   }, [status, step, line, load]);
+
+  // The opponent's move: from the step that plays it, kept for the step that
+  // answers it, so the panel doesn't change text in between
+  useEffect(() => {
+    if (step?.kind === 'theirs' && step.move_san) {
+      setTheirs({ ply: line.length, label: numberedMove(step.fen, step.move_san),
+                  text: step.their_move, share: step.share });
+    } else if (step?.kind === 'yours' && line.length > 0) {
+      setTheirs((prev) => prev && prev.ply === line.length - 1
+        ? { ...prev, text: prev.text ?? step.their_move }
+        : { ply: line.length - 1, label: lastMove(line) ?? '', text: step.their_move, share: null });
+    } else {
+      setTheirs(null);
+    }
+  }, [step, line]);
 
   // The end of a replay: report it, and go on from the step it returns
   useEffect(() => {
@@ -248,14 +266,18 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
     </>
   );
 
-  // Why the opponent played their move: the reply about to play, or the one you answer
-  const theirLabel = step?.kind === 'theirs' && step.move_san ? numberedMove(step.fen, step.move_san)
-    : step?.kind === 'yours' ? lastMove(line) : null;
-  const theirMove = step?.their_move && theirLabel
-    ? <TheirMove moveLabel={theirLabel} text={step.their_move} /> : null;
+  // After your move, until the reply arrives: nothing of the move just played
+  const sentMove = status === 'loading' && step?.kind === 'yours';
+  // Only for this step's move (the effect above updates `theirs` just after a new step)
+  const current = theirs && ((step?.kind === 'theirs' && theirs.ply === line.length)
+    || (step?.kind === 'yours' && theirs.ply === line.length - 1));
+  const theirMove = theirs && current && !sentMove ? (
+    <TheirMove moveLabel={theirs.label} text={theirs.text}
+      note={theirs.share !== null ? `${Math.round(theirs.share * 100)}% at your level` : null} />
+  ) : null;
 
   const explanation = step?.move_san && (step.explanation
-    ? <ExplanationBox explanation={step.explanation} moveSan={step.move_san} hideTheirMove={!!theirMove} />
+    ? <ExplanationBox explanation={step.explanation} moveSan={step.move_san} hideTheirMove={!!(current && theirs?.text)} />
     : step.why ? <p className="course-why">{step.why}</p> : null);
 
   const panel = (
@@ -298,16 +320,9 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
 
       {step && status !== 'error' && status !== 'thinking' && (
         <>
-          {step.kind === 'theirs' && step.move_san && (
-            <p>
-              <span className="sym">{numberedMove(step.fen, step.move_san)}</span>
-              {step.share !== null && ` — ${Math.round(step.share * 100)}% at your level`}
-            </p>
-          )}
-
           {(step.kind === 'theirs' || step.kind === 'yours') && theirMove}
 
-          {step.kind === 'yours' && step.move_san && (
+          {step.kind === 'yours' && step.move_san && !sentMove && (
             <>
               {wrong ? (
                 <>

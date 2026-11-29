@@ -1788,6 +1788,7 @@ body {
 .course-progress { display: flex; align-items: center; gap: 0.75rem; }
 .course-progress .muted { font-size: 0.8rem; }
 .course-why { color: var(--text-secondary); }
+.their-move-note { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--text-secondary); }
 .course-drill { margin: 0.5rem 0 0; font-weight: 600; }
 .course-options { margin-top: 1rem; }
 .course-options summary { cursor: pointer; color: var(--text-secondary); }
