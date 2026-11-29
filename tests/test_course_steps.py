@@ -556,3 +556,14 @@ def test_their_move_none_without_explanations(explorer):
     cid = _course(h)
     assert _step(h, cid, VIENNA).json()["their_move"] is None
     assert _step(h, cid).json()["their_move"] is None
+
+
+def test_step_names_the_variation(explorer):
+    h = make_user("cs_opening_name", lichess_token="lio_on1")
+    cid = _course(h)
+    assert _step(h, cid).json()["opening"] is None  # the starting position
+    body = _step(h, cid, VIENNA).json()
+    assert body["opening"] == {"eco": "C25", "name": "Vienna Game"}
+    # Past the last named position, the deepest name along the line stays
+    deeper = _step(h, cid, VIENNA + ["g8f6"]).json()["opening"]
+    assert deeper is not None and deeper["name"].startswith("Vienna Game")
