@@ -35,6 +35,11 @@ React 18 + TypeScript + react-chessboard + chess.js.
 - Direct explanation calls: only for moves within the user's next 4 turns, at most
   `COURSE_EXPLANATIONS_PER_DAY = 200` a day across the app.
 - `RepertoireMove.source = "course"` for moves learned in a course.
+- Drill: a variation with at least one new move is replayed from the start until it has 2 clean
+  runs in a row (`DRILL_CLEAN_RUNS = 2`); a run with a wrong move resets the count to 0. Drill runs
+  grade no cards.
+- Explanations (`PROMPT_VERSION = 2`): three parts, `their_move` / `why_this_move` / `plan`, one or
+  two sentences each, about 60 words in all.
 - No new list-typed settings; a new setting also goes into `docker-compose.yml`'s `environment:` block.
 - Never log or return the user's Lichess token.
 
@@ -51,6 +56,12 @@ React 18 + TypeScript + react-chessboard + chess.js.
    test `test_create_course_twice_resumes`.
 5. **The explanation cap is reached mid-course.** The step shows the number-based line and makes
    no API call → Task 7 test `test_cap_reached_no_call`.
+6. **Skipping the drill.** With a drill pending, a step from the start returns the drill, not the
+   next variation, and a clean-run report for a line other than the drilled one is a 400 → Task 6
+   tests `test_drill_blocks_next_variation`, `test_drill_run_wrong_line`.
+7. **Old explanations during the rewrite.** A v1 Claude row keeps being served until its v2
+   replacement is stored, and owner rows are never queued → Task 8 tests
+   `test_v1_served_until_replaced`, `test_owner_rows_not_rewritten`.
 
 ---
 
@@ -132,7 +143,9 @@ React 18 + TypeScript + react-chessboard + chess.js.
 - Produces:
   - `OpeningCourse` (`opening_courses`): `id`, `user_id` (FK, index), `color` String(5), `name`
     String(200), `eco` String(3), `spine_uci` String(400) (space-separated), `entry_ply` int,
-    `depth` int, `created_at`, `finished_at` nullable. `UniqueConstraint(user_id, color, spine_uci)`.
+    `depth` int, `created_at`, `finished_at` nullable, `drill_uci` String(400) nullable (null = no
+    drill, `""` = pending until the variation's end is reached, else the drilled line),
+    `drill_clean` int default 0. `UniqueConstraint(user_id, color, spine_uci)`.
     `create_all` makes the new table; no ALTER is needed.
   - `recommend(candidates: list[CandidateRow]) -> str | None`: the rule in Global Constraints. It
     reads `engine_rank`, `eval_cp`, `level_score`, `level_share`, `master_games`. It needs the
@@ -222,7 +235,8 @@ React 18 + TypeScript + react-chessboard + chess.js.
   - `GET /api/courses/{id}/step?line=<comma-separated ucis>` → `CourseStep`:
     `{kind: "yours" | "theirs" | "end", fen, move_uci, move_san, known: bool, on_spine: bool,`
     `share: float | None, explanation: OpeningExplanationOut | None, why: str, options: list[CandidateRow],`
-    `done: int, total: int, finished: bool}`.
+    `done: int, total: int, finished: bool, drill: Drill | None}`, with
+    `Drill{line: list[str], clean_runs: int, needed: int}`.
     - **"yours":** the spine move, else the repertoire move, else `recommend()`. `known` is true when
       it's already in the repertoire.
     - **"theirs":** the reply on the way to `next_target(walk, line)`, with its share.
@@ -241,7 +255,19 @@ React 18 + TypeScript + react-chessboard + chess.js.
     - A move off the spine at a spine position → 400.
     - Kicks explanations and re-checks games (as `set_position` does), and schedules the course prefetch (Task 7).
   - `POST /api/courses/{id}/deeper` → `CourseOut`, with depth + 2 (Global Constraints) and `finished_at` cleared.
-  - `finished_at` is set when a step's walk has no gaps.
+  - `finished_at` is set when a step's walk has no gaps (and no drill is pending).
+  - **The drill** (spec: Two clean runs before the next variation):
+    - `/play` that adds a new move sets `drill_uci = ""` when it is null.
+    - A step that returns "end" for `line` while `drill_uci == ""` sets `drill_uci` to that line
+      and `drill_clean = 0`, and returns the `drill`.
+    - While `drill_uci` holds a line, every step carries `drill`, and a step for a line that isn't a
+      prefix of it returns the drill's own first step instead (kind "yours"/"theirs" along the
+      drilled line, `known = true`, no `options`). So the next variation can't be started early.
+    - `POST /api/courses/{id}/drill {line, clean: bool}` → `CourseStep` from the start. 400 unless
+      `line` equals `drill_uci`. `clean` adds 1 to `drill_clean`, else resets it to 0; reaching
+      `DRILL_CLEAN_RUNS` clears both columns, and the returned step is the next variation's.
+      The client decides `clean` (it saw the wrong drops); it writes no `ReviewLog`.
+    - `CourseOut` gains `drill: Drill | None`, so a resumed course opens in the drill.
 
 - [ ] **Step 1: Write the failing tests** (stub the explorer through its cache table and the engine
   through the `engine_lines` cache rows, as `test_repertoire_builder_api.py` does):
@@ -250,8 +276,16 @@ React 18 + TypeScript + react-chessboard + chess.js.
   - `test_play_adds_course_move_with_introduced_card`, `test_play_swap_needs_replace` (409 then 200).
   - `test_play_off_spine_rejected`, `test_deeper_extends_and_unfinishes`.
   - `test_step_without_explorer_uses_masters` (no token): the step answers 200.
+  - `test_new_move_starts_drill_at_end`: play a new move, reach "end" → `drill.line` is that line,
+    `clean_runs == 0`. `test_known_variation_no_drill`: a variation of moves already in the
+    repertoire reaches "end" with `drill is None`.
+  - `test_drill_blocks_next_variation`: with a drill pending, `step?line=` (the start) follows the
+    drilled line, not the next gap.
+  - `test_drill_needs_two_clean_in_a_row`: report clean, wrong, clean → still pending
+    (`clean_runs == 1`); clean again → cleared, and the step is the next variation's first.
+  - `test_drill_run_wrong_line` → 400. `test_course_out_carries_drill` (resume).
 - [ ] **Step 2–4:** run `uv run pytest tests/test_course_steps.py -v` (FAIL), implement, run again (PASS).
-- [ ] **Step 5: Commit** `git commit -m "Courses: step through variations, play, swap, go deeper"`
+- [ ] **Step 5: Commit** `git commit -m "Courses: step through variations, play, swap, go deeper, drill"`
 
 ### Task 7: Preparing ahead, and explanations now
 
@@ -284,7 +318,70 @@ React 18 + TypeScript + react-chessboard + chess.js.
 - [ ] **Step 2–4:** run `uv run pytest tests/test_course_prefetch.py tests/test_explanations.py -v` (FAIL), implement, run again (PASS).
 - [ ] **Step 5: Commit** `git commit -m "Courses: prepare ahead, explanations without waiting for a batch"`
 
-### Task 8: Frontend — choosing an opening
+### Task 8: Shorter explanations: their move, your move, the plan
+
+Independent of Tasks 1–7 (it changes every explanation, not only courses); it can go first or in
+parallel, but before Task 10, which shows the new parts.
+
+**Files:**
+- Modify: `app/services/explanation_service.py` (`SYSTEM_PROMPT`, `OUTPUT_SCHEMA`,
+  `PROMPT_VERSION`, `parse_explanation`, `build_params`, `_pending`, `_store`),
+  `app/models/schemas.py` (`ExplanationResponse`, `OwnerExplanationRequest`),
+  `app/routes/openings.py` (`explanation_response`, `write_explanation`),
+  `app/services/explanation_benchmark.py` (if it parses bodies),
+  `frontend/src/types/index.ts` (`ExplanationInfo`), `frontend/src/components/ExplanationPanel.tsx`
+  and `LineReview.tsx`.
+- Test: `tests/test_explanations.py`, `tests/test_owner_notes.py`, and keep
+  `tests/test_line_practice.py`, `tests/test_review_payloads.py`,
+  `tests/test_explanation_benchmark.py` green.
+
+**Interfaces:**
+- Prompt (`PROMPT_VERSION = 2`): Claude writes three fields, each one or two plain sentences, about
+  60 words in all:
+  - `their_move`: what the opponent's last move (the last move of "Moves so far") does: its idea,
+    threat or what it gives up, described by what it does in this position. Empty string when the
+    player moves first (no opponent move yet).
+  - `why_this_move`: why the player's move answers it.
+  - `plan`: what the player aims for over the next few moves.
+  - `build_params` adds a line naming the opponent's last move ("The opponent just played: 2...Nf6"),
+    or "No opponent move yet." Drop `pawn_structure` from the prompt and schema.
+- Body JSON: `{their_move: str | null, why_this_move, plan}`. `parse_explanation` requires
+  `why_this_move` and `plan` non-empty; `their_move` may be empty (stored as null).
+- `ExplanationResponse` gains `their_move: str | None`; `pawn_structure` stays, optional, filled
+  only from old bodies, so old rows still render.
+- `OwnerExplanationRequest`: `their_move: str = ""` (max 2000) replaces `pawn_structure`; an owner
+  save writes the new body shape.
+- Rewrite of old Claude text: `_pending` also returns accepted (position, move) whose only
+  explanations are `source="claude"` rows with `prompt_version` < 2 (or null), unless an owner row
+  exists. `_store` for "claude" updates the existing claude row in place (body, model,
+  `prompt_version`, `updated_at`), so `report_count` and the row id survive. Until then the v1 row
+  is served as it is. Owner rows are never queued.
+- Frontend: `ExplanationPanel` shows "Their move" (when present), "Why <move>", "The plan", in
+  that order; an old body with `pawn_structure` still shows it last. The owner's edit form has the
+  three new fields.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `test_prompt_v2_fields`: `OUTPUT_SCHEMA` requires exactly `their_move`, `why_this_move`, `plan`.
+  - `test_build_params_names_last_move`: a line ending in Black's 2...Nf6 → the user message
+    contains "The opponent just played: 2...Nf6"; an empty line as White → "No opponent move yet."
+  - `test_parse_v2_empty_their_move` → `their_move is None`, the rest kept;
+    `test_parse_v2_needs_plan` → None.
+  - `test_v1_rows_queued_for_rewrite`: a v1 claude row on an accepted move is in `_pending`, a v2
+    one isn't.
+  - `test_v1_served_until_replaced`: `GET /api/openings/explanations` returns the v1 text (with
+    `pawn_structure`), and after a cycle with the fake Claude returns the v2 text, same id.
+  - `test_owner_rows_not_rewritten`: an owner row plus a v1 claude row → not in `_pending`.
+  - `test_owner_writes_their_move` (in `test_owner_notes.py`): PUT with `their_move` round-trips.
+- [ ] **Step 2: Run** `uv run pytest tests/test_explanations.py tests/test_owner_notes.py -v`. Expected: FAIL.
+- [ ] **Step 3: Implement**, then the frontend part; `cd frontend && npm run build` passes.
+- [ ] **Step 4: Run** the tests above plus `tests/test_line_practice.py tests/test_review_payloads.py tests/test_explanation_benchmark.py`. Expected: PASS.
+- [ ] **Step 5: Commit** `git commit -m "Explanations: their move, your move, the plan, shorter"`
+
+Note for the PR: on deploy the batch worker rewrites every existing Claude explanation once (half
+price). Say how many rows that is (`SELECT count(*) FROM opening_explanations WHERE source='claude'`
+on the backup) so the owner sees the cost before it merges.
+
+### Task 9: Frontend — choosing an opening
 
 **Files:**
 - Modify: `frontend/src/services/api.ts`, `frontend/src/types.ts`,
@@ -295,7 +392,8 @@ React 18 + TypeScript + react-chessboard + chess.js.
 - Produces:
   - api functions: `searchOpenings(q)`, `getSuggestedOpenings(color)`, `getCourses(color)`,
     `startCourse(color, spineUci, replace?)` (throws `ApiError` with status 409; the conflicts are
-    in its `detail`), `getCourseStep(id, line)`, `playCourseMove(id, line, uci, replace?)`, `goDeeper(id)`.
+    in its `detail`), `getCourseStep(id, line)`, `playCourseMove(id, line, uci, replace?)`,
+    `goDeeper(id)`, `reportDrillRun(id, line, clean)`.
   - `ApiError` must expose the raw `detail` object for the 409. Add a `detail?: unknown` field.
   - `OpeningPicker({color, onStart(course: CourseOut)})`:
     - Suggested cards ("Vienna Game · 34 games · 20% prepared"), a debounced search box, and the
@@ -308,7 +406,7 @@ React 18 + TypeScript + react-chessboard + chess.js.
 - [ ] **Step 1:** Implement. Run `cd frontend && npm run build`. Expected: no type errors.
 - [ ] **Step 2: Commit** `git commit -m "Colour page: learn an opening"`
 
-### Task 9: Frontend — the course player, and the side panel in line practice
+### Task 10: Frontend — the course player, and the side panel in line practice
 
 **Files:**
 - Create: `frontend/src/components/repertoire/CourseView.tsx`, `frontend/src/components/BoardWithPanel.tsx`
@@ -325,7 +423,15 @@ React 18 + TypeScript + react-chessboard + chess.js.
     - **"yours", `known`:** no arrow or explanation until a wrong move.
     - **"Other options"** (hidden on spine moves) lists `options`. Picking one calls `playCourseMove`
       with that move, handling the 409 confirm.
-    - **"end":** "Variation k of n done", then "Next variation", which starts again from the start.
+    - **"end":** with no `drill`: "Variation k of n done", then "Next variation", which starts
+      again from the start. With a `drill`: "Now play it again, twice without a mistake", and
+      the drill starts from the start.
+    - **Drill mode** (while the step or `CourseOut` carries `drill`): every move of yours is played
+      as a `known` one (no arrow, explanation or options); a wrong drop snaps back, shows the right
+      move with its explanation, and marks the run unclean. At the drilled line's end, call
+      `reportDrillRun(id, line, clean)` and continue from the step it returns. Panel shows
+      "Replay 1 of 2" (`clean_runs + 1` of `needed`), and "Mistake — this run starts over" after a
+      wrong move.
     - **`finished`:** "Course complete", with a "Go deeper: up to move N+2" button.
     - Panel header: the course name, then "Variation k of n" with a progress bar.
   - `OpeningPractice`: its explanation box moves into the panel through `BoardWithPanel`, and its
@@ -336,11 +442,14 @@ React 18 + TypeScript + react-chessboard + chess.js.
   1. Start both servers (`.claude/launch.json` or `make dev`), sign in locally, open White, and
      search "vienna gambit".
   2. Play a full variation, swap one move, and confirm a conflict.
-  3. Check the layout at 375px wide.
-  4. Open Learn → Openings and check the panel sits to the right of the board.
+  3. At the variation's end, play the drill: one clean run, one with a wrong move (count resets),
+     then two clean runs → the next variation starts. Leave mid-drill and resume → still in it.
+  4. Check an explanation shows "Their move / Why … / The plan".
+  5. Check the layout at 375px wide.
+  6. Open Learn → Openings and check the panel sits to the right of the board.
 - [ ] **Step 3: Commit** `git commit -m "Course player; board and panel side by side"`
 
-### Task 10: Docs and ship
+### Task 11: Docs and ship
 
 - [ ] Update `CLAUDE.md`:
   - Architecture: one line for `opening_catalog.py`, `course_walk.py` and `course_service.py` / `routes/courses.py`.
