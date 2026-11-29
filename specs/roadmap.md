@@ -176,10 +176,25 @@ The hardest phase, so it comes last. It gains the most from what the earlier pha
 - **Strategic patterns:** recurring themes such as "you trade your good bishop" or "you push
   pawns in front of your king".
 
-**Open questions:** whether this needs an LLM to write the explanations, an for
+**Open questions:** whether this needs an LLM to write the explanations, and how to keep it honest
+(mission principle: "Honest analysis"). Prototype before committing.
+
+**Done when:** players rate strategy explanations as useful, and the patterns they were shown
+show up less often in their games.
+
+---
+
+## Later / maybe
+
+Not committed to. Revisit after Phase 2.
+
+- **Prepare for what players at your level actually play:** use the Lichess database of games
+  by players at the user's rating and a bit above (the explorer's `/lichess` data, from Phase 2's
+  optional explorer) to find the common replies that leave master theory. Then prepare the user for
   them: add the most frequent ones to the repertoire tree, with the engine's best answer and an
   explanation, so the positions they really meet are trained, not only the theoretical lines.
   Builds on Phase 2 (D8 explorer, theory marking). Depends on the explorer staying available.
+  *Done in Phase 2 (2026-11-27/28):* the step-by-step builder and opening courses are built on it.
 - **Chess.com sign-in and import:** reaches far more players. Sign-in is Lichess only for now
   (owner, 2026-11-27); a chess.com account would be a second provider (`auth_provider`). It needs a
   second import path, a check of how analysis performs on Chess.com's time controls, and a source
