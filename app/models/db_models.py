@@ -8,7 +8,7 @@ later training kinds reuse the same queue. ReviewLog
 keeps the raw review history so progress tracking can be built on top later
 without a schema change.
 """
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import (
     Boolean,
@@ -29,7 +29,7 @@ from ..db import Base
 
 def utcnow() -> datetime:
     """Timezone-aware UTC now (SQLite stores it naive but consistently UTC)."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class User(Base):

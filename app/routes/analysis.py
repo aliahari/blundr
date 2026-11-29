@@ -5,8 +5,9 @@ detected blunders.
 import asyncio
 import json
 import logging
+from datetime import UTC
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -47,13 +48,14 @@ router = APIRouter(prefix="/analysis", tags=["analysis"])
 
 async def _mark_synced(user_id: int) -> None:
     """Record a successful sync completion on the user row."""
-    from datetime import datetime, timezone
+    from datetime import datetime
+
     from ..db import async_session
 
     async with async_session() as db:
         u = await db.get(User, user_id)
         if u is not None:
-            u.last_synced_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            u.last_synced_at = datetime.now(UTC).replace(tzinfo=None)
             await db.commit()
 
 
@@ -257,7 +259,9 @@ async def sync_games(
     button) always runs.
     """
     import json as _json
-    from datetime import date as _date, datetime as _datetime, timedelta as _timedelta, timezone as _timezone
+    from datetime import date as _date
+    from datetime import datetime as _datetime
+    from datetime import timedelta as _timedelta
 
     if not user.lichess_username:
         raise HTTPException(
@@ -272,7 +276,7 @@ async def sync_games(
         # IS the sync, so report it instead of erroring
         return _status(existing)
 
-    now = _datetime.now(_timezone.utc).replace(tzinfo=None)
+    now = _datetime.now(UTC).replace(tzinfo=None)
     if not force and user.last_synced_at is not None:
         if now - user.last_synced_at < _timedelta(hours=24):
             return AnalysisStatusResponse(
@@ -365,7 +369,7 @@ async def best_reply(
     try:
         result = await best_reply_to_move(request.fen, request.move_uci)
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
     return BestReplyResponse(**result)
 
 

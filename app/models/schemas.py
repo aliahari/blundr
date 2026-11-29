@@ -1,13 +1,14 @@
 """
 Pydantic schemas for API requests and responses.
 """
-from pydantic import BaseModel, Field
 from datetime import date
-from typing import Optional, List, Dict, Any, Literal
 from enum import Enum
+from typing import Literal
+
+from pydantic import BaseModel, Field
 
 
-class GameType(str, Enum):
+class GameType(str, Enum):  # noqa: UP042 (StrEnum would change str() of members)
     """Supported game types for filtering."""
     ALL = "all"
     RAPID = "rapid"
@@ -37,14 +38,14 @@ class GameRequest(BaseModel):
         description="End date in YYYY-MM-DD format",
         example="2024-01-31"
     )
-    max_games: Optional[int] = Field(
+    max_games: int | None = Field(
         default=100,
         ge=1,
         le=1000,
         description="Maximum number of games to return",
         example=100
     )
-    game_type: Optional[GameType] = Field(
+    game_type: GameType | None = Field(
         default=GameType.ALL,
         description="Filter by game type",
         example="rapid"
@@ -70,13 +71,13 @@ class PlayerInfo(BaseModel):
         example="drnykterstein"
     )
     name: str = Field(..., description="Player username", example="DrNykterstein")
-    rating: Optional[int] = Field(
+    rating: int | None = Field(
         default=None,
         description="Player rating at the time of the game",
         example=2500
     )
     color: str = Field(..., description="Player color (white or black)", example="white")
-    result: Optional[str] = Field(
+    result: str | None = Field(
         default=None,
         description="Game result for this player",
         example="win"
@@ -94,7 +95,7 @@ class GameResponse(BaseModel):
     pgn: str = Field(..., description="PGN notation of the game")
     time_control: str = Field(..., description="Time control", example="15+10")
     end_status: str = Field(..., description="How the game ended", example="checkmate")
-    moves: List[str] = Field(..., description="List of moves in SAN format")
+    moves: list[str] = Field(..., description="List of moves in SAN format")
     initial_fen: str = Field(
         default="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
         description="Initial FEN position"
@@ -103,10 +104,10 @@ class GameResponse(BaseModel):
 
 class GameListResponse(BaseModel):
     """Response model for a list of games."""
-    games: List[GameResponse] = Field(..., description="List of games")
+    games: list[GameResponse] = Field(..., description="List of games")
     total: int = Field(..., description="Total number of games returned", example=25)
     username: str = Field(..., description="Username the games belong to", example="DrNykterstein")
-    date_range: Dict[str, date] = Field(
+    date_range: dict[str, date] = Field(
         ...,
         description="Date range of the query",
         example={"start": "2024-01-01", "end": "2024-01-31"}
@@ -126,9 +127,9 @@ class UserResponse(BaseModel):
     """Public view of a user account."""
     id: int
     username: str
-    lichess_username: Optional[str] = None
-    display_name: Optional[str] = None
-    avatar_url: Optional[str] = None
+    lichess_username: str | None = None
+    display_name: str | None = None
+    avatar_url: str | None = None
     is_owner: bool = False  # can write opening explanations and see reports
     lichess_connected: bool = False  # a usable Lichess token is stored
 
@@ -141,21 +142,21 @@ SYNC_GAME_TYPES = {"rapid", "blitz", "bullet", "classical", "correspondence"}
 class SettingsResponse(BaseModel):
     """Profile + sync + learning preferences."""
     username: str
-    display_name: Optional[str] = None
-    avatar_url: Optional[str] = None
-    lichess_username: Optional[str] = None
-    sync_game_types: List[str]
+    display_name: str | None = None
+    avatar_url: str | None = None
+    lichess_username: str | None = None
+    sync_game_types: list[str]
     sync_days_back: int
     max_new_per_day: int
 
 
 class SettingsUpdateRequest(BaseModel):
     """Partial update of preferences (only provided fields change)."""
-    display_name: Optional[str] = Field(default=None, max_length=100)
-    avatar_url: Optional[str] = Field(default=None, max_length=500)
-    sync_game_types: Optional[List[str]] = None
-    sync_days_back: Optional[int] = Field(default=None, ge=1, le=365)
-    max_new_per_day: Optional[int] = Field(default=None, ge=0, le=100)
+    display_name: str | None = Field(default=None, max_length=100)
+    avatar_url: str | None = Field(default=None, max_length=500)
+    sync_game_types: list[str] | None = None
+    sync_days_back: int | None = Field(default=None, ge=1, le=365)
+    max_new_per_day: int | None = Field(default=None, ge=0, le=100)
 
 
 # --- Stats ---
@@ -175,7 +176,7 @@ class TimelinePoint(BaseModel):
     games: int
     blunders: int
     reviews: int  # review answers submitted that day
-    mastered_pct: Optional[float] = None  # day-end mastered %, None before any cards exist
+    mastered_pct: float | None = None  # day-end mastered %, None before any cards exist
 
 
 class BlunderRatePoint(BaseModel):
@@ -203,7 +204,7 @@ class AnalysisStartRequest(BaseModel):
     start_date: date
     end_date: date
     max_games: int = Field(default=20, ge=1, le=100)
-    game_type: Optional[GameType] = Field(default=GameType.ALL)
+    game_type: GameType | None = Field(default=GameType.ALL)
 
 
 class AnalysisStatusResponse(BaseModel):
@@ -212,8 +213,8 @@ class AnalysisStatusResponse(BaseModel):
     games_total: int = 0
     games_done: int = 0
     blunders_found: int = 0
-    error: Optional[str] = None
-    last_synced_at: Optional[str] = None  # ISO; set on "skipped" responses
+    error: str | None = None
+    last_synced_at: str | None = None  # ISO; set on "skipped" responses
     # Moves being fetched for games analyzed before Phase 1 (runs after analysis)
     backfill_total: int = 0
     backfill_done: int = 0
@@ -239,15 +240,15 @@ class BlunderResponse(BaseModel):
     move_played_uci: str
     best_move_san: str
     best_move_uci: str
-    refutation_san: Optional[str] = None  # opponent's punish of the played move
-    refutation_uci: Optional[str] = None
+    refutation_san: str | None = None  # opponent's punish of the played move
+    refutation_uci: str | None = None
     eval_before_cp: int
     eval_after_cp: int
     win_prob_before: float  # player's win% right before the blunder, 0..100
     win_prob_after: float  # player's win% right after the blunder, 0..100
     win_prob_drop: float
-    refutation_line: List[PvPlyResponse] = []  # follows the move played
-    best_line: List[PvPlyResponse] = []  # follows best_move; empty on pre-existing rows
+    refutation_line: list[PvPlyResponse] = []  # follows the move played
+    best_line: list[PvPlyResponse] = []  # follows best_move; empty on pre-existing rows
 
 
 class BestReplyRequest(BaseModel):
@@ -259,8 +260,8 @@ class BestReplyRequest(BaseModel):
 class BestReplyResponse(BaseModel):
     """Engine's best reply to a candidate move."""
     move_san: str
-    reply_uci: Optional[str] = None  # None if the candidate move ends the game
-    reply_san: Optional[str] = None
+    reply_uci: str | None = None  # None if the candidate move ends the game
+    reply_san: str | None = None
     eval_after_cp: int  # from the candidate mover's perspective
     game_over: bool = False
 

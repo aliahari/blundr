@@ -9,40 +9,39 @@ This module sets up the FastAPI application with:
 """
 import asyncio
 import logging
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import AsyncGenerator
 
 import httpx
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .db import create_tables
-from .services.explanation_service import explanation_worker
-from .services.masters_service import MastersBook, ensure_masters_db, masters_db_path
-from .services.opening_book import load_opening_book
 from .routes import (
-    games_router,
-    auth_router,
     analysis_router,
+    auth_router,
+    courses_router,
+    games_router,
+    openings_router,
+    repertoire_router,
     reviews_router,
     settings_router,
     stats_router,
-    repertoire_router,
-    openings_router,
-    courses_router,
 )
+from .services.explanation_service import explanation_worker
 from .services.lichess_client import LichessClient
+from .services.masters_service import MastersBook, ensure_masters_db, masters_db_path
+from .services.opening_book import load_opening_book
 from .utils.exceptions import (
-    LichessAPIError,
-    UserNotFoundError,
     GameNotFoundError,
     InvalidDateRangeError,
+    LichessAPIError,
+    NoGamesFoundError,
     RateLimitExceededError,
-    NoGamesFoundError
+    UserNotFoundError,
 )
 
 # Configure logging

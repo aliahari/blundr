@@ -540,8 +540,13 @@ SHARED_TABLES = ("engine_lines", "opening_explanations", "explorer_cache")
 
 async def _build_password_accounts_db(engine) -> None:
     from app.models.db_models import (
-        EngineLine, ExplanationReport, ExplorerCache, OpeningExplanation, RepertoireDeviation,
-        RepertoireMove, new_review_card,
+        EngineLine,
+        ExplanationReport,
+        ExplorerCache,
+        OpeningExplanation,
+        RepertoireDeviation,
+        RepertoireMove,
+        new_review_card,
     )
     skip = {"users", "password_reset_tokens"}
     other = [t for name, t in Base.metadata.tables.items() if name not in skip]

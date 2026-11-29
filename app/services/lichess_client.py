@@ -7,23 +7,23 @@ user games and other data.
 import asyncio
 import json
 import logging
-from datetime import date, datetime, timedelta, timezone
-from typing import Callable, List, Optional, Dict, Any
-from dataclasses import asdict
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
 
 import httpx
 
 from ..config import settings
-from ..models.game import LichessGame, Player, Clock
+from ..models.game import Clock, LichessGame, Player
+from ..utils.date_utils import date_to_timestamp
 from ..utils.exceptions import (
-    LichessAuthError,
+    GameNotFoundError,
     LichessAPIError,
+    LichessAuthError,
+    NoGamesFoundError,
     RateLimitExceededError,
     UserNotFoundError,
-    GameNotFoundError,
-    NoGamesFoundError
 )
-from ..utils.date_utils import date_to_timestamp
 
 logger = logging.getLogger(__name__)
 
@@ -31,14 +31,14 @@ logger = logging.getLogger(__name__)
 class LichessClient:
     """
     Async HTTP client for the Lichess API.
-    
+
     This client handles:
     - Fetching user games
     - Rate limiting
     - Error handling
     - Response parsing
     """
-    
+
     BASE_URL = "https://lichess.org/api"
     # Cap on consecutive 429s within a single get_user_games call before
     # giving up — without this, sustained rate limiting retried forever
@@ -67,9 +67,9 @@ class LichessClient:
         self,
         method: str,
         endpoint: str,
-        params: Optional[Dict] = None,
-        headers: Optional[Dict] = None,
-        not_found_error: Optional[Callable[[], Exception]] = None,
+        params: dict | None = None,
+        headers: dict | None = None,
+        not_found_error: Callable[[], Exception] | None = None,
         content: str | None = None,
         token: str | None = None,
     ) -> httpx.Response:
@@ -101,9 +101,9 @@ class LichessClient:
         elapsed = asyncio.get_event_loop().time() - self._last_request_time
         if elapsed < self.rate_limit_delay:
             await asyncio.sleep(self.rate_limit_delay - elapsed)
-        
+
         url = f"{self.BASE_URL}{endpoint}"
-        
+
         try:
             self._last_request_time = asyncio.get_event_loop().time()
             request_headers = dict(headers or {"Accept": "application/x-ndjson"})
@@ -119,12 +119,12 @@ class LichessClient:
 
             if response.status_code == 401:
                 raise LichessAuthError("Lichess rejected the token", status_code=401)
-            
+
             # Handle rate limiting
             if response.status_code == 429:
                 retry_after = int(response.headers.get("Retry-After", 60))
                 raise RateLimitExceededError(retry_after=retry_after)
-            
+
             # Handle other errors
             if response.status_code >= 400:
                 error_msg = f"Lichess API error: {response.status_code} - {response.text}"
@@ -135,35 +135,35 @@ class LichessClient:
                     status_code=response.status_code,
                     response_text=response.text
                 )
-            
+
             return response
-            
+
         except httpx.TimeoutException as e:
             raise LichessAPIError(
                 message=f"Request timeout: {str(e)}",
                 status_code=None
-            )
+            ) from e
         except httpx.RequestError as e:
             raise LichessAPIError(
                 message=f"Request error: {str(e)}",
                 status_code=None
-            )
-    
+            ) from e
+
     async def get_user_games(
         self,
         username: str,
         since: date,
         until: date,
         max_games: int = 100,
-        game_types: Optional[List[str]] = None,
-        rated: Optional[bool] = None,
+        game_types: list[str] | None = None,
+        rated: bool | None = None,
         token: str | None = None,
-    ) -> List[LichessGame]:
+    ) -> list[LichessGame]:
         """
         Fetch games for a user between specified dates.
-        
+
         Lichess API endpoint: /api/games/user/{username}
-        
+
         Args:
             username: Lichess username
             since: Start date (inclusive)
@@ -171,10 +171,10 @@ class LichessClient:
             max_games: Maximum number of games to return
             game_types: List of game types to filter by
             rated: If True, only rated games; if False, only casual; if None, both
-            
+
         Returns:
             List of LichessGame objects
-            
+
         Raises:
             UserNotFoundError: If the user doesn't exist
             NoGamesFoundError: If no games are found in the date range
@@ -184,20 +184,20 @@ class LichessClient:
         # converts to UTC midnight at the START of that day, which would drop
         # every game played on the end date itself (e.g. today's games when
         # querying up to today) — so send midnight of the following day.
-        params: Dict[str, Any] = {
+        params: dict[str, Any] = {
             "since": date_to_timestamp(since),
             "until": date_to_timestamp(until + timedelta(days=1)),
             "max": min(max_games, 100),  # Lichess max per request is 100
             "pgnInJson": "true",  # Include PGN in JSON response
             "clocks": "true",  # Include clock information
         }
-        
+
         if game_types:
             params["type"] = ",".join(game_types)
-        
+
         if rated is not None:
             params["rated"] = "true" if rated else "false"
-        
+
         games = []
         page = 1
         rate_limit_retries = 0
@@ -266,9 +266,9 @@ class LichessClient:
 
         if not games:
             raise NoGamesFoundError(username, since, until)
-        
+
         return games
-    
+
     async def export_games_by_ids(
         self, game_ids: list[str], token: str | None = None
     ) -> list[LichessGame]:
@@ -332,7 +332,7 @@ class LichessClient:
 
         return games
 
-    async def user_exists(self, username: str) -> Optional[bool]:
+    async def user_exists(self, username: str) -> bool | None:
         """
         Check whether a Lichess account exists.
 
@@ -358,15 +358,15 @@ class LichessClient:
     async def get_game_by_id(self, game_id: str) -> LichessGame:
         """
         Fetch a single game by its ID.
-        
+
         Lichess API endpoint: /api/game/{gameId}
-        
+
         Args:
             game_id: The Lichess game ID
-            
+
         Returns:
             LichessGame object
-            
+
         Raises:
             GameNotFoundError: If the game doesn't exist
             LichessAPIError: For other API errors
@@ -375,7 +375,7 @@ class LichessClient:
             "pgnInJson": "true",
             "clocks": "true"
         }
-        
+
         response = await self._make_request(
             "GET",
             f"/game/{game_id}",
@@ -385,8 +385,8 @@ class LichessClient:
 
         game_data = response.json()
         return self._parse_game_data(game_data)
-    
-    def _parse_player_identity(self, player_data: Dict) -> tuple[str, str]:
+
+    def _parse_player_identity(self, player_data: dict) -> tuple[str, str]:
         """
         Extract (id, name) from a Lichess player object.
 
@@ -410,7 +410,7 @@ class LichessClient:
 
         return player_id, name
 
-    def _parse_game_data(self, game_data: Dict) -> LichessGame:
+    def _parse_game_data(self, game_data: dict) -> LichessGame:
         """
         Parse Lichess API game data into our internal model.
 
@@ -442,7 +442,7 @@ class LichessClient:
             provisional=black_data.get("provisional", False),
             color="black"
         )
-        
+
         # Determine results.
         # Lichess games don't carry a "1-0"-style result field; it must be
         # derived from "winner" (absent on draws/unfinished games) and
@@ -457,7 +457,7 @@ class LichessClient:
             result = "1/2-1/2"
         else:
             result = "*"
-        
+
         # Set player results
         if result == "1-0":
             white.result = "win"
@@ -471,7 +471,7 @@ class LichessClient:
         else:
             white.result = None
             black.result = None
-        
+
         # Parse clock information
         clock_data = game_data.get("clock")
         clock = None
@@ -480,23 +480,23 @@ class LichessClient:
                 initial=clock_data.get("initial", 0),
                 increment=clock_data.get("increment", 0)
             )
-        
+
         # Parse timestamps as UTC, matching date_to_timestamp's UTC encoding
         # of the since/until query params above: parsing in local time here
         # would shift created_at.date() near local midnight depending on the
         # server's timezone, causing the since <= game_date <= until filter
         # to wrongly include/exclude games at the range boundaries.
-        created_at = datetime.fromtimestamp(game_data.get("createdAt", 0) / 1000, tz=timezone.utc)
+        created_at = datetime.fromtimestamp(game_data.get("createdAt", 0) / 1000, tz=UTC)
         last_move_at = None
         if game_data.get("lastMoveAt"):
-            last_move_at = datetime.fromtimestamp(game_data.get("lastMoveAt") / 1000, tz=timezone.utc)
-        
+            last_move_at = datetime.fromtimestamp(game_data.get("lastMoveAt") / 1000, tz=UTC)
+
         # Parse moves
         moves = game_data.get("moves", "").split() if game_data.get("moves") else []
-        
+
         # Parse PGN
         pgn = game_data.get("pgn", "")
-        
+
         return LichessGame(
             id=game_data.get("id", ""),
             created_at=created_at,

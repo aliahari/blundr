@@ -3,11 +3,10 @@ Internal game data models.
 """
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Optional, List, Dict
 from enum import Enum
 
 
-class GameResult(str, Enum):
+class GameResult(str, Enum):  # noqa: UP042 (StrEnum would change str() of members)
     """Possible game results."""
     WHITE_WIN = "1-0"
     BLACK_WIN = "0-1"
@@ -15,7 +14,7 @@ class GameResult(str, Enum):
     ONGOING = "*"
 
 
-class GameStatus(str, Enum):
+class GameStatus(str, Enum):  # noqa: UP042 (StrEnum would change str() of members)
     """How a game can end."""
     CHECKMATE = "checkmate"
     RESIGN = "resign"
@@ -30,10 +29,10 @@ class Player:
     """Represents a player in a chess game."""
     id: str
     name: str
-    rating: Optional[int] = None
+    rating: int | None = None
     provisional: bool = False
-    color: Optional[str] = None  # "white" or "black"
-    result: Optional[str] = None  # "win", "loss", "draw"
+    color: str | None = None  # "white" or "black"
+    result: str | None = None  # "win", "loss", "draw"
 
 
 @dataclass
@@ -41,14 +40,14 @@ class Clock:
     """Time clock information."""
     initial: int  # Initial time in seconds
     increment: int  # Increment in seconds
-    total_time: Optional[int] = None  # Total time available
+    total_time: int | None = None  # Total time available
 
 
 @dataclass
 class LichessGame:
     """
     Internal representation of a Lichess game.
-    
+
     This model represents a complete chess game from Lichess with all
     relevant information for blunder analysis.
     """
@@ -57,42 +56,42 @@ class LichessGame:
     created_at: datetime
     white: Player
     black: Player
-    
+
     # Optional fields (with defaults) come after
-    last_move_at: Optional[datetime] = None
-    
+    last_move_at: datetime | None = None
+
     # Game details
     initial_fen: str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
     pgn: str = ""
-    moves: List[str] = field(default_factory=list)
-    
+    moves: list[str] = field(default_factory=list)
+
     # Time control
     time_control: str = ""
     speed: str = ""  # Lichess speed category: bullet, blitz, rapid, classical...
-    clock: Optional[Clock] = None
-    
+    clock: Clock | None = None
+
     # Results
     result: str = "*"
     end_status: str = "unknown"
-    winner: Optional[str] = None  # "white", "black", or None for draw
-    
+    winner: str | None = None  # "white", "black", or None for draw
+
     # Metadata
     rated: bool = True
-    tournament: Optional[str] = None
-    match: Optional[str] = None
-    
+    tournament: str | None = None
+    match: str | None = None
+
     # Analysis fields (to be populated later)
-    analysis: Optional[Dict] = None
-    
-    def get_player_by_color(self, color: str) -> Optional[Player]:
+    analysis: dict | None = None
+
+    def get_player_by_color(self, color: str) -> Player | None:
         """Get the player for a given color."""
         if color.lower() == "white":
             return self.white
         elif color.lower() == "black":
             return self.black
         return None
-    
-    def get_user_game_result(self, username: str) -> Optional[str]:
+
+    def get_user_game_result(self, username: str) -> str | None:
         """
         Get the result for a specific user in this game.
 
@@ -107,17 +106,17 @@ class LichessGame:
         elif self.black.id.lower() == username_lower:
             return self.black.result
         return None
-    
+
     def is_user_winner(self, username: str) -> bool:
         """Check if the user won this game."""
         result = self.get_user_game_result(username)
         return result == "win"
-    
+
     def is_user_drawer(self, username: str) -> bool:
         """Check if the user drew this game."""
         result = self.get_user_game_result(username)
         return result == "draw"
-    
+
     def is_user_loser(self, username: str) -> bool:
         """Check if the user lost this game."""
         result = self.get_user_game_result(username)
