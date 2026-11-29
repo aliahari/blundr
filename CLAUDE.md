@@ -280,9 +280,8 @@ Newest first. What a fresh session needs to know that the code and specs don't a
   and "Next unprepared position" (the navigator and overview stay). Course and line-practice
   boards have the panel on the right. The direct-explanation cap is in memory and resets on each
   deploy; direct explanations use cached engine lines only, so they are thinner than batch ones.
-  `make lint` already failed on 317 errors before this branch (ruff unpinned). Follow-ups: owner
-  editing in the course panel; options leave out the user's own game moves; prefetch imports from
-  `routes/courses.py`; detached explanation calls aren't awaited at shutdown.
+  `make lint` already failed on 317 errors before this branch (ruff unpinned). The prefetch
+  imports `routes/courses.py` inside its functions on purpose (an import loop otherwise).
 
 - **2026-11-28 · Line practice (#40), builder depth (#39).** Learn → Openings practises whole lines
   (`/reviews/line`): explanations on a move's first time, then only after a wrong move. The builder's
@@ -297,6 +296,13 @@ Newest first. What a fresh session needs to know that the code and specs don't a
 - **2026-11-27 · Sign in with Lichess (#35).** Only way in; tokens Fernet-encrypted
   (`LICHESS_TOKEN_KEY` in the VPS `.env`). The old password accounts were deleted on deploy; backup
   `blundr.db.backup-pre-lichess-signin` on the VPS and locally.
-- **Open follow-ups:** Chessbook-style stats row (effectiveness, soundness, learnability) and
-  "autofill a gap" not built; background game rechecks aren't coalesced; the blunder tab's
-  "today's limit" note counts all card kinds; app INFO logs don't show in production logs.
+- **Open follow-ups** (checked against `main` 2026-11-30):
+  - The blunder tab's "today's new-blunder limit" note uses `/reviews/stats`, whose daily count
+    includes every card kind, so opening reviews can trigger it.
+  - App INFO logs don't reach production: `main.py` logs at INFO only when `DEBUG` is on.
+  - `make lint`: 317 errors (249 auto-fixable); ruff is unpinned (`ruff>=0.1.0`).
+  - A course's "Other options" call `_candidates` with `played=[]`, so the user's own game moves
+    are missing unless another source has them.
+  - Direct explanation calls (`explanation_service._direct_tasks`) aren't cancelled or awaited at
+    shutdown; one cut off by a deploy is written later by the batch worker.
+  - Phase 2's "done when" needs about a month of games on the new chart (#52) before it's judged.
