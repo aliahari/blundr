@@ -5,6 +5,7 @@ import { answerCard, getLine, REVIEW_MORE_STEP } from '../services/api';
 import type { LinePractice } from '../types';
 import BoardWithPanel from './BoardWithPanel';
 import LineReview, { ExplanationBox, OwnerEdit } from './LineReview';
+import { useClickToMove } from '../utils/clickToMove';
 
 /**
  * Practising whole lines (specs/features/02-openings/repertoire-builder.md,
@@ -36,6 +37,7 @@ export default function OpeningPractice({ isOwner }: { isOwner: boolean }) {
   const [noLines, setNoLines] = useState(false);
   const [extraNew, setExtraNew] = useState(0);
   const [linesDone, setLinesDone] = useState(0);
+  const clickToMove = useClickToMove();
   const graded = useRef<Set<number>>(new Set()); // once per session
   const timer = useRef<number | undefined>(undefined);
 
@@ -153,6 +155,12 @@ export default function OpeningPractice({ isOwner }: { isOwner: boolean }) {
             <Chessboard
               position={fen}
               onPieceDrop={onPieceDrop}
+              {...clickToMove({
+                fen: move.fen_before,
+                side: line.color,
+                enabled: phase === 'ask' || phase === 'learn' || phase === 'wrong',
+                tryMove: onPieceDrop,
+              })}
               boardOrientation={line.color}
               arePiecesDraggable={phase === 'ask' || phase === 'learn' || phase === 'wrong'}
               isDraggablePiece={({ piece }) => piece[0] === ownColor}
