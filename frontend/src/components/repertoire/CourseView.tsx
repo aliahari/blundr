@@ -7,6 +7,7 @@ import BoardWithPanel from '../BoardWithPanel';
 import { ExplanationBox } from '../LineReview';
 import ConflictDialog from './ConflictDialog';
 import { pct } from './cells';
+import { useClickToMove } from '../../utils/clickToMove';
 
 /**
  * Playing a course (specs/features/02-openings/opening-course.md): the server
@@ -54,6 +55,7 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
   const [depth, setDepth] = useState(course.depth);
   const [atCap, setAtCap] = useState(false);
   const [pending, setPending] = useState<{ uci: string; conflicts: CourseConflict[] } | null>(null);
+  const clickToMove = useClickToMove();
   const run = useRef(0); // the latest request; older ones are dropped
   const retry = useRef<() => void>(() => {});
   const timer = useRef<number | undefined>(undefined);
@@ -193,6 +195,7 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
         <Chessboard
           position={fen}
           onPieceDrop={onPieceDrop}
+          {...clickToMove({ fen: step?.fen ?? fen, side: course.color, enabled: yourTurn, tryMove: onPieceDrop })}
           boardOrientation={course.color}
           arePiecesDraggable={yourTurn}
           isDraggablePiece={({ piece }) => piece[0] === ownColor}

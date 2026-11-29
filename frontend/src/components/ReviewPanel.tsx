@@ -4,6 +4,7 @@ import { Chess } from 'chess.js';
 import { getDueCards, answerCard, getReviewStats, getBestReply, REVIEW_MORE_STEP } from '../services/api';
 import { BestReply, BlunderInfo, BlunderReviewCard, ReviewGrade, ReviewStats, isBlunderCard } from '../types';
 import { IconEye, IconCheck, IconStar, IconArrowLeft, IconArrowRight } from './icons';
+import { useClickToMove } from '../utils/clickToMove';
 
 type Attempt =
   | { state: 'intro' }
@@ -176,7 +177,7 @@ function ReviewPanel() {
   // Which walkthrough frame is showing (0 = before the blunder). Only
   // meaningful while attempt.state === 'intro'.
   const [walkIndex, setWalkIndex] = useState(0);
-  const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
+  const clickToMove = useClickToMove();
   // Cards missed this session — they come back at the end of the queue as
   // a retry round, and the status line should say so
   const [missedIds, setMissedIds] = useState<Set<number>>(new Set());
@@ -272,7 +273,6 @@ function ReviewPanel() {
    * finishCard() knows not to grade it.
    */
   const presentCard = (cards: BlunderReviewCard[]) => {
-    setSelectedSquare(null);
     setWalkIndex(0);
 
     const next = cards[0];
@@ -396,7 +396,6 @@ function ReviewPanel() {
       return false; // illegal move
     }
 
-    setSelectedSquare(null);
     setDisplayFen(chess.fen());
     // Compare from-square/to-square so promotion-piece defaults don't matter
     const targetUci = mode.targetUci;
@@ -452,37 +451,6 @@ function ReviewPanel() {
   };
 
   const onPieceDrop = (source: string, target: string): boolean => tryMove(source, target);
-
-  /** Click-to-move: first click selects a piece, second click moves. */
-  const onSquareClick = (square: string) => {
-    if (!card || attempt.state !== 'thinking') return;
-    const mode = deriveMode(card);
-
-    if (selectedSquare === null) {
-      const chess = new Chess(mode.baseFen);
-      const piece = chess.get(square as any);
-      if (piece && (piece.color === 'w') === (mode.solverColor === 'white')) {
-        setSelectedSquare(square);
-      }
-      return;
-    }
-
-    if (selectedSquare === square) {
-      setSelectedSquare(null); // deselect
-      return;
-    }
-
-    if (!tryMove(selectedSquare, square)) {
-      // Illegal target: maybe the user clicked another of their pieces
-      const chess = new Chess(mode.baseFen);
-      const piece = chess.get(square as any);
-      if (piece && (piece.color === 'w') === (mode.solverColor === 'white')) {
-        setSelectedSquare(square);
-      } else {
-        setSelectedSquare(null);
-      }
-    }
-  };
 
   const reveal = () => {
     if (!card) return;
@@ -588,21 +556,6 @@ function ReviewPanel() {
 
   const atWalkEnd = attempt.state === 'intro' && walkIndex === walkFrames.length - 1;
 
-  // Selected piece + its legal destinations: dot on empty squares, ring on
-  // captures (the conventional treatment). Plain computation, no hook —
-  // this sits below early returns where hooks aren't allowed, and it only
-  // does work while a piece is actually selected.
-  const squareStyles: Record<string, React.CSSProperties> = {};
-  if (selectedSquare && attempt.state === 'thinking') {
-    squareStyles[selectedSquare] = { background: 'rgba(212, 163, 74, 0.55)' };
-    const chess = new Chess(mode.baseFen);
-    for (const m of chess.moves({ square: selectedSquare as any, verbose: true })) {
-      squareStyles[m.to] = m.captured
-        ? { background: 'radial-gradient(circle, transparent 58%, rgba(212, 163, 74, 0.5) 60%)' }
-        : { background: 'radial-gradient(circle, rgba(212, 163, 74, 0.5) 23%, transparent 25%)' };
-    }
-  }
-
   // Win chance at this card's reference position, split by chess side.
   // During the walkthrough the current frame drives the bar, so it tracks
   // the real eval at each step; otherwise it's mode.solverWinPct. Frames
@@ -662,11 +615,12 @@ function ReviewPanel() {
           <Chessboard
             position={displayFen ?? mode.baseFen}
             onPieceDrop={onPieceDrop}
-            onSquareClick={onSquareClick}
-            onPieceDragBegin={(_piece, square) => {
-              if (attempt.state === 'thinking') setSelectedSquare(square);
-            }}
-            onPieceDragEnd={() => setSelectedSquare(null)}
+            {...clickToMove({
+              fen: mode.baseFen,
+              side: mode.solverColor,
+              enabled: attempt.state === 'thinking',
+              tryMove: (from, to) => tryMove(from, to),
+            })}
             boardOrientation={mode.solverColor}
             arePiecesDraggable={attempt.state === 'thinking'}
             isDraggablePiece={({ piece }) =>
@@ -676,7 +630,6 @@ function ReviewPanel() {
             customLightSquareStyle={{ backgroundColor: '#e9dcc3' }}
             customDarkSquareStyle={{ backgroundColor: '#8b6b4a' }}
             customArrows={arrows}
-            customSquareStyles={squareStyles}
           />
         </div>
       </div>

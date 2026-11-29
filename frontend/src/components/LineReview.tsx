@@ -4,6 +4,7 @@ import { Chess } from 'chess.js';
 import { getDueCards, answerCard, reportExplanation, REVIEW_MORE_STEP } from '../services/api';
 import { ExplanationInfo, LineReviewCard, ReviewGrade, isLineCard } from '../types';
 import ExplanationPanel from './ExplanationPanel';
+import { useClickToMove } from '../utils/clickToMove';
 
 /**
  * Review for opening cards and punish cards (Phase 2). Both are "replay
@@ -132,6 +133,7 @@ function LineReview({ isOwner = false, kinds = LINE_KINDS }: { isOwner?: boolean
   const [queue, setQueue] = useState<LineReviewCard[]>([]);
   const [phase, setPhase] = useState<Phase>('replay');
   const [boardFen, setBoardFen] = useState<string>(new Chess().fen());
+  const clickToMove = useClickToMove();
   const [played, setPlayed] = useState<string | null>(null); // SAN of a wrong attempt
   const [missed, setMissed] = useState<Set<number>>(new Set());
   const [loading, setLoading] = useState(true);
@@ -309,6 +311,7 @@ function LineReview({ isOwner = false, kinds = LINE_KINDS }: { isOwner?: boolean
         <Chessboard
           position={boardFen}
           onPieceDrop={onPieceDrop}
+          {...clickToMove({ fen: view.fen, side: view.color, enabled: phase === 'ask', tryMove: onPieceDrop })}
           boardOrientation={view.color}
           arePiecesDraggable={phase === 'ask'}
           isDraggablePiece={({ piece }) => piece[0] === ownColor}
