@@ -521,6 +521,7 @@ export interface CourseStep {
   on_spine: boolean;
   share: number | null;
   explanation: ExplanationInfo | null;
+  their_move: string | null; // why the opponent played theirs: the reply about to play, or the one just played
   why: string;
   options: CandidateRow[];
   done: number;

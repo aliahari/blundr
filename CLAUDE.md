@@ -116,7 +116,7 @@ first touches it. Don't add a second module-level `TestClient`.
   blunder rate per 100 user moves, behind `/stats/blunder-rate`).
 - `services/explanation_service.py` — opening explanations written by Claude (Anthropic SDK,
   Message Batches API at half price), grounded in engine and game data, in three short parts
-  (`their_move` / `why_this_move` / `plan`, `PROMPT_VERSION` 2). Claude rows from an older
+  (`their_move` / `why_this_move` / `plan`, `PROMPT_VERSION` 3). Claude rows from an older
   version are rewritten in place by the batch worker and served until then; owner rows never
   are. A background worker
   started in `main.py`'s lifespan, off when `ANTHROPIC_API_KEY` is empty. Every API call goes
@@ -246,6 +246,13 @@ of a week-long session's usage was re-reading its own history). So:
 ## Project log
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
+
+- **2026-11-29 · Their move on their turn (#47).** "Why they played …" shows on the
+  opponent's turn and stays for your reply, in courses (`CourseStep.their_move`, from
+  `their_move_at`) and line practice (the next user move's explanation). Prompt v3 widens
+  `their_move` to their idea and aim, so the worker rewrites Claude's explanations once more.
+  Batches don't record their prompt version: a batch in flight across a version bump is stamped
+  with the new one.
 
 - **2026-11-29 · Course drill, three-part explanations (#46).** A course variation with a new
   move is replayed twice cleanly before the next; a swap on the drilled line restarts its drill,

@@ -325,8 +325,11 @@ def _item(line_san, color, move_san="Bc4", uci="f1c4"):
     )
 
 
-def test_prompt_v2_fields():
-    assert PROMPT_VERSION == 2
+def test_prompt_v3_fields():
+    # v3 (owner, 2026-11-29): their_move says why the opponent played it and what
+    # they aim for, as it's shown on the opponent's turn
+    assert PROMPT_VERSION == 3
+    assert "what they aim for next" in explanation_service.SYSTEM_PROMPT
     assert set(OUTPUT_SCHEMA["required"]) == {"their_move", "why_this_move", "plan"}
     assert set(OUTPUT_SCHEMA["properties"]) == {"their_move", "why_this_move", "plan"}
     assert "pawn_structure" not in explanation_service.SYSTEM_PROMPT
@@ -372,6 +375,14 @@ async def _pending_pairs(factory):
 async def test_v1_rows_queued_for_rewrite(db):
     await _accept(db, "v1_queue", LINE)
     await _add_explanation(db, START, "e2e4", "claude", V1, 1)
+    await _add_explanation(db, _key("e4", "e5"), "g1f3", "claude", GOOD, PROMPT_VERSION)
+    assert await _pending_pairs(db) == {(START, "e2e4")}
+
+
+@pytest.mark.asyncio
+async def test_v2_rows_queued_for_rewrite(db):
+    await _accept(db, "v2_queue", LINE)
+    await _add_explanation(db, START, "e2e4", "claude", GOOD, 2)
     await _add_explanation(db, _key("e4", "e5"), "g1f3", "claude", GOOD, PROMPT_VERSION)
     assert await _pending_pairs(db) == {(START, "e2e4")}
 

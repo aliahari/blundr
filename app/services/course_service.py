@@ -13,7 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.db_models import OpeningCourse, RepertoireMove, ReviewCard
 from app.models.schemas import CandidateRow, CourseStep, Drill
 from app.services.course_walk import next_target, variation_counts
-from app.services.explanation_service import explanation_response, preferred_explanation
+from app.services.explanation_service import (
+    explanation_response,
+    preferred_explanation,
+    their_move_at,
+)
 from app.services.repertoire_builder import Walk
 
 RECOMMEND_WINDOW_CP = 50  # candidates lie this close to the engine's best
@@ -188,6 +192,28 @@ def course_move(
     return None, "Blundr's pick here."
 
 
+async def _reply_their_move(
+    course: OpeningCourse, board: chess.Board, line: list[str], uci: str,
+    repertoire: Mapping[str, str], db: AsyncSession,
+) -> str | None:
+    """Why the opponent plays `uci` at `line`: from an explanation of the
+    position it reaches, the user's own reply there first."""
+    after = board.copy()
+    after.push_uci(uci)
+    key = after.epd()
+    mine, _ = course_move(course, [*line, uci], repertoire, key)
+    return await their_move_at(db, key, mine)
+
+
+async def _yours_their_move(db: AsyncSession, key: str, uci: str, explanation, n: int) -> str | None:
+    """Why the opponent played the move just before the user's turn at `key`."""
+    if n == 0:
+        return None
+    if explanation is not None and explanation.their_move:
+        return explanation.their_move
+    return await their_move_at(db, key, uci)
+
+
 async def course_step(
     db: AsyncSession,
     *,
@@ -240,15 +266,18 @@ async def course_step(
         san = board.san(chess.Move.from_uci(uci))
         if (n % 2 == 0) != (course.color == "white"):
             return step("theirs", move_uci=uci, move_san=san, on_spine=on_spine,
-                        share=_reply_share(result, key, uci))
+                        share=_reply_share(result, key, uci),
+                        their_move=await _reply_their_move(course, board, line, uci,
+                                                           repertoire, db))
         candidates = await candidates_at(board, key, uci)
         row = next((c for c in candidates if c.uci == uci), None)
         explanation = await preferred_explanation(db, key, uci)
+        shown = explanation_response(explanation) if explanation else None
         _, fallback = course_move(course, line, repertoire, key)
         return step(
             "yours", move_uci=uci, move_san=san, known=True, on_spine=on_spine,
-            explanation=explanation_response(explanation) if explanation else None,
-            why=why_line(row, fallback),
+            explanation=shown, why=why_line(row, fallback),
+            their_move=await _yours_their_move(db, key, uci, shown, n),
         )
 
     if at_end:
@@ -257,7 +286,8 @@ async def course_step(
     if (n % 2 == 0) != (course.color == "white"):
         uci = next_target(result, line)[n]
         return step("theirs", move_uci=uci, move_san=board.san(chess.Move.from_uci(uci)),
-                    on_spine=on_spine, share=_reply_share(result, key, uci))
+                    on_spine=on_spine, share=_reply_share(result, key, uci),
+                    their_move=await _reply_their_move(course, board, line, uci, repertoire, db))
 
     chosen = repertoire.get(key)
     uci, fallback = course_move(course, line, repertoire, key)
@@ -269,10 +299,11 @@ async def course_step(
             uci, reason = _most_played(candidates)
     row = next((c for c in candidates if c.uci == uci), None)
     explanation = await preferred_explanation(db, key, uci)
+    shown = explanation_response(explanation) if explanation else None
     return step(
         "yours", move_uci=uci, move_san=board.san(chess.Move.from_uci(uci)),
         known=chosen == uci and await _introduced(db, course, key, uci), on_spine=on_spine,
-        explanation=explanation_response(explanation) if explanation else None,
+        explanation=shown, their_move=await _yours_their_move(db, key, uci, shown, n),
         why=f"{reason} {why_line(row, '')}".strip() if reason else why_line(row, fallback),
         options=[] if on_spine else candidates,
     )

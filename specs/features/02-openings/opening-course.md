@@ -161,6 +161,13 @@ Each of your moves shows, in the side panel:
   2. **Why <your move>:** why your move answers it.
   3. **The plan:** what you are aiming for over the next few moves.
 
+  **Their move on their turn (owner, 2026-11-29, `PROMPT_VERSION` 3):** "Their move" says why
+  the opponent played it and what they aim for next, without giving away your answer. It's shown
+  as "Why they played 3...Nf6" when the reply plays itself, and stays while you find your move
+  (moves you know and drills included), in courses and in line practice. It comes from an
+  explanation of the position the reply reaches (your own reply's first), so it needs no
+  explanation of its own.
+
   This replaces today's plan / why / pawn structure for every explanation, not only in courses:
   it's one prompt (`PROMPT_VERSION` 2). The old explanations Claude wrote are rewritten by the
   batch worker (half price) and keep showing until their replacement arrives. Owner-written text is

@@ -89,10 +89,21 @@ export default function ExplanationPanel({
 }
 
 /** An explanation's parts, in order: their move, why yours, the plan; an old body's pawn note last. */
-export function ExplanationParts({ explanation, moveSan }: { explanation: ExplanationInfo; moveSan: string }) {
+/** Why the opponent played their move, shown on their turn and while you find your reply. */
+export function TheirMove({ moveLabel, text }: { moveLabel: string; text: string }) {
+  return (
+    <div className="explanation their-move">
+      <p><span className="explanation-label">Why they played {moveLabel}</span>{text}</p>
+    </div>
+  );
+}
+
+export function ExplanationParts({ explanation, moveSan, hideTheirMove = false }: {
+  explanation: ExplanationInfo; moveSan: string; hideTheirMove?: boolean;
+}) {
   return (
     <>
-      {explanation.their_move && (
+      {explanation.their_move && !hideTheirMove && (
         <p><span className="explanation-label">Their move</span>{explanation.their_move}</p>
       )}
       <p><span className="explanation-label">Why {moveSan}</span>{explanation.why_this_move}</p>

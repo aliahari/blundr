@@ -5,6 +5,7 @@ import { answerCard, getLine, REVIEW_MORE_STEP } from '../services/api';
 import type { LinePractice } from '../types';
 import BoardWithPanel from './BoardWithPanel';
 import LineReview, { ExplanationBox, OwnerEdit } from './LineReview';
+import { TheirMove } from './ExplanationPanel';
 import { useClickToMove } from '../utils/clickToMove';
 
 /**
@@ -21,6 +22,11 @@ const BOARD_DARK = '#8b6b4a';
 const OPPONENT_MS = 450;
 
 type Phase = 'opponent' | 'learn' | 'ask' | 'wrong' | 'done';
+
+/** "3...Nf6": the move at `ply` (0 = White's first) numbered on its own. */
+function numberedAt(ply: number, san: string): string {
+  return `${Math.floor(ply / 2) + 1}${ply % 2 === 0 ? '.' : '...'}${san}`;
+}
 
 function numbered(sans: string[]): string {
   return sans.map((san, i) => (i % 2 === 0 ? `${i / 2 + 1}. ${san}` : san)).join(' ');
@@ -146,6 +152,13 @@ export default function OpeningPractice({ isOwner }: { isOwner: boolean }) {
     showAnswer ? [[move.uci.slice(0, 2), move.uci.slice(2, 4), '#5cb87a']] : [];
   const yours = line.moves.filter((m) => m.by === 'user');
   const yoursDone = line.moves.slice(0, index).filter((m) => m.by === 'user').length;
+  // Why the opponent played their move: on their turn and while you find your
+  // reply, from the explanation of your reply (the line starts from move 1)
+  const theirPly = phase === 'opponent' ? index : phase === 'done' ? -1 : index - 1;
+  const theirs = theirPly >= 0 ? line.moves[theirPly] : undefined;
+  const reply = line.moves[theirPly + 1];
+  const theirMove = theirs?.by === 'opponent' && reply?.by === 'user' && reply.explanation?.their_move
+    ? { label: numberedAt(theirPly, theirs.san), text: reply.explanation.their_move } : null;
 
   return (
     <BoardWithPanel
@@ -190,11 +203,13 @@ export default function OpeningPractice({ isOwner }: { isOwner: boolean }) {
 
             {phase === 'opponent' && <p className="muted">Your opponent plays {move.san}…</p>}
 
+            {theirMove && <TheirMove moveLabel={theirMove.label} text={theirMove.text} />}
+
             {phase === 'learn' && (
               <>
                 <p>New move. Here you play <span className="sym move-good">{move.san}</span>: play it on the board.</p>
                 {move.explanation
-                  ? <ExplanationBox explanation={move.explanation} moveSan={move.san} />
+                  ? <ExplanationBox explanation={move.explanation} moveSan={move.san} hideTheirMove={!!theirMove} />
                   : <p className="intro-note">The explanation for this move is still being written.</p>}
               </>
             )}
@@ -209,7 +224,7 @@ export default function OpeningPractice({ isOwner }: { isOwner: boolean }) {
                   {played ? `${played} isn't it. ` : ''}The move here is <span className="sym move-good">{move.san}</span>.
                   Play it to go on.
                 </p>
-                {move.explanation && <ExplanationBox explanation={move.explanation} moveSan={move.san} />}
+                {move.explanation && <ExplanationBox explanation={move.explanation} moveSan={move.san} hideTheirMove={!!theirMove} />}
               </>
             )}
 

@@ -494,3 +494,65 @@ def test_swap_on_drilled_line_restarts_drill(explorer):
     body = _play(h, cid, VIENNA + ["g8f6"], "g1f3", replace=True).json()
     assert body["kind"] == "end"
     assert body["drill"] == {"line": VIENNA + ["g8f6", "g1f3"], "clean_runs": 0, "needed": 2}
+
+
+# --- why the opponent played their move, on their turn ------------------------
+
+def _explain(key, uci, body, source="claude"):
+    import json
+
+    con = sqlite3.connect(str(_TEST_DB))
+    try:
+        con.execute(
+            "INSERT INTO opening_explanations (position_key, move_uci, source, body, model,"
+            " prompt_version, report_count, created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, 'm', 3, 0, '2026-11-29', '2026-11-29')",
+            (key, uci, source, json.dumps(body)))
+        con.commit()
+    finally:
+        con.close()
+
+
+def _unexplain(key):
+    con = sqlite3.connect(str(_TEST_DB))
+    try:
+        con.execute("DELETE FROM opening_explanations WHERE position_key = ?", (key,))
+        con.commit()
+    finally:
+        con.close()
+
+
+def test_their_move_shown_on_their_turn(explorer):
+    _explain(AFTER_NF6, "g1f3", {"their_move": "Nf6 hits e4.", "why_this_move": "w",
+                                 "plan": "p"})
+    try:
+        h = make_user("cs_theirs_why", lichess_token="lio_tw1")
+        cid = _course(h)
+        # The reply 3...Nf6 about to play: from an explanation of the position it reaches
+        body = _step(h, cid, VIENNA).json()
+        assert body["kind"] == "theirs" and body["their_move"] == "Nf6 hits e4."
+        # Then the user's turn keeps it (f4 is the pick, with no explanation of its own)
+        body = _step(h, cid, VIENNA + ["g8f6"]).json()
+        assert body["kind"] == "yours" and body["move_uci"] == "f2f4"
+        assert body["explanation"] is None and body["their_move"] == "Nf6 hits e4."
+        # The user's own move's explanation comes first
+        _explain(AFTER_NF6, "f2f4", {"their_move": "Nf6 develops.", "why_this_move": "w",
+                                     "plan": "p"})
+        assert _step(h, cid, VIENNA).json()["their_move"] == "Nf6 hits e4."  # f4 not chosen yet
+        _play(h, cid, [], "e2e4")
+        _play(h, cid, ["e2e4", "e7e5"], "b1c3")
+        _play(h, cid, VIENNA + ["g8f6"], "f2f4")
+        body = client.post(f"/api/courses/{cid}/drill", headers=h,
+                           json={"line": VIENNA + ["g8f6", "f2f4"], "clean": True}).json()
+        assert body["their_move"] is None  # the first move: no opponent move yet
+        assert _step(h, cid, VIENNA).json()["their_move"] == "Nf6 develops."
+        assert _step(h, cid, VIENNA + ["g8f6"]).json()["their_move"] == "Nf6 develops."
+    finally:
+        _unexplain(AFTER_NF6)
+
+
+def test_their_move_none_without_explanations(explorer):
+    h = make_user("cs_theirs_none", lichess_token="lio_tw2")
+    cid = _course(h)
+    assert _step(h, cid, VIENNA).json()["their_move"] is None
+    assert _step(h, cid).json()["their_move"] is None
