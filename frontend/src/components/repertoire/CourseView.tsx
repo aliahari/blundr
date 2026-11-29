@@ -78,6 +78,10 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
   const [runClean, setRunClean] = useState(true);
   const [lastRun, setLastRun] = useState<LastRun>(null);
   const [theirs, setTheirs] = useState<Theirs | null>(null);
+  // Looking back over the variation: the ply being viewed (null = playing), and
+  // each ply's step as it was shown
+  const [view, setView] = useState<number | null>(null);
+  const history = useRef<Map<number, CourseStep>>(new Map());
   const clickToMove = useClickToMove();
   const run = useRef(0); // the latest request; older ones are dropped
   const retry = useRef<() => void>(() => {});
@@ -100,7 +104,10 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
         if (next.length === 0) { // a run from the start: a replay while a drill is on
           setDrilling(!!s.drill);
           setRunClean(true);
+          history.current = new Map();
+          setView(null);
         }
+        history.current.set(next.length, s);
         setLine(next);
         setStep(s);
         setFen(s.fen);
@@ -192,7 +199,33 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
     });
   };
 
-  const yourTurn = status === 'ready' && step?.kind === 'yours' && !!step.move_uci && !pending;
+  const yourTurn = status === 'ready' && step?.kind === 'yours' && !!step.move_uci && !pending
+    && view === null;
+
+  // Back and forward over the moves played in this variation (not in a drill
+  // replay, where it would show the answers)
+  const canBrowse = !drilling && line.length > 0;
+  const back = useCallback(() => {
+    if (!canBrowse) return;
+    setView((v) => Math.max(0, (v ?? line.length) - 1));
+  }, [canBrowse, line.length]);
+  const forward = useCallback(() => {
+    setView((v) => (v === null || v + 1 >= line.length ? null : v + 1));
+  }, [line.length]);
+  useEffect(() => {
+    if (!canBrowse) setView(null);
+  }, [canBrowse]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (e.key === 'ArrowLeft') { back(); e.preventDefault(); }
+      if (e.key === 'ArrowRight') { forward(); e.preventDefault(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [back, forward]);
+  const viewed = view !== null ? history.current.get(view) : undefined;
 
   const onPieceDrop = (from: string, to: string, piece: string): boolean => {
     if (!yourTurn || !step?.move_uci) return false;
@@ -238,8 +271,11 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
 
   const ownColor = course.color === 'white' ? 'w' : 'b';
   const showHelp = step?.kind === 'yours' && (!step.known || wrong);
-  const arrows: Array<[any, any, string]> = showHelp && step?.move_uci && status === 'ready'
-    ? [[step.move_uci.slice(0, 2), step.move_uci.slice(2, 4), '#5cb87a']] : [];
+  const viewedUci = view !== null ? line[view] : undefined;
+  const arrows: Array<[any, any, string]> = viewedUci
+    ? [[viewedUci.slice(0, 2), viewedUci.slice(2, 4), '#d6a84c']]
+    : showHelp && step?.move_uci && status === 'ready'
+      ? [[step.move_uci.slice(0, 2), step.move_uci.slice(2, 4), '#5cb87a']] : [];
   const drill = step ? step.drill : course.drill;
   const done = step?.done ?? course.done;
   const total = step?.total ?? course.total;
@@ -249,7 +285,7 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
     <>
       <div className="review-board">
         <Chessboard
-          position={fen}
+          position={viewed ? viewed.fen : fen}
           onPieceDrop={onPieceDrop}
           {...clickToMove({ fen: step?.fen ?? fen, side: course.color, enabled: yourTurn, tryMove: onPieceDrop })}
           boardOrientation={course.color}
@@ -263,6 +299,18 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
         />
       </div>
       <p className="line-moves">{line.length ? lineSans(line) : 'Starting position'}</p>
+      {canBrowse && (
+        <div className="course-nav">
+          <button type="button" className="btn btn-secondary btn-sm" onClick={back}
+            disabled={view === 0} aria-label="Previous move" title="Previous move (←)">‹</button>
+          <span className="muted">
+            {view === null ? 'Look back over this variation'
+              : viewed?.move_san ? numberedMove(viewed.fen, viewed.move_san) : ''}
+          </span>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={forward}
+            disabled={view === null} aria-label="Next move" title="Next move (→)">›</button>
+        </div>
+      )}
     </>
   );
 
@@ -318,7 +366,26 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
         </div>
       )}
 
-      {step && status !== 'error' && status !== 'thinking' && (
+      {viewed && viewed.move_uci && viewed.move_san && (
+        <div className="course-review">
+          {viewed.kind === 'theirs' ? (
+            <TheirMove moveLabel={numberedMove(viewed.fen, viewed.move_san)} text={viewed.their_move}
+              note={viewed.share !== null ? `${Math.round(viewed.share * 100)}% at your level` : null} />
+          ) : (
+            <>
+              <p>You played <span className="sym move-good">{numberedMove(viewed.fen, viewed.move_san)}</span></p>
+              {viewed.explanation
+                ? <ExplanationBox explanation={viewed.explanation} moveSan={viewed.move_san} />
+                : viewed.why ? <p className="course-why">{viewed.why}</p> : null}
+            </>
+          )}
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setView(null)}>
+            Back to the game
+          </button>
+        </div>
+      )}
+
+      {!viewed && step && status !== 'error' && status !== 'thinking' && (
         <>
           {(step.kind === 'theirs' || step.kind === 'yours') && theirMove}
 
