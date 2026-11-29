@@ -4,16 +4,19 @@ Progress measures computed from stored game data.
 - The blunder rate: blunders per 100 of the user's own moves, per week,
   optionally limited to one game phase (specs/features/01-foundations, D4).
   Only games with stored move data (AnalyzedGame.positions) count.
-- Repertoire depth: how far the user's games stay in their opening
-  repertoire, per week (specs/features/02-openings, D7; R7.2). Only games
-  checked against the repertoire count.
+- How often the user leaves their repertoire, per week
+  (specs/features/02-openings/progress-measure.md): computed on read
+  against the current repertoire, so it never goes stale. Only games with
+  stored move data count.
 """
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 import chess
 
 from .game_phase import Phase, game_phase
+from .repertoire_service import follow_repertoire
 
 
 @dataclass
@@ -85,42 +88,62 @@ def blunder_rate_by_week(
     ]
 
 
+def left_repertoire(
+    positions: list[dict], color: str, repertoire: Mapping[str, str]
+) -> tuple[bool, bool]:
+    """
+    (counted, left) for one game against one colour's current repertoire
+    (specs/features/02-openings/progress-measure.md). A game counts when at
+    least one of the user's moves was played from a prepared position; it
+    left when the user then played another move there. Opponent exits
+    aren't the user leaving: such a game counts only if the user had
+    already played a prepared move.
+    """
+    deviation, followed = follow_repertoire(positions, color, repertoire)
+    if deviation is not None and deviation.side == "user":
+        return True, True
+    # The user's moves are the odd plies as White, the even ones as Black:
+    # among the first `followed` plies there's one from ply 1 (White) or 2 (Black).
+    first_user_ply = 1 if color == "white" else 2
+    return followed >= first_user_ply, False
+
+
 @dataclass
-class CheckedGame:
-    """What repertoire depth needs from one game checked against the repertoire."""
+class RepertoireGame:
+    """What the repertoire measure needs from one game, already classified."""
     played_at: datetime
-    plies: int    # plies it followed the repertoire (AnalyzedGame.repertoire_plies)
-    left: bool    # whether it left the repertoire (repertoire_exit_ply is set)
+    counted: bool  # reached a prepared position on the user's turn
+    left: bool     # the user then played another move
 
 
-def repertoire_depth_by_week(
-    games: list[CheckedGame], *, first_week: date, weeks: int
+def left_by_week(
+    games: list[RepertoireGame], *, first_week: date, weeks: int
 ) -> list[dict]:
     """
     One point per week, oldest first, starting at the Monday `first_week`:
-    {week, games, avg_moves, left_pct}. `avg_moves` is the average number of
-    moves (two plies each) the week's games followed the repertoire, a game
-    that never left it counting up to where the repertoire ran out;
-    `left_pct` is the share of games that left it. Weeks without games get
-    None for both (a gap in the chart, not a zero).
+    {week, games, left, left_pct}. `games` is the week's counted games,
+    `left` how many of them the user left the repertoire in. Uncounted games
+    are ignored; a week without counted games gets left_pct None (a gap in
+    the chart, not a zero).
     """
     totals = {
-        (first_week + timedelta(weeks=i)): {"games": 0, "plies": 0, "left": 0}
+        (first_week + timedelta(weeks=i)): {"games": 0, "left": 0}
         for i in range(weeks)
     }
     for game in games:
+        if not game.counted:
+            continue
         bucket = totals.get(week_start(game.played_at.date()))
         if bucket is None:
             continue
         bucket["games"] += 1
-        bucket["plies"] += game.plies
         bucket["left"] += game.left
 
     return [
         {
             "week": monday.isoformat(),
             "games": t["games"],
-            "avg_moves": round(t["plies"] / t["games"] / 2, 1) if t["games"] else None,
+            "left": t["left"],
             "left_pct": round(100 * t["left"] / t["games"], 1) if t["games"] else None,
         }
         for monday, t in totals.items()

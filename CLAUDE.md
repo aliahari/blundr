@@ -112,8 +112,11 @@ first touches it. Don't add a second module-level `TestClient`.
 - `services/repertoire_graph.py` — `build_graph()`, pure: a colour's game tree merged with the
   repertoire, master moves and dataset theory, folded; the one mark is "you left theory". Behind
   `/repertoire/{color}/graph`, now the tab's overview (it also lists the builder's gaps).
-- `services/progress_service.py` — progress measures from stored game data (so far the weekly
-  blunder rate per 100 user moves, behind `/stats/blunder-rate`).
+- `services/progress_service.py` — progress measures from stored game data: the weekly blunder
+  rate per 100 user moves (`/stats/blunder-rate`) and how often the user leaves their repertoire
+  (`/stats/repertoire-depth`: of games that reached a prepared position on the user's turn, the %
+  where they played another move; opponent exits don't count). The latter is replayed against
+  the current repertoire on every request, never from the stored `repertoire_*` columns.
 - `services/explanation_service.py` — opening explanations written by Claude (Anthropic SDK,
   Message Batches API at half price), grounded in engine and game data, in three short parts
   (`their_move` / `why_this_move` / `plan`, `PROMPT_VERSION` 4). Claude rows from an older
@@ -247,6 +250,11 @@ of a week-long session's usage was re-reading its own history). So:
 ## Project log
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
+
+- **2026-11-30 · How often you leave your repertoire (#52).** The Dashboard's repertoire chart
+  is now % of games where you left your repertoire (specs/features/02-openings/progress-measure.md),
+  computed on read; the average-depth line and opponent exits are gone from it. The stored
+  `repertoire_exit_ply` / `repertoire_plies` still drive deviation cards only.
 
 - **2026-11-29 · Whole-course explanations, alternatives (#48).** Starting/resuming a course and
   "go deeper" queue every move the course will teach in `explanation_requests`

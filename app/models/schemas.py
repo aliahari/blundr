@@ -188,11 +188,11 @@ class BlunderRatePoint(BaseModel):
 
 
 class RepertoireDepthPoint(BaseModel):
-    """One week of repertoire depth: how far the user's games stayed in their repertoire."""
+    """One week of how often the user left their repertoire."""
     week: str  # YYYY-MM-DD, the Monday the week starts on
-    games: int  # games checked against the repertoire that week
-    avg_moves: float | None = None  # average moves played inside the repertoire
-    left_pct: float | None = None  # share of games that left the repertoire, in %
+    games: int  # games that reached a prepared position on the user's turn
+    left: int  # of those, games where the user then played another move
+    left_pct: float | None = None  # left / games, in %; None without games
 
 
 # --- Analysis ---

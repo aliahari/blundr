@@ -10,7 +10,14 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import get_db
-from ..models.db_models import AnalyzedGame, Blunder, ReviewCard, ReviewLog, User
+from ..models.db_models import (
+    AnalyzedGame,
+    Blunder,
+    RepertoireMove,
+    ReviewCard,
+    ReviewLog,
+    User,
+)
 from ..models.schemas import (
     BlunderRatePoint,
     RepertoireDepthPoint,
@@ -18,10 +25,11 @@ from ..models.schemas import (
     TimelinePoint,
 )
 from ..services.progress_service import (
-    CheckedGame,
     GameMoves,
+    RepertoireGame,
     blunder_rate_by_week,
-    repertoire_depth_by_week,
+    left_by_week,
+    left_repertoire,
     week_start,
 )
 from ..services.srs_service import MASTERED_REPETITIONS, mastered_percentage_by_day
@@ -220,26 +228,35 @@ async def repertoire_depth(
     db: AsyncSession = Depends(get_db),
 ) -> list[RepertoireDepthPoint]:
     """
-    How far the user's games stay in their opening repertoire, per week
-    (Monday-based, by the date the game was played): the average moves
-    played inside it and the share of games that left it (R7.2). Only games
-    checked against the repertoire count.
+    How often the user leaves their opening repertoire, per week
+    (Monday-based, by the date the game was played): among games that
+    reached a prepared position on the user's turn, the share where the
+    user then played another move (progress-measure.md). Replayed against
+    the current repertoire on every request; nothing is stored.
     """
+    repertoires: dict[str, dict[str, str]] = {"white": {}, "black": {}}
+    for color, key, uci in (await db.execute(
+        select(RepertoireMove.color, RepertoireMove.position_key, RepertoireMove.move_uci)
+        .where(RepertoireMove.user_id == user.id)
+    )).all():
+        repertoires[color][key] = uci
+    colors = [color for color, moves in repertoires.items() if moves]
+
     first_week = week_start(_utcnow_naive().date()) - timedelta(weeks=weeks - 1)
-    start_dt = datetime(first_week.year, first_week.month, first_week.day)
-    rows = (await db.execute(
-        select(AnalyzedGame.played_at, AnalyzedGame.repertoire_plies,
-               AnalyzedGame.repertoire_exit_ply)
-        .where(
-            AnalyzedGame.user_id == user.id,
-            AnalyzedGame.played_at >= start_dt,
-            AnalyzedGame.repertoire_checked_at.is_not(None),
-            AnalyzedGame.repertoire_plies.is_not(None),
-        )
-    )).all()
-    games = [
-        CheckedGame(played_at=played_at, plies=plies, left=exit_ply is not None)
-        for played_at, plies, exit_ply in rows
-    ]
-    points = repertoire_depth_by_week(games, first_week=first_week, weeks=weeks)
+    games: list[RepertoireGame] = []
+    if colors:
+        start_dt = datetime(first_week.year, first_week.month, first_week.day)
+        rows = (await db.execute(
+            select(AnalyzedGame.played_at, AnalyzedGame.user_color, AnalyzedGame.positions)
+            .where(
+                AnalyzedGame.user_id == user.id,
+                AnalyzedGame.played_at >= start_dt,
+                AnalyzedGame.positions.is_not(None),
+                AnalyzedGame.user_color.in_(colors),
+            )
+        )).all()
+        for played_at, color, positions in rows:
+            counted, left = left_repertoire(json.loads(positions), color, repertoires[color])
+            games.append(RepertoireGame(played_at=played_at, counted=counted, left=left))
+    points = left_by_week(games, first_week=first_week, weeks=weeks)
     return [RepertoireDepthPoint(**p) for p in points]
