@@ -1,21 +1,22 @@
 """
-Phase 2, task 13: how far games stay in the repertoire, per week (design D7; R7).
+How often the user leaves their repertoire, per week
+(specs/features/02-openings/progress-measure.md).
 
-The plies followed come from follow_repertoire(), the weekly figures from a
-pure function; one endpoint test checks the wiring through a first
-acceptance.
+Each game is classified by left_repertoire() on top of follow_repertoire(),
+the weekly figures come from a pure function, and the endpoint replays
+games against the current repertoire on every request.
 """
 import sqlite3
 from datetime import date, datetime, timedelta
 
 import chess
 
-from app.services.progress_service import CheckedGame, repertoire_depth_by_week
+from app.services.progress_service import RepertoireGame, left_by_week, left_repertoire
 from app.services.repertoire_service import follow_repertoire
 from tests.conftest import client
-from tests.helpers import set_line, wait_until
+from tests.helpers import set_line
 from tests.test_blundr_features import _TEST_DB_PATH
-from tests.test_deviations import BLACK, WHITE, _positions
+from tests.test_deviations import BLACK, WHITE, _key, _positions
 from tests.test_repertoire_api import RUY, _user_with_games
 
 START = chess.Board().epd()
@@ -23,8 +24,27 @@ MON_A = date(2026, 11, 2)  # a Monday
 MON_B = MON_A + timedelta(days=7)
 
 
-def _checked(day, plies, left):
-    return CheckedGame(played_at=datetime(day.year, day.month, day.day, 18), plies=plies, left=left)
+def _game(day, counted, left):
+    return RepertoireGame(played_at=datetime(day.year, day.month, day.day, 18),
+                          counted=counted, left=left)
+
+
+def _played_today(h):
+    """Move all the user's games to today, so they fall in this week."""
+    uid = client.get("/api/auth/me", headers=h).json()["id"]
+    today = datetime.utcnow().strftime("%Y-%m-%d 12:00:00")
+    con = sqlite3.connect(str(_TEST_DB_PATH))
+    try:
+        con.execute("UPDATE analyzed_games SET played_at = ? WHERE user_id = ?", (today, uid))
+        con.commit()
+    finally:
+        con.close()
+
+
+def _depth(h, weeks=2):
+    resp = client.get(f"/api/stats/repertoire-depth?weeks={weeks}", headers=h)
+    assert resp.status_code == 200, resp.text
+    return resp.json()
 
 
 class TestPliesFollowed:
@@ -48,52 +68,94 @@ class TestPliesFollowed:
         assert follow_repertoire([], "white", WHITE) == (None, 0)
 
 
-class TestDepthByWeek:
+class TestLeftRepertoire:
 
-    def test_weekly_average_and_share_left(self):
+    def test_user_deviation_counts_and_left(self):
+        assert left_repertoire(_positions(["e4", "e5", "Bc4"]), "white", WHITE) == (True, True)
+
+    def test_followed_then_out_of_book_counts_not_left(self):
+        # The repertoire ends at 2.Nf3; 3.Bb5 is past the prepared part.
+        positions = _positions(["e4", "e5", "Nf3", "Nc6", "Bb5"])
+        assert left_repertoire(positions, "white", WHITE) == (True, False)
+
+    def test_opponent_exit_after_prepared_move_counts(self):
+        assert left_repertoire(_positions(["e4", "c5"]), "white", WHITE) == (True, False)
+
+    def test_opponent_exit_before_prepared_not_counted(self):
+        # Black prepared only against 1.e4; the opponent opened 1.d4.
+        assert left_repertoire(_positions(["d4"]), "black", {_key("e4"): "e7e5"}) == (False, False)
+        assert left_repertoire(_positions(["d4", "d5"]), "black", BLACK) == (False, False)
+
+    def test_illegal_move_stops_cleanly(self):
+        positions = _positions(["e4"]) + [{"san": "??", "uci": "e2e4", "eval_cp": None, "best_uci": None}]
+        assert left_repertoire(positions, "white", WHITE) == (True, False)
+        assert left_repertoire([{"uci": "garbage"}], "white", WHITE) == (False, False)
+
+    def test_black_user_deviation(self):
+        assert left_repertoire(_positions(["e4", "e5"]), "black", BLACK) == (True, True)
+
+    def test_no_repertoire(self):
+        assert left_repertoire(_positions(["e4", "e5"]), "white", {}) == (False, False)
+
+
+class TestLeftByWeek:
+
+    def test_left_by_week(self):
         games = [
-            _checked(MON_A, plies=10, left=True),
-            _checked(MON_A + timedelta(days=6), plies=7, left=False),  # Sunday, same week
-            _checked(MON_B + timedelta(days=1), plies=4, left=True),
+            _game(MON_A, counted=True, left=True),
+            _game(MON_A + timedelta(days=6), counted=True, left=False),  # Sunday, same week
+            _game(MON_A + timedelta(days=2), counted=False, left=False),
+            _game(MON_B + timedelta(days=1), counted=True, left=True),
         ]
-        out = repertoire_depth_by_week(games, first_week=MON_A, weeks=3)
-
+        out = left_by_week(games, first_week=MON_A, weeks=3)
         assert out == [
-            {"week": "2026-11-02", "games": 2, "avg_moves": 4.2, "left_pct": 50.0},
-            {"week": "2026-11-09", "games": 1, "avg_moves": 2.0, "left_pct": 100.0},
-            {"week": "2026-11-16", "games": 0, "avg_moves": None, "left_pct": None},
+            {"week": "2026-11-02", "games": 2, "left": 1, "left_pct": 50.0},
+            {"week": "2026-11-09", "games": 1, "left": 1, "left_pct": 100.0},
+            {"week": "2026-11-16", "games": 0, "left": 0, "left_pct": None},
         ]
+
+    def test_week_without_counted_games_is_gap(self):
+        games = [_game(MON_A, counted=False, left=False)] * 3
+        out = left_by_week(games, first_week=MON_A, weeks=1)
+        assert out == [{"week": "2026-11-02", "games": 0, "left": 0, "left_pct": None}]
 
     def test_games_outside_the_window_are_ignored(self):
-        games = [_checked(MON_A - timedelta(days=1), plies=10, left=False)]
-        out = repertoire_depth_by_week(games, first_week=MON_A, weeks=1)
-        assert out == [{"week": "2026-11-02", "games": 0, "avg_moves": None, "left_pct": None}]
+        games = [_game(MON_A - timedelta(days=1), counted=True, left=True)]
+        out = left_by_week(games, first_week=MON_A, weeks=1)
+        assert out == [{"week": "2026-11-02", "games": 0, "left": 0, "left_pct": None}]
 
 
 class TestDepthEndpoint:
 
-    def test_checked_games_are_counted_this_week(self):
-        h = _user_with_games("depth_ep", [(RUY, "white", "1-0")] * 3 + [
-            (["e4", "c5", "Nf3"], "white", "1-0"),  # the opponent leaves at ply 2
+    def test_endpoint_follows_current_repertoire(self):
+        h = _user_with_games("lr_current", [(["e4", "e5", "Bc4", "Nc6"], "white", "1-0")])
+        _played_today(h)
+        assert _depth(h)[-1]["games"] == 0  # no repertoire yet
+
+        set_line(h, "white", ["e4", "e5", "Nf3"])
+        week = _depth(h)[-1]
+        assert (week["games"], week["left"], week["left_pct"]) == (1, 1, 100.0)
+
+        set_line(h, "white", ["e4", "e5", "Bc4"])  # the move played becomes the repertoire's
+        week = _depth(h)[-1]
+        assert (week["games"], week["left"], week["left_pct"]) == (1, 0, 0.0)
+
+    def test_opponent_exits_are_not_shown(self):
+        h = _user_with_games("lr_mixed", [(RUY, "white", "1-0")] * 2 + [
+            (["e4", "c5", "Nf3"], "white", "1-0"),  # the opponent leaves after 1.e4: counted, not left
+            (["d4", "d5"], "white", "1-0"),          # the user leaves on move 1
         ])
-        uid = client.get("/api/auth/me", headers=h).json()["id"]
-        today = datetime.utcnow().strftime("%Y-%m-%d 12:00:00")
-        con = sqlite3.connect(str(_TEST_DB_PATH))
-        con.execute("UPDATE analyzed_games SET played_at = ? WHERE user_id = ?", (today, uid))
-        con.commit()
-        con.close()
-
-        before = client.get("/api/stats/repertoire-depth?weeks=2", headers=h).json()
-        assert [p["games"] for p in before] == [0, 0]  # nothing checked yet
-
+        _played_today(h)
         set_line(h, "white", RUY)
+        week = _depth(h)[-1]
+        assert (week["games"], week["left"], week["left_pct"]) == (4, 1, 25.0)
+        assert set(week) == {"week", "games", "left", "left_pct"}
 
-        this_week = wait_until(lambda: (lambda w: w if w["games"] == 4 else None)(
-            client.get("/api/stats/repertoire-depth?weeks=2", headers=h).json()[-1]))
-        # The repertoire ends with 3.Bb5: the Ruy games follow it 5 plies, the Sicilian 1.
-        assert this_week["games"] == 4
-        assert this_week["avg_moves"] == round((5 * 3 + 1) / 4 / 2, 1)
-        assert this_week["left_pct"] == 25.0
+    def test_endpoint_skips_colour_without_repertoire(self):
+        h = _user_with_games("lr_colour", [(["e4", "e5", "Nf3"], "black", "0-1")] * 3)
+        _played_today(h)
+        set_line(h, "white", ["e4", "e5", "Nf3"])
+        assert [p["games"] for p in _depth(h)] == [0, 0]
 
-    def test_auth_required(self):
+    def test_endpoint_requires_auth(self):
         assert client.get("/api/stats/repertoire-depth").status_code == 401
