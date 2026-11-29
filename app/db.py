@@ -125,6 +125,10 @@ async def create_tables() -> None:
         ])
         # Opening courses' drill (specs/features/02-openings/opening-course.md,
         # "Two clean runs before the next variation")
+        # The prompt version a batch was sent with (results are stamped with it)
+        await _add_missing_columns(conn, "explanation_batches", [
+            ("prompt_version", "INTEGER"),
+        ])
         await _add_missing_columns(conn, "opening_courses", [
             ("drill_uci", "VARCHAR(400)"),
             ("drill_clean", "INTEGER DEFAULT '0' NOT NULL"),

@@ -694,3 +694,27 @@ async def test_course_drill_columns_added(temp_engine, tmp_path):
                 == await _describe(fresh, "opening_courses"))
     finally:
         await fresh.dispose()
+
+
+@pytest.mark.asyncio
+async def test_batch_prompt_version_column_added(temp_engine, tmp_path):
+    await app_db.create_tables()
+    async with temp_engine.begin() as conn:
+        await conn.exec_driver_sql(
+            "INSERT INTO explanation_batches (batch_id, model, status, created_at)"
+            " VALUES ('b1', 'm', 'in_progress', '2026-11-29')")
+        await conn.exec_driver_sql("ALTER TABLE explanation_batches DROP COLUMN prompt_version")
+    await app_db.create_tables()
+    async with temp_engine.connect() as conn:
+        version = (await conn.exec_driver_sql(
+            "SELECT prompt_version FROM explanation_batches")).scalar()
+    assert version is None  # sent before batches recorded it: read as v3
+
+    fresh = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'fresh4.db'}")
+    async with fresh.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    try:
+        assert (await _describe(temp_engine, "explanation_batches")
+                == await _describe(fresh, "explanation_batches"))
+    finally:
+        await fresh.dispose()
