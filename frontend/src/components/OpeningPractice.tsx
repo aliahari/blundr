@@ -201,7 +201,7 @@ export default function OpeningPractice({ isOwner }: { isOwner: boolean }) {
           <div className="review-prompt">
             {error && <div className="error-message">{error}</div>}
 
-            {phase === 'opponent' && <p className="muted">Your opponent plays {move.san}…</p>}
+            {phase === 'opponent' && !theirMove && <p className="muted">Your opponent plays {move.san}…</p>}
 
             {theirMove && <TheirMove moveLabel={theirMove.label} text={theirMove.text} />}
 

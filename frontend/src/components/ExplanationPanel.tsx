@@ -90,10 +90,18 @@ export default function ExplanationPanel({
 
 /** An explanation's parts, in order: their move, why yours, the plan; an old body's pawn note last. */
 /** Why the opponent played their move, shown on their turn and while you find your reply. */
-export function TheirMove({ moveLabel, text }: { moveLabel: string; text: string }) {
+export function TheirMove({ moveLabel, text, note }: {
+  moveLabel: string; text: string | null; note?: string | null; // note: e.g. "45% at your level"
+}) {
   return (
     <div className="explanation their-move">
-      <p><span className="explanation-label">Why they played {moveLabel}</span>{text}</p>
+      <p>
+        <span className="explanation-label">
+          {text ? `Why they played ${moveLabel}` : `They played ${moveLabel}`}
+          {note && <span className="their-move-note"> · {note}</span>}
+        </span>
+        {text}
+      </p>
     </div>
   );
 }
