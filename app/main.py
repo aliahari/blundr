@@ -31,7 +31,7 @@ from .routes import (
     settings_router,
     stats_router,
 )
-from .services.explanation_service import explanation_worker
+from .services.explanation_service import explanation_worker, finish_direct_calls
 from .services.lichess_client import LichessClient
 from .services.masters_service import MastersBook, ensure_masters_db, masters_db_path
 from .services.opening_book import load_opening_book
@@ -120,6 +120,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         masters_task.cancel()
     for task in app.state.builder_jobs.values():
         task.cancel()
+    await finish_direct_calls()
     await http_client.aclose()
     await oauth_http.aclose()
     logger.info("Shutting down application")

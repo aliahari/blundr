@@ -91,6 +91,8 @@ frontend/build/
 blundr.db*
 tests/*.db
 tests/*.db-journal
+tests/*.db-wal
+tests/*.db-shm
 
 # Stray root-level npm installs (e.g. one-off Playwright testing)
 /node_modules/
