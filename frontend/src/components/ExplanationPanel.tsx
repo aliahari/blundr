@@ -8,9 +8,9 @@ export default function ExplanationPanel({
 }: { positionKey: string; moveUci: string; moveSan: string; isOwner: boolean }) {
   const [explanation, setExplanation] = useState<ExplanationInfo | null | undefined>(undefined);
   const [editing, setEditing] = useState(false);
-  const [plan, setPlan] = useState('');
+  const [theirs, setTheirs] = useState('');
   const [why, setWhy] = useState('');
-  const [pawns, setPawns] = useState('');
+  const [plan, setPlan] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -24,9 +24,9 @@ export default function ExplanationPanel({
   }, [positionKey, moveUci]);
 
   const startEdit = () => {
-    setPlan(explanation?.plan ?? '');
+    setTheirs(explanation?.their_move ?? '');
     setWhy(explanation?.why_this_move ?? '');
-    setPawns(explanation?.pawn_structure ?? '');
+    setPlan(explanation?.plan ?? '');
     setError(null);
     setEditing(true);
   };
@@ -34,7 +34,7 @@ export default function ExplanationPanel({
   const save = async () => {
     try {
       const saved = await writeExplanation({
-        position_key: positionKey, move_uci: moveUci, plan, why_this_move: why, pawn_structure: pawns,
+        position_key: positionKey, move_uci: moveUci, their_move: theirs, why_this_move: why, plan,
       });
       setExplanation(saved);
       setEditing(false);
@@ -46,12 +46,12 @@ export default function ExplanationPanel({
   if (editing) {
     return (
       <div className="explanation explanation-edit">
-        <label htmlFor="exp-plan">Plan</label>
-        <textarea id="exp-plan" rows={3} value={plan} onChange={e => setPlan(e.target.value)} />
+        <label htmlFor="exp-theirs">Their move (empty when there is none yet)</label>
+        <textarea id="exp-theirs" rows={2} value={theirs} onChange={e => setTheirs(e.target.value)} />
         <label htmlFor="exp-why">Why {moveSan}</label>
-        <textarea id="exp-why" rows={3} value={why} onChange={e => setWhy(e.target.value)} />
-        <label htmlFor="exp-pawns">Pawn structure (optional)</label>
-        <textarea id="exp-pawns" rows={2} value={pawns} onChange={e => setPawns(e.target.value)} />
+        <textarea id="exp-why" rows={2} value={why} onChange={e => setWhy(e.target.value)} />
+        <label htmlFor="exp-plan">The plan</label>
+        <textarea id="exp-plan" rows={2} value={plan} onChange={e => setPlan(e.target.value)} />
         {error && <p className="attempt-wrong">{error}</p>}
         <div className="row-actions">
           <button type="button" className="btn btn-primary btn-sm" disabled={!plan.trim() || !why.trim()} onClick={save}>
@@ -73,11 +73,7 @@ export default function ExplanationPanel({
       )}
       {explanation && (
         <>
-          <p><span className="explanation-label">Plan</span>{explanation.plan}</p>
-          <p><span className="explanation-label">Why {moveSan}</span>{explanation.why_this_move}</p>
-          {explanation.pawn_structure && (
-            <p><span className="explanation-label">Pawns</span>{explanation.pawn_structure}</p>
-          )}
+          <ExplanationParts explanation={explanation} moveSan={moveSan} />
           <div className="explanation-foot">
             <span>{explanation.source === 'owner' ? 'Written by the coach' : 'Explained by Claude'}</span>
           </div>
@@ -89,5 +85,21 @@ export default function ExplanationPanel({
         </button>
       )}
     </div>
+  );
+}
+
+/** An explanation's parts, in order: their move, why yours, the plan; an old body's pawn note last. */
+export function ExplanationParts({ explanation, moveSan }: { explanation: ExplanationInfo; moveSan: string }) {
+  return (
+    <>
+      {explanation.their_move && (
+        <p><span className="explanation-label">Their move</span>{explanation.their_move}</p>
+      )}
+      <p><span className="explanation-label">Why {moveSan}</span>{explanation.why_this_move}</p>
+      <p><span className="explanation-label">The plan</span>{explanation.plan}</p>
+      {explanation.pawn_structure && (
+        <p><span className="explanation-label">Pawns</span>{explanation.pawn_structure}</p>
+      )}
+    </>
   );
 }

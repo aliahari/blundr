@@ -392,7 +392,7 @@ export const getExplanation = async (
 };
 
 export const writeExplanation = async (body: {
-  position_key: string; move_uci: string; plan: string; why_this_move: string; pawn_structure: string;
+  position_key: string; move_uci: string; their_move: string; why_this_move: string; plan: string;
 }): Promise<ExplanationInfo> =>
   authFetch<ExplanationInfo>('/openings/explanations', { method: 'PUT', body: JSON.stringify(body) });
 

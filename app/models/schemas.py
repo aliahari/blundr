@@ -422,18 +422,19 @@ class ExplanationResponse(BaseModel):
     position_key: str
     move_uci: str
     source: str  # "owner" | "claude"
-    plan: str
+    their_move: str | None = None  # what the opponent's last move does; None before it (or old text)
     why_this_move: str
-    pawn_structure: str | None
+    plan: str
+    pawn_structure: str | None = None  # only in explanations written before PROMPT_VERSION 2
     model: str | None  # None for the owner's own text
 
 
 class OwnerExplanationRequest(BaseModel):
     position_key: str
     move_uci: str
-    plan: str = Field(..., min_length=1, max_length=2000)
+    their_move: str = Field("", max_length=2000)
     why_this_move: str = Field(..., min_length=1, max_length=2000)
-    pawn_structure: str = Field("", max_length=2000)
+    plan: str = Field(..., min_length=1, max_length=2000)
 
 
 class ReportRequest(BaseModel):

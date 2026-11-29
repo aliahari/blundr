@@ -30,7 +30,7 @@ from typing import Any, Protocol
 import anthropic
 import chess
 import chess.engine
-from sqlalchemy import and_, exists, select
+from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from ..config import settings
@@ -50,35 +50,35 @@ from .repertoire_service import TreeGame, build_tree, line_to, reachable
 
 logger = logging.getLogger(__name__)
 
-# Bump when the prompt or schema changes, so old explanations can be found
-# and regenerated.
-PROMPT_VERSION = 1
+# Bump when the prompt or schema changes: the batch worker rewrites Claude's
+# explanations written with an older version (see _pending).
+PROMPT_VERSION = 2
 
 SYSTEM_PROMPT = """\
 You explain chess opening moves to a club player (rated about 1200-1800) who is building an \
 opening repertoire from their own games. You are given one position from their repertoire and \
-the move they play there, with data about it: the moves so far, the opening name, whether the \
-move is established theory, a Stockfish evaluation and main line, and the replies their \
-opponents have chosen.
+the move they play there, with data about it: the moves so far, the opponent's last move, the \
+opening name, whether the move is established theory, a Stockfish evaluation and main line, and \
+the replies their opponents have chosen.
 
-Explain the ideas, not a list of moves:
-- plan: what each side is trying to do in this kind of position.
-- why_this_move: why this move fits that plan, and what it prepares or prevents.
-- pawn_structure: the pawn structure and what it means for the plans, only if it matters here; \
-otherwise an empty string.
+Write three short parts, each one or two plain sentences, about 60 words in all:
+- their_move: what the opponent's last move does here: its idea, the threat it makes, or what it \
+gives up. Describe it by what it does in this position. An empty string when there is no \
+opponent move yet.
+- why_this_move: why the player's move answers it.
+- plan: what the player aims for over the next few moves.
 
-Write plain language, together under about 150 words. Base what you say on the data given. \
-Don't mention named games or players. If the position is unusual or the data doesn't support a \
-clear point, say less rather than guess."""
+Base what you say on the data given. Don't mention named games or players. If the position is \
+unusual or the data doesn't support a clear point, say less rather than guess."""
 
 OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "plan": {"type": "string"},
+        "their_move": {"type": "string"},
         "why_this_move": {"type": "string"},
-        "pawn_structure": {"type": "string"},
+        "plan": {"type": "string"},
     },
-    "required": ["plan", "why_this_move", "pawn_structure"],
+    "required": ["their_move", "why_this_move", "plan"],
     "additionalProperties": False,
 }
 
@@ -128,11 +128,21 @@ def _eval(cp: int | None) -> str:
     return f"{cp / 100:+.2f}"
 
 
+def _last_move(sans: list[str]) -> str | None:
+    """The last move of `sans` numbered on its own ("2...Nf6", "3. Bc4"), or None."""
+    if not sans:
+        return None
+    i = len(sans) - 1
+    return f"{i // 2 + 1}. {sans[i]}" if i % 2 == 0 else f"{i // 2 + 1}...{sans[i]}"
+
+
 def build_params(item: ExplanationInput, model: str) -> dict[str, Any]:
     """The Messages API parameters for one explanation (used in a batch)."""
+    last = _last_move(item.line_san)
     lines = [
         f"Opening: {item.opening[1]} ({item.opening[0]})" if item.opening else "Opening: unnamed",
         f"Moves so far: {_numbered(item.line_san)}",
+        f"The opponent just played: {last}" if last else "No opponent move yet.",
         f"Position (FEN): {item.fen}",
         f"The player has the {item.color} pieces and plays: {item.move_san}",
         (f"This move is theory, on the named line: {item.theory_line}" if item.theory_line
@@ -176,12 +186,13 @@ def parse_explanation(message: Any) -> dict[str, str | None] | None:
         return None
     if not isinstance(data, dict):
         return None
-    plan, why, pawns = data.get("plan"), data.get("why_this_move"), data.get("pawn_structure")
+    theirs, why, plan = data.get("their_move"), data.get("why_this_move"), data.get("plan")
     if not (isinstance(plan, str) and plan.strip() and isinstance(why, str) and why.strip()):
         return None
-    if not isinstance(pawns, str):
+    if theirs is not None and not isinstance(theirs, str):
         return None
-    return {"plan": plan.strip(), "why_this_move": why.strip(), "pawn_structure": pawns.strip() or None}
+    return {"their_move": (theirs or "").strip() or None, "why_this_move": why.strip(),
+            "plan": plan.strip()}
 
 
 # --- the API adapter ----------------------------------------------------------
@@ -222,14 +233,20 @@ class AnthropicClaude:
 # --- what needs explaining ----------------------------------------------------
 
 async def _pending(db) -> list[tuple[str, str, str]]:
-    """Accepted (position, move, san) with no explanation, owner text or marker yet."""
-    has_any = exists().where(and_(
+    """
+    Accepted (position, move, san) to (re)write: no explanation, owner text or
+    refusal marker yet, or only Claude's from an older PROMPT_VERSION (served
+    as it is until its rewrite is stored). Owner text is never rewritten.
+    """
+    settled = exists().where(and_(
         OpeningExplanation.position_key == RepertoireMove.position_key,
         OpeningExplanation.move_uci == RepertoireMove.move_uci,
+        or_(OpeningExplanation.source != "claude",
+            OpeningExplanation.prompt_version >= PROMPT_VERSION),  # NULL version: old
     ))
     rows = (await db.execute(
         select(RepertoireMove.position_key, RepertoireMove.move_uci, RepertoireMove.move_san)
-        .where(~has_any)
+        .where(~settled)
         .distinct()
     )).all()
     return [tuple(r) for r in rows]
@@ -352,7 +369,18 @@ async def _gather_inputs(db, items, engine) -> dict[tuple[str, str], Explanation
 
 # --- one cycle ----------------------------------------------------------------
 
-def _store(db, key: str, uci: str, source: str, body: dict, model: str | None) -> None:
+async def _store(db, key: str, uci: str, source: str, body: dict, model: str | None) -> None:
+    """Add an explanation or marker. Claude's replaces an older Claude row in
+    place, so its id (and report_count) survive the rewrite."""
+    if source == "claude":
+        row = await db.scalar(select(OpeningExplanation).where(
+            OpeningExplanation.position_key == key, OpeningExplanation.move_uci == uci,
+            OpeningExplanation.source == "claude",
+        ))
+        if row is not None:
+            row.body, row.model, row.prompt_version = json.dumps(body), model, PROMPT_VERSION
+            row.updated_at = datetime.now(UTC).replace(tzinfo=None)
+            return
     db.add(OpeningExplanation(
         position_key=key, move_uci=uci, source=source, body=json.dumps(body),
         model=model, prompt_version=PROMPT_VERSION if source == "claude" else None,
@@ -447,7 +475,7 @@ async def _call_and_store(claude: ClaudeClient, key: str, uci: str, params: dict
             # Marker, as the batch stores: don't ask (and pay) again; the owner can still write one
             logger.warning(f"Direct explanation refused or unusable: {key} {uci}")
         async with async_session() as db:
-            _store(db, key, uci, "claude" if parsed else "refused", parsed or {}, model)
+            await _store(db, key, uci, "claude" if parsed else "refused", parsed or {}, model)
             try:
                 await db.commit()
             except IntegrityError:  # explained meanwhile (a batch, or the owner)
@@ -516,7 +544,7 @@ async def run_explanation_cycle(claude: ClaudeClient | None, engine=None) -> dic
                     if parsed is None:
                         retry.append(item)
                     else:
-                        _store(db, item[0], item[1], "claude", parsed, batch.model)
+                        await _store(db, item[0], item[1], "claude", parsed, batch.model)
                         summary["stored"] += 1
                 if retry:
                     inputs = await _gather_inputs(db, retry, await get_engine())
@@ -529,12 +557,12 @@ async def run_explanation_cycle(claude: ClaudeClient | None, engine=None) -> dic
                         )
                         parsed = parse_explanation(message)
                         if parsed is not None:
-                            _store(db, key, uci, "claude", parsed, batch.model)
+                            await _store(db, key, uci, "claude", parsed, batch.model)
                             summary["stored"] += 1
                         else:
                             # Marker: don't ask (and pay) again; the owner can still write one.
                             logger.warning(f"Explanation refused or unusable twice: {key} {uci}")
-                            _store(db, key, uci, "refused", {}, batch.model)
+                            await _store(db, key, uci, "refused", {}, batch.model)
                 batch.status = "ended"
                 batch.ended_at = datetime.now(UTC).replace(tzinfo=None)
             await db.commit()
@@ -600,8 +628,9 @@ def explanation_response(row: OpeningExplanation) -> ExplanationResponse:
     body = json.loads(row.body)
     return ExplanationResponse(
         id=row.id, position_key=row.position_key, move_uci=row.move_uci, source=row.source,
-        plan=body.get("plan", ""), why_this_move=body.get("why_this_move", ""),
-        pawn_structure=body.get("pawn_structure") or None, model=row.model,
+        their_move=body.get("their_move") or None, why_this_move=body.get("why_this_move", ""),
+        plan=body.get("plan", ""), pawn_structure=body.get("pawn_structure") or None,
+        model=row.model,
     )
 
 

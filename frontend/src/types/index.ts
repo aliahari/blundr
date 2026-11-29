@@ -207,9 +207,10 @@ export interface ExplanationInfo {
   position_key: string;
   move_uci: string;
   source: 'owner' | 'claude';
-  plan: string;
+  their_move: string | null;   // what the opponent's last move does; null before it (or old text)
   why_this_move: string;
-  pawn_structure: string | null;
+  plan: string;
+  pawn_structure: string | null;  // only in explanations written before the three-part form
   model: string | null;
 }
 
