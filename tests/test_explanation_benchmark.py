@@ -41,7 +41,7 @@ def _input(i):
 
 
 def _message(plan="Fight for e5.", in_tok=1200, out_tok=800):
-    body = json.dumps({"plan": plan, "why_this_move": "It prepares d4.", "pawn_structure": ""})
+    body = json.dumps({"their_move": "", "why_this_move": "It prepares d4.", "plan": plan})
     return SimpleNamespace(
         stop_reason="end_turn",
         content=[SimpleNamespace(type="text", text=body)],

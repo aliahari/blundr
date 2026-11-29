@@ -663,3 +663,34 @@ async def test_database_runs_in_wal_mode(temp_engine):
     async with temp_engine.connect() as conn:
         mode = (await conn.exec_driver_sql("PRAGMA journal_mode")).scalar()
     assert mode == "wal"
+
+
+@pytest.mark.asyncio
+async def test_course_drill_columns_added(temp_engine, tmp_path):
+    # opening_courses shipped without the drill columns (#42): they're added in place
+    await app_db.create_tables()
+    async with temp_engine.begin() as conn:
+        await conn.exec_driver_sql(
+            "INSERT INTO users (id, username, auth_provider, provider_user_id,"
+            " sync_game_types, sync_days_back, max_new_per_day, created_at, is_owner)"
+            " VALUES (9, 'Dana', 'lichess', 'dana', '[]', 7, 10, '2026-11-28', 0)")
+        await conn.exec_driver_sql(
+            "INSERT INTO opening_courses (user_id, color, name, eco, spine_uci, entry_ply,"
+            " depth, created_at) VALUES (9, 'white', 'Vienna Game', 'C25', 'e2e4 e7e5 b1c3',"
+            " 3, 6, '2026-11-28')")
+        await conn.exec_driver_sql("ALTER TABLE opening_courses DROP COLUMN drill_uci")
+        await conn.exec_driver_sql("ALTER TABLE opening_courses DROP COLUMN drill_clean")
+    await app_db.create_tables()
+    async with temp_engine.connect() as conn:
+        row = (await conn.exec_driver_sql(
+            "SELECT drill_uci, drill_clean FROM opening_courses")).one()
+    assert tuple(row) == (None, 0)
+
+    fresh = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'fresh3.db'}")
+    async with fresh.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    try:
+        assert (await _describe(temp_engine, "opening_courses")
+                == await _describe(fresh, "opening_courses"))
+    finally:
+        await fresh.dispose()

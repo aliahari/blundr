@@ -12,7 +12,7 @@ from tests.helpers import make_user
 from tests.test_blundr_features import _TEST_DB_PATH
 
 START = chess.Board().epd()
-NOTE = {"plan": "Grab the centre.", "why_this_move": "It frees the queen and bishop.", "pawn_structure": ""}
+NOTE = {"their_move": "", "why_this_move": "It frees the queen and bishop.", "plan": "Grab the centre."}
 
 
 def _login(name, owner=False):
@@ -87,11 +87,28 @@ class TestOwnerText:
         served = _get(player, key, "c2c4").json()
         assert served["source"] == "owner"
         assert served["plan"] == NOTE["plan"]
-        assert served["pawn_structure"] is None
+        assert served["pawn_structure"] is None and served["their_move"] is None
 
         client.put("/api/openings/explanations", headers=owner,
                    json={"position_key": key, "move_uci": "c2c4", **NOTE, "plan": "Edited."})
         assert _get(player, key, "c2c4").json()["plan"] == "Edited."
+
+    def test_owner_writes_their_move(self):
+        owner = _login("on_owner5", owner=True)
+        key = _key("e4", "Nf6")
+        resp = client.put("/api/openings/explanations", headers=owner,
+                          json={"position_key": key, "move_uci": "e4e5", **NOTE,
+                                "their_move": "Nf6 attacks e4."})
+        assert resp.status_code == 200
+        served = _get(owner, key, "e4e5").json()
+        assert served["their_move"] == "Nf6 attacks e4."
+        assert served["plan"] == NOTE["plan"] and served["pawn_structure"] is None
+        con = sqlite3.connect(str(_TEST_DB_PATH))
+        (body,) = con.execute("SELECT body FROM opening_explanations WHERE position_key = ? AND"
+                              " move_uci = 'e4e5' AND source = 'owner'", (key,)).fetchone()
+        con.close()
+        assert json.loads(body) == {"their_move": "Nf6 attacks e4.", "why_this_move": NOTE["why_this_move"],
+                                    "plan": NOTE["plan"]}
 
     def test_owner_can_write_where_claude_refused(self):
         owner = _login("on_owner2", owner=True)

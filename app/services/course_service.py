@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.db_models import OpeningCourse, RepertoireMove, ReviewCard
-from app.models.schemas import CandidateRow, CourseStep
+from app.models.schemas import CandidateRow, CourseStep, Drill
 from app.services.course_walk import next_target, variation_counts
 from app.services.explanation_service import explanation_response, preferred_explanation
 from app.services.repertoire_builder import Walk
@@ -19,6 +19,7 @@ from app.services.repertoire_builder import Walk
 RECOMMEND_WINDOW_CP = 50  # candidates lie this close to the engine's best
 MIN_LEVEL_GAMES = 50  # fewer games at the user's level say nothing about a move
 FIRST_REVIEWS_PER_DAY = 15
+DRILL_CLEAN_RUNS = 2  # clean runs in a row before the next variation
 
 
 def recommend(candidates: list[CandidateRow]) -> str | None:
@@ -90,6 +91,33 @@ async def _introduced(db: AsyncSession, course: OpeningCourse, key: str, uci: st
                ReviewCard.last_reviewed_at.is_not(None))
         .limit(1)
     ) is not None
+
+
+def drilled_line(course: OpeningCourse) -> list[str] | None:
+    """The variation being drilled, or None (no drill, or one pending until
+    the variation's end is reached)."""
+    return course.drill_uci.split() if course.drill_uci else None
+
+
+def drill_out(course: OpeningCourse) -> Drill | None:
+    line = drilled_line(course)
+    if line is None:
+        return None
+    return Drill(line=line, clean_runs=course.drill_clean, needed=DRILL_CLEAN_RUNS)
+
+
+def start_drill_pending(course: OpeningCourse) -> None:
+    """A new move was learned: the current variation is drilled once its end
+    is reached. A swap on a drilled line changes the line, so its drill starts over."""
+    course.drill_uci, course.drill_clean = "", 0
+
+
+def record_drill_run(course: OpeningCourse, clean: bool) -> None:
+    """Count a run of the drill: a clean one adds to the streak, a wrong move
+    resets it; enough clean runs in a row end the drill."""
+    course.drill_clean = course.drill_clean + 1 if clean else 0
+    if course.drill_clean >= DRILL_CLEAN_RUNS:
+        course.drill_uci, course.drill_clean = None, 0
 
 
 # (board, position key, the move to include) -> the choices at the user's turn
@@ -170,28 +198,60 @@ async def course_step(
     candidates_at: CandidatesAt,
 ) -> CourseStep:
     """The step at `line` (legal uci moves from the start) of the course,
-    given its walk. Sets `course.finished_at` when the walk has no gaps left,
-    and clears it when it has gaps again. Raises EngineBusy when the user's
-    move can't be chosen yet (no candidates at all)."""
+    given its walk. Sets `course.finished_at` when the walk has no gaps left
+    (and no drill is pending), and clears it otherwise. Raises EngineBusy when
+    the user's move can't be chosen yet (no candidates at all).
+
+    The drill: a pending one starts when a variation's end is reached; while
+    one runs, the step follows the drilled line (from the start, for a line
+    off it), every move of the user's `known`, with no options."""
     spine = course.spine_uci.split()
+    drilled = drilled_line(course)
+    if drilled is not None and drilled[:len(line)] != line:
+        line = []  # off the drilled line: the drill starts over
     board = chess.Board()
     for uci in line:
         board.push_uci(uci)
     key, n = board.epd(), len(line)
-    if not result.gaps:
+
+    # The end of a variation: no gap at or below `line`
+    at_end = not any(gap.line[:n] == line for gap in result.gaps)
+    if drilled is None and course.drill_uci == "" and at_end:
+        course.drill_uci, course.drill_clean = " ".join(line) or None, 0
+        drilled = drilled_line(course)
+
+    if not result.gaps and course.drill_uci is None:
         if course.finished_at is None:
             course.finished_at = datetime.now(UTC).replace(tzinfo=None)
     else:
-        course.finished_at = None  # more data or a swap opened new variations
+        course.finished_at = None  # more data, a swap or a drill left to do
     done, total = variation_counts(result)
     on_spine = n < len(spine) and spine[:n] == line
 
     def step(kind: str, **fields) -> CourseStep:
         return CourseStep(kind=kind, fen=board.fen(), done=done, total=total,
-                          finished=course.finished_at is not None, **fields)
+                          finished=course.finished_at is not None, drill=drill_out(course),
+                          **fields)
 
-    # The end of a variation: no gap at or below `line`
-    if not any(gap.line[:n] == line for gap in result.gaps):
+    if drilled is not None:
+        if n == len(drilled):
+            return step("end")
+        uci = drilled[n]
+        san = board.san(chess.Move.from_uci(uci))
+        if (n % 2 == 0) != (course.color == "white"):
+            return step("theirs", move_uci=uci, move_san=san, on_spine=on_spine,
+                        share=_reply_share(result, key, uci))
+        candidates = await candidates_at(board, key, uci)
+        row = next((c for c in candidates if c.uci == uci), None)
+        explanation = await preferred_explanation(db, key, uci)
+        _, fallback = course_move(course, line, repertoire, key)
+        return step(
+            "yours", move_uci=uci, move_san=san, known=True, on_spine=on_spine,
+            explanation=explanation_response(explanation) if explanation else None,
+            why=why_line(row, fallback),
+        )
+
+    if at_end:
         return step("end")
 
     if (n % 2 == 0) != (course.color == "white"):

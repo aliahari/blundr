@@ -207,9 +207,10 @@ export interface ExplanationInfo {
   position_key: string;
   move_uci: string;
   source: 'owner' | 'claude';
-  plan: string;
+  their_move: string | null;   // what the opponent's last move does; null before it (or old text)
   why_this_move: string;
-  pawn_structure: string | null;
+  plan: string;
+  pawn_structure: string | null;  // only in explanations written before the three-part form
   model: string | null;
 }
 
@@ -484,6 +485,13 @@ export interface SuggestedFamily {
   line: NamedLine;
 }
 
+/** A variation with a new move, replayed until it has `needed` clean runs in a row. */
+export interface Drill {
+  line: string[]; // uci from the start
+  clean_runs: number;
+  needed: number;
+}
+
 export interface CourseOut {
   id: number;
   color: Color;
@@ -493,6 +501,7 @@ export interface CourseOut {
   done: number;
   total: number;
   finished: boolean;
+  drill: Drill | null; // a resumed course opens in its drill
 }
 
 export interface CourseConflict {
@@ -517,4 +526,5 @@ export interface CourseStep {
   done: number;
   total: number;
   finished: boolean;
+  drill: Drill | null; // while a variation is being replayed
 }

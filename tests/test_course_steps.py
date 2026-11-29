@@ -134,6 +134,15 @@ def _learn_spine(h, cid):
     assert _play(h, cid, ["e2e4", "e7e5"], "b1c3").status_code == 200
 
 
+def _replay_twice(h, cid, line):
+    """The drill's two clean runs of a variation just learned."""
+    for _ in range(2):
+        r = client.post(f"/api/courses/{cid}/drill", headers=h,
+                        json={"line": list(line), "clean": True})
+        assert r.status_code == 200, r.text
+    return r.json()
+
+
 def test_fresh_course_with_thin_data_starts_at_spine(explorer):
     explorer.data[AFTER_NC3] = [mv("g8f6", 5)]  # too few games: nothing past the entry
     h = make_user("cs_thin", lichess_token="lio_cs12")
@@ -150,6 +159,10 @@ def test_step_without_gaps_finishes(explorer):
     h = make_user("cs_finish", lichess_token="lio_cs5")
     cid = _course(h)
     _learn_spine(h, cid)
+    body = _step(h, cid).json()
+    assert body["drill"]["line"] == VIENNA and body["finished"] is False  # replay it first
+    body = _replay_twice(h, cid, VIENNA)
+    assert body["drill"] is None
     body = _step(h, cid).json()
     assert body["kind"] == "end" and body["finished"] is True
     assert _finished_at(cid) is not None
@@ -264,6 +277,7 @@ def test_deeper_extends_and_unfinishes(explorer):
     h = make_user("cs_deeper", lichess_token="lio_cs11")
     cid = _course(h)
     _learn_spine(h, cid)
+    _replay_twice(h, cid, VIENNA)
     assert _step(h, cid).json()["finished"] is True
     r = client.post(f"/api/courses/{cid}/deeper", headers=h)
     assert r.status_code == 200, r.text
@@ -330,6 +344,7 @@ def test_finished_cleared_when_gaps_reappear(explorer):
     h = make_user("cs_reopen", lichess_token="lio_cs16")
     cid = _course(h)
     _learn_spine(h, cid)
+    _replay_twice(h, cid, VIENNA)
     assert _step(h, cid).json()["finished"] is True
     explorer.data[AFTER_NC3] = [mv("g8f6", 60), mv("b8c6", 40)]  # more data arrives
     body = _step(h, cid).json()
@@ -356,3 +371,126 @@ def test_step_and_play_schedule_the_course_prefetch(explorer, monkeypatch):
     calls.clear()
     assert _play(h, cid, ["e2e4", "e7e5"], "b1c3").status_code == 200
     assert calls == [(uid, cid, ["e2e4", "e7e5", "b1c3"])]
+
+
+# --- the drill: two clean runs before the next variation ----------------------
+
+LINE1 = VIENNA + ["g8f6", "f2f4"]  # the first variation, f4 being the engine's pick
+
+
+def _learn_first_variation(h, cid):
+    _learn_spine(h, cid)
+    r = _play(h, cid, VIENNA + ["g8f6"], "f2f4")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _drill(h, cid, line, clean):
+    return client.post(f"/api/courses/{cid}/drill", headers=h,
+                       json={"line": list(line), "clean": clean})
+
+
+def test_new_move_starts_drill_at_end(explorer):
+    h = make_user("cs_drill_start", lichess_token="lio_cd1")
+    cid = _course(h)
+    # Before the variation's end, no drill yet
+    assert _play(h, cid, [], "e2e4").json()["drill"] is None
+    body = _learn_first_variation(h, cid)
+    assert body["kind"] == "end"
+    assert body["drill"] == {"line": LINE1, "clean_runs": 0, "needed": 2}
+    assert body["finished"] is False
+
+
+def test_known_variation_no_drill(explorer):
+    from tests.helpers import set_line
+
+    h = make_user("cs_drill_known", lichess_token="lio_cd2")
+    set_line(h, "white", ["e4", "e5", "Nc3", "Nf6", "f4"])
+    con = sqlite3.connect(str(_TEST_DB))
+    try:  # seen before (say, in line practice): known to the course
+        con.execute("UPDATE review_cards SET last_reviewed_at = '2026-11-01' WHERE user_id = ?",
+                    (user_id(h),))
+        con.commit()
+    finally:
+        con.close()
+    cid = _course(h)
+    assert _step(h, cid).json()["known"] is True
+    body = _learn_first_variation(h, cid)
+    assert body["kind"] == "end" and body["drill"] is None
+
+
+def test_drill_blocks_next_variation(explorer):
+    h = make_user("cs_drill_block", lichess_token="lio_cd3")
+    cid = _course(h)
+    _learn_first_variation(h, cid)
+    body = _step(h, cid).json()  # from the start: the drill, not the 3...Nc6 variation
+    assert body["kind"] == "yours" and body["move_uci"] == "e2e4"
+    assert body["known"] is True and body["options"] == []
+    assert body["drill"]["line"] == LINE1
+    body = _step(h, cid, VIENNA).json()
+    assert body["kind"] == "theirs" and body["move_uci"] == "g8f6"
+    # Off the drilled line, the drill starts over
+    body = _step(h, cid, VIENNA + ["b8c6"]).json()
+    assert body["kind"] == "yours" and body["move_uci"] == "e2e4"
+    assert body["fen"] == chess.Board().fen()
+    assert _step(h, cid, LINE1).json()["kind"] == "end"
+    # Nor can a move off it be learned meanwhile
+    assert _play(h, cid, VIENNA + ["b8c6"], "f2f4").status_code == 400
+
+
+def test_drill_needs_two_clean_in_a_row(explorer):
+    h = make_user("cs_drill_runs", lichess_token="lio_cd4")
+    cid = _course(h)
+    _learn_first_variation(h, cid)
+    assert _drill(h, cid, LINE1, True).json()["drill"]["clean_runs"] == 1
+    assert _drill(h, cid, LINE1, False).json()["drill"]["clean_runs"] == 0
+    body = _drill(h, cid, LINE1, True).json()
+    assert body["drill"]["clean_runs"] == 1
+    assert body["kind"] == "yours" and body["move_uci"] == "e2e4"
+    body = _drill(h, cid, LINE1, True).json()
+    assert body["drill"] is None
+    assert body["kind"] == "yours" and body["move_uci"] == "e2e4"
+    # The next variation: 3...Nc6, not the drilled 3...Nf6
+    body = _step(h, cid, VIENNA).json()
+    assert body["kind"] == "theirs" and body["move_uci"] == "b8c6"
+    assert (body["done"], body["total"]) == (1, 2)
+    con = sqlite3.connect(str(_TEST_DB))
+    try:
+        logs = con.execute("SELECT count(*) FROM review_logs rl JOIN review_cards rc"
+                           " ON rc.id = rl.card_id WHERE rc.user_id = ?",
+                           (user_id(h),)).fetchone()[0]
+    finally:
+        con.close()
+    assert logs == 0  # drill runs grade no cards
+
+
+def test_drill_run_wrong_line(explorer):
+    h = make_user("cs_drill_wrong", lichess_token="lio_cd5")
+    cid = _course(h)
+    assert _drill(h, cid, LINE1, True).status_code == 400  # no drill yet
+    _learn_first_variation(h, cid)
+    assert _drill(h, cid, VIENNA + ["g8f6", "g1f3"], True).status_code == 400
+    assert _drill(h, cid, VIENNA, True).status_code == 400
+    assert _step(h, cid).json()["drill"]["clean_runs"] == 0
+
+
+def test_course_out_carries_drill(explorer):
+    h = make_user("cs_drill_resume", lichess_token="lio_cd6")
+    cid = _course(h)
+    _learn_first_variation(h, cid)
+    _drill(h, cid, LINE1, True)
+    # Picking the same opening again resumes it, in its drill
+    r = client.post("/api/courses", json={"color": "white", "spine_uci": VIENNA}, headers=h)
+    assert r.json()["drill"] == {"line": LINE1, "clean_runs": 1, "needed": 2}
+    listed = client.get("/api/courses", params={"color": "white"}, headers=h).json()
+    assert listed[0]["drill"]["line"] == LINE1
+
+
+def test_swap_on_drilled_line_restarts_drill(explorer):
+    h = make_user("cs_drill_swap", lichess_token="lio_cd7")
+    cid = _course(h)
+    _learn_first_variation(h, cid)
+    _drill(h, cid, LINE1, True)
+    body = _play(h, cid, VIENNA + ["g8f6"], "g1f3", replace=True).json()
+    assert body["kind"] == "end"
+    assert body["drill"] == {"line": VIENNA + ["g8f6", "g1f3"], "clean_runs": 0, "needed": 2}

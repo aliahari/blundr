@@ -71,9 +71,9 @@ async def write_explanation(
     """Write or correct the explanation for a move. It replaces Claude's for every player."""
     _check_move(body.position_key, body.move_uci)
     text = {
-        "plan": body.plan.strip(),
+        "their_move": body.their_move.strip() or None,
         "why_this_move": body.why_this_move.strip(),
-        "pawn_structure": body.pawn_structure.strip() or None,
+        "plan": body.plan.strip(),
     }
     row = await db.scalar(select(OpeningExplanation).where(
         OpeningExplanation.position_key == body.position_key,

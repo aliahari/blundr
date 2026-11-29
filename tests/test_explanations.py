@@ -14,6 +14,7 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.db import Base
 from app.models.db_models import (
@@ -26,8 +27,10 @@ from app.models.db_models import (
 )
 from app.services import explanation_service
 from app.services.explanation_service import (
+    OUTPUT_SCHEMA,
     PROMPT_VERSION,
     ExplanationInput,
+    _pending,
     build_params,
     custom_id_for,
     parse_explanation,
@@ -53,7 +56,8 @@ def _message(payload=None, stop_reason="end_turn", text=None):
     )
 
 
-GOOD = {"plan": "Fight for the centre.", "why_this_move": "It frees the bishop.", "pawn_structure": ""}
+GOOD = {"their_move": "", "why_this_move": "It frees the bishop.", "plan": "Fight for the centre."}
+V1 = {"plan": "Old plan.", "why_this_move": "Old why.", "pawn_structure": "Old pawns."}
 
 
 class FakeClaude:
@@ -103,7 +107,7 @@ class StubEngine:
 
 @pytest_asyncio.fixture
 async def db(tmp_path, monkeypatch):
-    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'expl.db'}")
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'expl.db'}", poolclass=NullPool)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, expire_on_commit=False)
@@ -163,7 +167,7 @@ class TestRequest:
         assert params["output_config"]["effort"] == "medium"
         schema = params["output_config"]["format"]["schema"]
         assert params["output_config"]["format"]["type"] == "json_schema"
-        assert set(schema["required"]) == {"plan", "why_this_move", "pawn_structure"}
+        assert set(schema["required"]) == {"their_move", "why_this_move", "plan"}
         assert "thinking" not in params and "fallbacks" not in params
         assert isinstance(params["system"], str) and "club player" in params["system"]
         user_text = params["messages"][0]["content"]
@@ -182,7 +186,7 @@ class TestRequest:
 class TestParse:
 
     def test_valid_result(self):
-        assert parse_explanation(_message(GOOD)) == {**GOOD, "pawn_structure": None}
+        assert parse_explanation(_message(GOOD)) == {**GOOD, "their_move": None}
 
     @pytest.mark.parametrize("message", [
         _message(GOOD, stop_reason="refusal"),
@@ -307,3 +311,123 @@ class TestCycle:
         await _accept(db, "hank", LINE)
         assert await run_explanation_cycle(None, StubEngine()) == {"skipped": "no API key"}
         assert await _batches(db) == []
+
+
+# --- prompt v2: their move, your move, the plan (opening-course-plan.md, Task 8) ---
+
+def _item(line_san, color, move_san="Bc4", uci="f1c4"):
+    board = chess.Board()
+    for san in line_san:
+        board.push_san(san)
+    return ExplanationInput(
+        position_key=board.epd(), move_uci=uci, move_san=move_san, color=color,
+        line_san=line_san, fen=board.fen(), opening=None, theory_line=None,
+    )
+
+
+def test_prompt_v2_fields():
+    assert PROMPT_VERSION == 2
+    assert set(OUTPUT_SCHEMA["required"]) == {"their_move", "why_this_move", "plan"}
+    assert set(OUTPUT_SCHEMA["properties"]) == {"their_move", "why_this_move", "plan"}
+    assert "pawn_structure" not in explanation_service.SYSTEM_PROMPT
+
+
+def test_build_params_names_last_move():
+    text = build_params(_item(["e4", "e5", "Nf3", "Nf6"], "white"), "m")["messages"][0]["content"]
+    assert "The opponent just played: 2...Nf6" in text
+    text = build_params(_item(["e4"], "black", "c5", "c7c5"), "m")["messages"][0]["content"]
+    assert "The opponent just played: 1. e4" in text
+    text = build_params(_item([], "white", "e4", "e2e4"), "m")["messages"][0]["content"]
+    assert "No opponent move yet." in text
+
+
+def test_parse_v2_empty_their_move():
+    parsed = parse_explanation(_message({"their_move": "  ", "why_this_move": " Why. ", "plan": "Plan."}))
+    assert parsed == {"their_move": None, "why_this_move": "Why.", "plan": "Plan."}
+    parsed = parse_explanation(_message({"their_move": "It hits e4.", "why_this_move": "Why.", "plan": "Plan."}))
+    assert parsed["their_move"] == "It hits e4."
+
+
+def test_parse_v2_needs_plan():
+    assert parse_explanation(_message({"their_move": "x", "why_this_move": "Why.", "plan": ""})) is None
+    assert parse_explanation(_message({"their_move": "x", "why_this_move": "Why."})) is None
+
+
+async def _add_explanation(factory, key, uci, source, body, version):
+    async with factory() as s:
+        row = OpeningExplanation(position_key=key, move_uci=uci, source=source, body=json.dumps(body),
+                                 model="claude-opus-5-5" if source == "claude" else None,
+                                 prompt_version=version, report_count=3)
+        s.add(row)
+        await s.commit()
+        return row.id
+
+
+async def _pending_pairs(factory):
+    async with factory() as s:
+        return {(k, u) for k, u, _ in await _pending(s)}
+
+
+@pytest.mark.asyncio
+async def test_v1_rows_queued_for_rewrite(db):
+    await _accept(db, "v1_queue", LINE)
+    await _add_explanation(db, START, "e2e4", "claude", V1, 1)
+    await _add_explanation(db, _key("e4", "e5"), "g1f3", "claude", GOOD, PROMPT_VERSION)
+    assert await _pending_pairs(db) == {(START, "e2e4")}
+
+
+@pytest.mark.asyncio
+async def test_owner_rows_not_rewritten(db):
+    await _accept(db, "v1_owner", LINE[:1])
+    await _add_explanation(db, START, "e2e4", "claude", V1, 1)
+    await _add_explanation(db, START, "e2e4", "owner", V1, None)
+    assert await _pending_pairs(db) == set()
+
+
+@pytest.mark.asyncio
+async def test_v1_served_until_replaced(db):
+    from app.db import get_db
+    from app.main import app
+    from app.routes.deps import get_current_user
+    from tests.conftest import client
+
+    await _accept(db, "v1_served", LINE[:1])
+    row_id = await _add_explanation(db, START, "e2e4", "claude", V1, None)
+
+    async def _db():
+        async with db() as s:
+            yield s
+
+    app.dependency_overrides[get_db] = _db
+    app.dependency_overrides[get_current_user] = lambda: User(id=1, username="v1_served")
+    try:
+        def served():
+            resp = client.get("/api/openings/explanations",
+                              params={"position_key": START, "move_uci": "e2e4"})
+            assert resp.status_code == 200
+            return resp.json()
+
+        before = served()
+        assert before["id"] == row_id
+        assert before["plan"] == V1["plan"] and before["pawn_structure"] == V1["pawn_structure"]
+        assert before["their_move"] is None
+
+        claude = FakeClaude()
+        new = {"their_move": "", "why_this_move": "New why.", "plan": "New plan."}
+        await run_explanation_cycle(claude, StubEngine())
+        (batch_id,) = claude.batches
+        assert served()["plan"] == V1["plan"]          # still v1 while the batch runs
+        claude.finish(batch_id, lambda cid: ("succeeded", _message(new)))
+        await run_explanation_cycle(claude, StubEngine())
+
+        after = served()
+        assert after["id"] == row_id
+        assert after["plan"] == "New plan." and after["why_this_move"] == "New why."
+        assert after["pawn_structure"] is None
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
+
+    (stored,) = await _explanations(db)
+    assert stored.prompt_version == PROMPT_VERSION and stored.report_count == 3
+    assert await _pending_pairs(db) == set()

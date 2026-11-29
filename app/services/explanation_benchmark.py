@@ -200,10 +200,10 @@ def write_sheet(inputs, results, out_dir: Path, models: list[str] = MODELS, seed
             if answer is None:
                 lines.append("_(no usable answer)_")
             else:
-                lines.append(f"- Plan: {answer['plan']}")
+                if answer.get("their_move"):
+                    lines.append(f"- Their move: {answer['their_move']}")
                 lines.append(f"- Why {item.move_san}: {answer['why_this_move']}")
-                if answer["pawn_structure"]:
-                    lines.append(f"- Pawns: {answer['pawn_structure']}")
+                lines.append(f"- Plan: {answer['plan']}")
             lines += [f"Rating {LABELS[slot]}: ", ""]
     sheet = out_dir / "sheet.md"
     sheet.write_text("\n".join(lines))

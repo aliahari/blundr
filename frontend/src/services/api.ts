@@ -392,7 +392,7 @@ export const getExplanation = async (
 };
 
 export const writeExplanation = async (body: {
-  position_key: string; move_uci: string; plan: string; why_this_move: string; pawn_structure: string;
+  position_key: string; move_uci: string; their_move: string; why_this_move: string; plan: string;
 }): Promise<ExplanationInfo> =>
   authFetch<ExplanationInfo>('/openings/explanations', { method: 'PUT', body: JSON.stringify(body) });
 
@@ -436,6 +436,13 @@ export const playCourseMove = async (
   authFetch<CourseStep>(`/courses/${id}/play`, {
     method: 'POST',
     body: JSON.stringify({ line, move_uci: moveUci, replace }),
+  });
+
+/** Report a run of the drilled variation; answers with the step from the start. */
+export const reportDrillRun = async (id: number, line: string[], clean: boolean): Promise<CourseStep> =>
+  authFetch<CourseStep>(`/courses/${id}/drill`, {
+    method: 'POST',
+    body: JSON.stringify({ line, clean }),
   });
 
 export const goDeeper = async (id: number): Promise<CourseOut> =>

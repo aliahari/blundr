@@ -123,6 +123,12 @@ async def create_tables() -> None:
             ("repertoire_move_id", "INTEGER REFERENCES repertoire_moves (id)"),
             ("repertoire_deviation_id", "INTEGER REFERENCES repertoire_deviations (id)"),
         ])
+        # Opening courses' drill (specs/features/02-openings/opening-course.md,
+        # "Two clean runs before the next variation")
+        await _add_missing_columns(conn, "opening_courses", [
+            ("drill_uci", "VARCHAR(400)"),
+            ("drill_clean", "INTEGER DEFAULT '0' NOT NULL"),
+        ])
         # The unique (source, card_type, step) index of each card kind;
         # checkfirst makes this a no-op where create_all or the review_cards
         # rebuild already made them.
