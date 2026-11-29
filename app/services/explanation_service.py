@@ -52,7 +52,7 @@ logger = logging.getLogger(__name__)
 
 # Bump when the prompt or schema changes: the batch worker rewrites Claude's
 # explanations written with an older version (see _pending).
-PROMPT_VERSION = 2
+PROMPT_VERSION = 3
 
 SYSTEM_PROMPT = """\
 You explain chess opening moves to a club player (rated about 1200-1800) who is building an \
@@ -62,8 +62,9 @@ opening name, whether the move is established theory, a Stockfish evaluation and
 the replies their opponents have chosen.
 
 Write three short parts, each one or two plain sentences, about 60 words in all:
-- their_move: what the opponent's last move does here: its idea, the threat it makes, or what it \
-gives up. Describe it by what it does in this position. An empty string when there is no \
+- their_move: why the opponent played their last move: the idea or threat behind it, and what \
+they aim for next. Describe it by what it does in this position, without giving away the \
+player's answer (it is shown before the player moves). An empty string when there is no \
 opponent move yet.
 - why_this_move: why the player's move answers it.
 - plan: what the player aims for over the next few moves.
@@ -645,3 +646,26 @@ async def preferred_explanation(db, position_key: str, move_uci: str) -> Opening
     )).all()
     by_source = {row.source: row for row in rows}
     return next((by_source[s] for s in SOURCE_PREFERENCE if s in by_source), None)
+
+
+def _their_move(row: OpeningExplanation) -> str | None:
+    try:
+        text = json.loads(row.body).get("their_move")
+    except (ValueError, AttributeError):
+        return None
+    return text.strip() or None if isinstance(text, str) else None
+
+
+async def their_move_at(db, position_key: str, prefer_uci: str | None) -> str | None:
+    """Why the opponent played the move that reached `position_key`: the
+    `their_move` part of an explanation there, `prefer_uci`'s first (the
+    user's reply), owner text before Claude's; None when none has one."""
+    rows = (await db.scalars(
+        select(OpeningExplanation).where(
+            OpeningExplanation.position_key == position_key,
+            OpeningExplanation.source.in_(SOURCE_PREFERENCE),
+        )
+    )).all()
+    rank = {source: i for i, source in enumerate(SOURCE_PREFERENCE)}
+    rows = sorted(rows, key=lambda r: (r.move_uci != prefer_uci, rank[r.source], r.id))
+    return next((text for row in rows if (text := _their_move(row))), None)

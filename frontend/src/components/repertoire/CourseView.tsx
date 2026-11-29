@@ -5,6 +5,7 @@ import { ApiError, conflictsOf, getCourseStep, goDeeper, playCourseMove, reportD
 import type { CourseConflict, CourseOut, CourseStep } from '../../types';
 import BoardWithPanel from '../BoardWithPanel';
 import { ExplanationBox } from '../LineReview';
+import { TheirMove } from '../ExplanationPanel';
 import ConflictDialog from './ConflictDialog';
 import { pct } from './cells';
 import { useClickToMove } from '../../utils/clickToMove';
@@ -42,6 +43,16 @@ function lineSans(line: string[]): string {
     const m = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
     return i % 2 === 0 ? `${i / 2 + 1}. ${m.san}` : m.san;
   }).join(' ');
+}
+
+/** "3...Nf6": the last move of `line` numbered on its own, or null at the start. */
+function lastMove(line: string[]): string | null {
+  if (!line.length) return null;
+  const chess = new Chess();
+  let san = '';
+  for (const uci of line) san = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san;
+  const ply = line.length - 1;
+  return `${Math.floor(ply / 2) + 1}${ply % 2 === 0 ? '.' : '...'}${san}`;
 }
 
 function fenAfter(fen: string, uci: string): string {
@@ -237,8 +248,14 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
     </>
   );
 
+  // Why the opponent played their move: the reply about to play, or the one you answer
+  const theirLabel = step?.kind === 'theirs' && step.move_san ? numberedMove(step.fen, step.move_san)
+    : step?.kind === 'yours' ? lastMove(line) : null;
+  const theirMove = step?.their_move && theirLabel
+    ? <TheirMove moveLabel={theirLabel} text={step.their_move} /> : null;
+
   const explanation = step?.move_san && (step.explanation
-    ? <ExplanationBox explanation={step.explanation} moveSan={step.move_san} />
+    ? <ExplanationBox explanation={step.explanation} moveSan={step.move_san} hideTheirMove={!!theirMove} />
     : step.why ? <p className="course-why">{step.why}</p> : null);
 
   const panel = (
@@ -287,6 +304,8 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
               {step.share !== null && ` — ${Math.round(step.share * 100)}% at your level`}
             </p>
           )}
+
+          {(step.kind === 'theirs' || step.kind === 'yours') && theirMove}
 
           {step.kind === 'yours' && step.move_san && (
             <>

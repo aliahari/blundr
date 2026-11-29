@@ -655,6 +655,9 @@ class CourseStep(BaseModel):
     on_spine: bool = False  # the position is on the course's named line
     share: float | None = None  # "theirs": how often the reply comes up at the user's level
     explanation: ExplanationResponse | None = None  # "yours": owner's text first, then Claude's
+    # Why the opponent played their move: for "theirs" the reply being played,
+    # for "yours" the one just played (the `their_move` part of an explanation)
+    their_move: str | None = None
     why: str = ""  # "yours": a line built from the move's numbers
     options: list[CandidateRow] = []  # "yours" off the spine: the moves to swap to
     done: int

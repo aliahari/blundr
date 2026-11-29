@@ -79,7 +79,9 @@ function numbered(sans: string[]): string {
   return sans.map((san, i) => (i % 2 === 0 ? `${i / 2 + 1}. ${san}` : san)).join(' ');
 }
 
-export function ExplanationBox({ explanation, moveSan }: { explanation: ExplanationInfo; moveSan: string }) {
+export function ExplanationBox({ explanation, moveSan, hideTheirMove = false }: {
+  explanation: ExplanationInfo; moveSan: string; hideTheirMove?: boolean; // shown apart, above
+}) {
   const [reporting, setReporting] = useState(false);
   const [note, setNote] = useState('');
   const [reported, setReported] = useState(false);
@@ -97,7 +99,7 @@ export function ExplanationBox({ explanation, moveSan }: { explanation: Explanat
 
   return (
     <div className="explanation">
-      <ExplanationParts explanation={explanation} moveSan={moveSan} />
+      <ExplanationParts explanation={explanation} moveSan={moveSan} hideTheirMove={hideTheirMove} />
       <div className="explanation-foot">
         <span>{explanation.source === 'owner' ? 'Written by the coach' : 'Explained by Claude'}</span>
         {reported ? (
