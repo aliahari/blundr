@@ -365,21 +365,24 @@ async def answer_card(
 
 @router.get("/stats", response_model=ReviewStatsResponse)
 async def review_stats(
+    kind: list[str] | None = Query(None, description="Only these kinds of card (repeatable)"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ReviewStatsResponse:
-    """Summary counts for the review queue, respecting the daily new-card cap."""
+    """Summary counts for the review queue, respecting the daily new-card cap.
+    With `kind`, only those kinds, with their own daily limit (as `/due`)."""
     now = _utcnow_naive()
     seen_due = await db.scalar(
         select(func.count(ReviewCard.id)).where(
             ReviewCard.user_id == user.id,
             ReviewCard.due_at <= now,
             ReviewCard.last_reviewed_at.is_not(None),
+            *_kind_filter(kind),
         )
     )
-    started_today = await _items_started_today(db, user.id)
+    started_today = await _items_started_today(db, user.id, kind)
     new_remaining = max(0, user.max_new_per_day - started_today)
-    item_keys = await _fresh_item_keys(db, user.id, now, new_remaining)
+    item_keys = await _fresh_item_keys(db, user.id, now, new_remaining, kind)
     new_due = 0
     if item_keys:
         new_due = await db.scalar(
@@ -387,7 +390,7 @@ async def review_stats(
         ) or 0
 
     total_cards = await db.scalar(
-        select(func.count(ReviewCard.id)).where(ReviewCard.user_id == user.id)
+        select(func.count(ReviewCard.id)).where(ReviewCard.user_id == user.id, *_kind_filter(kind))
     )
     total_blunders = await db.scalar(
         select(func.count(Blunder.id)).where(Blunder.user_id == user.id)

@@ -314,8 +314,12 @@ export const answerCard = async (cardId: number, grade: ReviewGrade): Promise<Re
     body: JSON.stringify({ grade }),
   });
 
-export const getReviewStats = async (): Promise<ReviewStats> =>
-  authFetch<ReviewStats>('/reviews/stats');
+/** Review queue counts; with `kinds`, only those kinds and their own daily limit. */
+export const getReviewStats = async (kinds: string[] = []): Promise<ReviewStats> => {
+  const params = new URLSearchParams();
+  for (const k of kinds) params.append('kind', k);
+  return authFetch<ReviewStats>(`/reviews/stats${kinds.length ? `?${params}` : ''}`);
+};
 
 /**
  * Health check
