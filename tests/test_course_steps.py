@@ -120,6 +120,32 @@ def test_step_recommends_off_spine(explorer):
     assert body["why"] == "Engine's choice #2. Scores 65% at your level, played in 33% of games."
 
 
+def test_step_options_include_own_game_moves(explorer):
+    # 3.Bc4 comes from neither the engine nor the explorer: only from the user's own games
+    import json
+
+    from tests.test_repertoire_api import _positions
+    h = make_user("cs_own_moves", lichess_token="lio_cs_own")
+    con = sqlite3.connect(str(_TEST_DB))
+    try:
+        for i in range(2):
+            con.execute(
+                "INSERT INTO analyzed_games (user_id, lichess_game_id, lichess_username, user_color,"
+                " white_name, black_name, result, played_at, analyzed_at, positions, user_moves)"
+                " VALUES (?, ?, 'x', 'white', 'W', 'B', '1-0', '2026-10-01', '2026-10-01', ?, 0)",
+                (user_id(h), f"csown{i:03d}", json.dumps(_positions(["e4", "e5", "Nc3", "Nf6", "Bc4"]))),
+            )
+        con.commit()
+    finally:
+        con.close()
+    cid = _course(h)
+    body = _step(h, cid, VIENNA + ["g8f6"]).json()
+    assert body["kind"] == "yours" and body["on_spine"] is False
+    own = {o["uci"]: o for o in body["options"]}
+    assert "f1c4" in own
+    assert own["f1c4"]["games"] == 2
+
+
 def test_step_end_of_variation(explorer):
     h = make_user("cs_end", lichess_token="lio_cs4")
     cid = _course(h)
