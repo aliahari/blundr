@@ -139,8 +139,10 @@ game against it.
 
 - **R7.1** Per game, record the ply where the game left the user's repertoire, or "never" if it
   didn't.
-- **R7.2** Show the average of that by week on the dashboard: "how far you stay in your
-  repertoire", the roadmap's success measure for this phase.
+- **R7.2** ~~Show the average of that by week on the dashboard: "how far you stay in your
+  repertoire", the roadmap's success measure for this phase.~~ Superseded 2026-11-30 by
+  [progress-measure.md](progress-measure.md): per week, the % of games that reached a prepared
+  position where the user then played another move, computed against the current repertoire.
 
 ## Out of scope
 
