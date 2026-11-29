@@ -1792,6 +1792,7 @@ body {
 .course-nav { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.25rem; }
 .course-nav .btn { min-width: 2.5rem; font-size: 1.1rem; line-height: 1; }
 .course-review .btn { margin-top: 0.75rem; }
+.course-variation { margin: 0.15rem 0 0.25rem; font-size: 0.95rem; }
 .course-drill { margin: 0.5rem 0 0; font-weight: 600; }
 .course-options { margin-top: 1rem; }
 .course-options summary { cursor: pointer; color: var(--text-secondary); }

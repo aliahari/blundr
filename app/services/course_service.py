@@ -10,8 +10,8 @@ import chess
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.db_models import OpeningCourse, RepertoireMove, ReviewCard
-from app.models.schemas import CandidateRow, CourseStep, Drill
+from app.models.db_models import OpeningCourse, OpeningName, RepertoireMove, ReviewCard
+from app.models.schemas import CandidateRow, CourseStep, Drill, OpeningLabel
 from app.services.course_walk import next_target, variation_counts
 from app.services.explanation_service import (
     explanation_response,
@@ -214,6 +214,21 @@ async def _yours_their_move(db: AsyncSession, key: str, uci: str, explanation, n
     return await their_move_at(db, key, uci)
 
 
+async def opening_at(db: AsyncSession, line: list[str]) -> OpeningLabel | None:
+    """The deepest named opening along `line` (uci from the start), or None."""
+    board = chess.Board()
+    keys = [board.epd()]
+    for uci in line:
+        board.push_uci(uci)
+        keys.append(board.epd())
+    rows = dict((k, (eco, name)) for k, eco, name in (await db.execute(
+        select(OpeningName.position_key, OpeningName.eco, OpeningName.name)
+        .where(OpeningName.position_key.in_(keys))
+    )).all())
+    named = next((rows[k] for k in reversed(keys) if k in rows), None)
+    return OpeningLabel(eco=named[0], name=named[1]) if named else None
+
+
 async def course_step(
     db: AsyncSession,
     *,
@@ -239,6 +254,7 @@ async def course_step(
     for uci in line:
         board.push_uci(uci)
     key, n = board.epd(), len(line)
+    opening = await opening_at(db, line)
 
     # The end of a variation: no gap at or below `line`
     at_end = not any(gap.line[:n] == line for gap in result.gaps)
@@ -257,7 +273,7 @@ async def course_step(
     def step(kind: str, **fields) -> CourseStep:
         return CourseStep(kind=kind, fen=board.fen(), done=done, total=total,
                           finished=course.finished_at is not None, drill=drill_out(course),
-                          **fields)
+                          opening=opening, **fields)
 
     if drilled is not None:
         if n == len(drilled):

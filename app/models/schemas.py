@@ -664,6 +664,7 @@ class CourseStep(BaseModel):
     total: int
     finished: bool
     drill: Drill | None = None  # while a variation is being replayed
+    opening: OpeningLabel | None = None  # the deepest named opening reached by `fen`
 
 
 class PlayCourseRequest(BaseModel):

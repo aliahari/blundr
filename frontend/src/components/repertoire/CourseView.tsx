@@ -328,6 +328,11 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
     ? <ExplanationBox explanation={step.explanation} moveSan={step.move_san} hideTheirMove={!!(current && theirs?.text)} />
     : step.why ? <p className="course-why">{step.why}</p> : null);
 
+  // The named variation reached so far (at the move viewed, when looking back);
+  // not repeated when it's the course's own name
+  const named = viewed ? viewed.opening : step?.opening;
+  const variationName = named && named.name !== course.name ? named : null;
+
   const panel = (
     <div className="course-panel">
       <div className="course-panel-head">
@@ -335,6 +340,11 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
           ← {course.color === 'white' ? 'White' : 'Black'} openings
         </button>
         <h3>{course.name}</h3>
+        {variationName && (
+          <p className="course-variation" title="The named opening reached so far">
+            <span className="muted">{variationName.eco}</span> {variationName.name}
+          </p>
+        )}
         {total > 0 && (
           <div className="course-progress">
             <span className="progress-label" title="Counts can grow as the course is played">

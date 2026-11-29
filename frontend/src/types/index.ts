@@ -528,4 +528,5 @@ export interface CourseStep {
   total: number;
   finished: boolean;
   drill: Drill | null; // while a variation is being replayed
+  opening: OpeningLabel | null; // the deepest named opening reached by `fen`
 }
