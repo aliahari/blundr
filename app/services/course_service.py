@@ -221,10 +221,10 @@ async def opening_at(db: AsyncSession, line: list[str]) -> OpeningLabel | None:
     for uci in line:
         board.push_uci(uci)
         keys.append(board.epd())
-    rows = dict((k, (eco, name)) for k, eco, name in (await db.execute(
+    rows = {k: (eco, name) for k, eco, name in (await db.execute(
         select(OpeningName.position_key, OpeningName.eco, OpeningName.name)
         .where(OpeningName.position_key.in_(keys))
-    )).all())
+    )).all()}
     named = next((rows[k] for k in reversed(keys) if k in rows), None)
     return OpeningLabel(eco=named[0], name=named[1]) if named else None
 
