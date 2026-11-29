@@ -467,3 +467,54 @@ export interface ReviewStats {
   total_cards: number;
   total_blunders: number;
 }
+
+// --- Opening courses ---
+
+export interface NamedLine {
+  eco: string;
+  name: string;
+  family: string;
+  sans: string[];
+}
+
+export interface SuggestedFamily {
+  family: string;
+  games: number;
+  prepared: number | null; // 0..1; null when nothing to prepare
+  line: NamedLine;
+}
+
+export interface CourseOut {
+  id: number;
+  color: Color;
+  name: string;
+  eco: string;
+  depth: number;
+  done: number;
+  total: number;
+  finished: boolean;
+}
+
+export interface CourseConflict {
+  position_key: string;
+  yours_san: string;
+  course_san: string;
+  removed_below: number;
+  ply: number; // moves before the conflicting position
+}
+
+export interface CourseStep {
+  kind: 'yours' | 'theirs' | 'end';
+  fen: string; // the position before the move
+  move_uci: string | null;
+  move_san: string | null;
+  known: boolean;
+  on_spine: boolean;
+  share: number | null;
+  explanation: ExplanationInfo | null;
+  why: string;
+  options: CandidateRow[];
+  done: number;
+  total: number;
+  finished: boolean;
+}

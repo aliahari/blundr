@@ -23,7 +23,7 @@ from ..models.schemas import (
     ReportRequest,
     ReportResponse,
 )
-from ..services.explanation_service import preferred_explanation
+from ..services.explanation_service import explanation_response, preferred_explanation
 from .deps import get_current_user
 
 logger = logging.getLogger(__name__)
@@ -35,15 +35,6 @@ def require_owner(user: User = Depends(get_current_user)) -> User:
     if not user.is_owner:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the owner can do that")
     return user
-
-
-def explanation_response(row: OpeningExplanation) -> ExplanationResponse:
-    body = json.loads(row.body)
-    return ExplanationResponse(
-        id=row.id, position_key=row.position_key, move_uci=row.move_uci, source=row.source,
-        plan=body.get("plan", ""), why_this_move=body.get("why_this_move", ""),
-        pawn_structure=body.get("pawn_structure") or None, model=row.model,
-    )
 
 
 def _check_move(position_key: str, move_uci: str) -> None:

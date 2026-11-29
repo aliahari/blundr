@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import type { Color } from '../../types';
+import type { Color, CourseOut } from '../../types';
 import BuilderView from './BuilderView';
 import ColourHome from './ColourHome';
+import CourseView from './CourseView';
 import OverviewView from './OverviewView';
 
 /**
@@ -12,11 +13,13 @@ import OverviewView from './OverviewView';
 export default function RepertoireTab({ onOpenLearn }: { onOpenLearn: () => void }) {
   const [color, setColor] = useState<Color>('white');
   const [mode, setMode] = useState<'home' | 'build' | 'overview'>('home');
+  const [course, setCourse] = useState<CourseOut | null>(null);
   const [builderLine, setBuilderLine] = useState<string[] | null>(null);
 
   const switchColor = (c: Color) => {
     setColor(c);
     setBuilderLine(null);
+    setCourse(null);
     setMode('home');
   };
 
@@ -32,13 +35,15 @@ export default function RepertoireTab({ onOpenLearn }: { onOpenLearn: () => void
           ))}
         </div>
       </div>
-      {mode !== 'home' && (
+      {!course && mode !== 'home' && (
         <button type="button" className="link-button colour-back" onClick={() => setMode('home')}>
           ← {color === 'white' ? 'White' : 'Black'} openings
         </button>
       )}
-      {mode === 'home' ? (
-        <ColourHome color={color} onBuild={() => { setBuilderLine(null); setMode('build'); }}
+      {course ? (
+        <CourseView key={course.id} course={course} onExit={() => setCourse(null)} />
+      ) : mode === 'home' ? (
+        <ColourHome color={color} onStart={setCourse}
           onOverview={() => setMode('overview')} onLearn={onOpenLearn} />
       ) : mode === 'build' ? (
         <BuilderView color={color} initialLine={builderLine} onOpenOverview={() => setMode('overview')} />

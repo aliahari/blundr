@@ -59,6 +59,11 @@ async def _cached(db: AsyncSession, key: str) -> list[EngineMove] | None:
     return [EngineMove(uci, san, cp) for uci, san, cp in json.loads(row.body)]
 
 
+async def cached_engine_lines(db: AsyncSession, key: str) -> list[EngineMove] | None:
+    """The engine moves already stored for `key`, without running the engine."""
+    return await _cached(db, key)
+
+
 def _moves_from(board: chess.Board, infos) -> list[EngineMove]:
     moves = []
     for info in infos[:MULTI_PV]:

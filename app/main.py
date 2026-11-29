@@ -33,6 +33,7 @@ from .routes import (
     stats_router,
     repertoire_router,
     openings_router,
+    courses_router,
 )
 from .services.lichess_client import LichessClient
 from .utils.exceptions import (
@@ -153,6 +154,7 @@ app.include_router(settings_router, prefix="/api")
 app.include_router(stats_router, prefix="/api")
 app.include_router(repertoire_router, prefix="/api")
 app.include_router(openings_router, prefix="/api")
+app.include_router(courses_router, prefix="/api")
 
 
 # Global exception handlers

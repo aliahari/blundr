@@ -104,6 +104,9 @@ class Settings(BaseSettings):
     ANTHROPIC_API_KEY: str | None = None
     EXPLANATION_MODEL: str = "claude-opus-5-5"
     EXPLANATION_POLL_SECONDS: int = 300  # how often open batches are checked
+    # Direct (full-price) calls a day across the app for the moves just ahead
+    # of a user in an opening course; past it they wait for a batch.
+    COURSE_EXPLANATIONS_PER_DAY: int = 200
 
     # Master move statistics built from the 40H database (repertoire graph).
     # Empty = masters.sqlite beside the main database file.

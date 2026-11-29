@@ -24,13 +24,14 @@ import hashlib
 import json
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any, Protocol
 
 import anthropic
 import chess
 import chess.engine
 from sqlalchemy import and_, exists, select
+from sqlalchemy.exc import IntegrityError
 
 from ..config import settings
 from ..db import async_session
@@ -42,7 +43,9 @@ from ..models.db_models import (
     RepertoireMove,
     TheoryMove,
 )
+from ..models.schemas import ExplanationResponse
 from .analysis_service import MATE_SCORE, _analysis_limit, _open_engine
+from .engine_lines import cached_engine_lines
 from .repertoire_service import TreeGame, build_tree, line_to, reachable
 
 logger = logging.getLogger(__name__)
@@ -256,6 +259,16 @@ async def build_input(
     line = line_to(key, moves, parents)
     if line is None:
         return None
+    return await input_for_line(line, uci, san, color, tree, theory, names, engine)
+
+
+async def input_for_line(
+    line: list[str], uci: str, san: str, color: str,
+    tree: dict, theory: dict, names: dict, engine,
+) -> ExplanationInput:
+    """The ExplanationInput for playing `uci` after `line` (uci moves from the
+    start). `engine` (Stockfish, or None for no evaluations) grounds it, and
+    the player's game `tree` (may be empty) gives their opponents' replies."""
     board = chess.Board()
     line_san = []
     opening = names.get(board.epd())
@@ -265,6 +278,7 @@ async def build_input(
         board.push(move)
         opening = names.get(board.epd(), opening)
 
+    key = board.epd()
     move = chess.Move.from_uci(uci)
     item = ExplanationInput(
         position_key=key, move_uci=uci, move_san=san, color=color, line_san=line_san,
@@ -343,6 +357,122 @@ def _store(db, key: str, uci: str, source: str, body: dict, model: str | None) -
         position_key=key, move_uci=uci, source=source, body=json.dumps(body),
         model=model, prompt_version=PROMPT_VERSION if source == "claude" else None,
     ))
+
+
+# --- explanations now, for a course (opening-course.md, "Getting explanations in time") ---
+
+# Direct calls made per UTC day, across the app. In memory: a restart (a
+# deploy) starts the count again, which is acceptable.
+_direct_calls: dict[date, int] = {}
+
+
+def _claim_direct_call() -> bool:
+    """Count one direct call against today's cap; False when it's reached."""
+    today = datetime.now(UTC).date()
+    if today not in _direct_calls:
+        _direct_calls.clear()
+        _direct_calls[today] = 0
+    if _direct_calls[today] >= settings.COURSE_EXPLANATIONS_PER_DAY:
+        return False
+    _direct_calls[today] += 1
+    return True
+
+
+# (position, move) with a direct call under way, and the detached tasks making
+# them (referenced here so they aren't garbage-collected mid-call).
+_in_flight: set[tuple[str, str]] = set()
+_direct_tasks: set[asyncio.Task] = set()
+
+
+async def explain_now(db, claude: ClaudeClient | None, color: str, line: list[str],
+                      move_uci: str) -> bool:
+    """
+    Explain playing `move_uci` after `line` (uci from the start) with a direct
+    call (full price) rather than waiting for a batch, and store it as an
+    ordinary shared explanation. False, without calling the API, when there
+    is no client, the move already has an explanation (or a refusal marker)
+    or a call for it under way, or today's COURSE_EXPLANATIONS_PER_DAY is used
+    up; False too when the call fails (the batch picks it up later) or the
+    answer is refused or unusable (a refusal marker is stored, as the batch
+    does, so it isn't paid for again). Grounded in the engine lines cached for the position,
+    if any.
+
+    The paid call and its store run as their own task with their own session:
+    cancelling the caller (a newer prefetch job replacing it) doesn't lose an
+    answer already paid for, and `db` is only read.
+    """
+    if claude is None:
+        return False
+    board = chess.Board()
+    for uci in line:
+        board.push_uci(uci)
+    key = board.epd()
+    if (key, move_uci) in _in_flight:
+        return False
+    if await db.scalar(select(OpeningExplanation.id).where(
+        OpeningExplanation.position_key == key, OpeningExplanation.move_uci == move_uci,
+    ).limit(1)) is not None:
+        return False
+    theory, names = await load_book(db)
+    san = board.san(chess.Move.from_uci(move_uci))
+    item = await input_for_line(line, move_uci, san, color, {}, theory, names, engine=None)
+    engine_moves = await cached_engine_lines(db, key)
+    if engine_moves:
+        item.eval_before_cp, item.best_san = engine_moves[0].eval_cp, engine_moves[0].san
+        item.eval_after_cp = next((m.eval_cp for m in engine_moves if m.uci == move_uci), None)
+    # Synchronous from here to create_task: no other caller can slip in between
+    if (key, move_uci) in _in_flight or not _claim_direct_call():
+        return False
+    _in_flight.add((key, move_uci))
+    model = settings.EXPLANATION_MODEL
+    task = asyncio.create_task(_call_and_store(claude, key, move_uci, build_params(item, model),
+                                               model))
+    _direct_tasks.add(task)
+    task.add_done_callback(_direct_tasks.discard)
+    return await asyncio.shield(task)
+
+
+async def _call_and_store(claude: ClaudeClient, key: str, uci: str, params: dict,
+                          model: str) -> bool:
+    """The direct call for (key, uci) and its store, in a session of its own.
+    Never raises: failures are logged and give False."""
+    try:
+        try:
+            message = await claude.create_with_fallback(params)
+        except Exception:
+            logger.exception(f"Direct explanation failed: {key} {uci}")
+            return False
+        parsed = parse_explanation(message)
+        if parsed is None:
+            # Marker, as the batch stores: don't ask (and pay) again; the owner can still write one
+            logger.warning(f"Direct explanation refused or unusable: {key} {uci}")
+        async with async_session() as db:
+            _store(db, key, uci, "claude" if parsed else "refused", parsed or {}, model)
+            try:
+                await db.commit()
+            except IntegrityError:  # explained meanwhile (a batch, or the owner)
+                await db.rollback()
+                return False
+        return parsed is not None
+    except Exception:
+        logger.exception(f"Storing a direct explanation failed: {key} {uci}")
+        return False
+    finally:
+        _in_flight.discard((key, uci))
+
+
+_claude: AnthropicClaude | None = None
+
+
+def claude_client() -> ClaudeClient | None:
+    """The app's Claude client (shared by the batch worker and the course's
+    direct calls), or None when ANTHROPIC_API_KEY is empty."""
+    global _claude
+    if not settings.ANTHROPIC_API_KEY:
+        return None
+    if _claude is None:
+        _claude = AnthropicClaude(settings.ANTHROPIC_API_KEY)
+    return _claude
 
 
 async def run_explanation_cycle(claude: ClaudeClient | None, engine=None) -> dict:
@@ -441,7 +571,7 @@ async def explanation_worker(kick: asyncio.Event) -> None:
     if not settings.ANTHROPIC_API_KEY:
         logger.info("No ANTHROPIC_API_KEY: opening explanations are off")
         return
-    claude = AnthropicClaude(settings.ANTHROPIC_API_KEY)
+    claude = claude_client()
     while True:
         try:
             summary = await run_explanation_cycle(claude)
@@ -464,6 +594,15 @@ async def explanation_worker(kick: asyncio.Event) -> None:
 # Which explanation a player sees: the owner's own text first, then Claude's.
 # "refused" rows are markers that stop resubmission, never shown.
 SOURCE_PREFERENCE = ("owner", "claude")
+
+
+def explanation_response(row: OpeningExplanation) -> ExplanationResponse:
+    body = json.loads(row.body)
+    return ExplanationResponse(
+        id=row.id, position_key=row.position_key, move_uci=row.move_uci, source=row.source,
+        plan=body.get("plan", ""), why_this_move=body.get("why_this_move", ""),
+        pawn_structure=body.get("pawn_structure") or None, model=row.model,
+    )
 
 
 async def preferred_explanation(db, position_key: str, move_uci: str) -> OpeningExplanation | None:

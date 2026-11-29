@@ -97,6 +97,16 @@ first touches it. Don't add a second module-level `TestClient`.
     `/repertoire/{color}/next` (the first gap) and the pick (`PUT /position`).
   - `services/builder_prefetch.py` — one background job per user preparing the next gaps and the
     likeliest picks (explorer data, engine lines); off in tests (`BUILDER_PREFETCH`).
+- Opening courses (specs/features/02-openings/opening-course.md): pick a named line, learn it
+  variation by variation. `services/opening_catalog.py` — the dataset's named lines with their
+  moves (in memory), search, entry point. `services/course_walk.py` — pure: the builder's `walk()`
+  started at the entry point (floor 1 in 100 from there), spine replies always followed, spine
+  gaps first; a spine move is learned only once it's in the repertoire. `services/course_service.py`
+  + `routes/courses.py` — recommendation (engine moves within 50 cp, best score at the user's
+  level, else masters, else engine best), the step / play / go-deeper endpoints, conflicts as a 409
+  with the count `_prune` would remove. `builder_prefetch.schedule_course_prefetch` works 4 user
+  moves ahead and calls `explanation_service.explain_now` (direct Claude calls, at most
+  `COURSE_EXPLANATIONS_PER_DAY` a day, counted in memory, shielded from job cancellation).
 - `services/repertoire_graph.py` — `build_graph()`, pure: a colour's game tree merged with the
   repertoire, master moves and dataset theory, folded; the one mark is "you left theory". Behind
   `/repertoire/{color}/graph`, now the tab's overview (it also lists the builder's gaps).
@@ -128,6 +138,12 @@ start to the end of the branch holding the most urgent due opening card; the use
 their moves, only due ones are graded (one card each, once per session), a new move is shown with
 its explanation first, and later explanations only appear after a wrong move. Punish cards keep the
 one-position flow (`LineReview` with `kinds=['deviation']`).
+
+`OpeningCourse` (`opening_courses`, unique on user + colour + spine) holds a course's named line,
+entry point and depth; what's learned is read from the repertoire. Moves learned in a course are
+`RepertoireMove.source = "course"`; their cards are "introduced" (`last_reviewed_at` set, no
+`ReviewLog`) with first reviews spread at most 15 a day from tomorrow, and course items don't
+count against `max_new_per_day`.
 
 `ReviewLog` is an append-only history of grades, separate from `ReviewCard`'s current scheduling
 state, so future analytics don't require a schema change.
@@ -224,6 +240,14 @@ of a week-long session's usage was re-reading its own history). So:
 ## Project log
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
+
+- **2026-11-28 · Opening courses (#42).** "Learn an opening" on the colour page replaces the Build button
+  and "Next unprepared position" (the navigator and overview stay). Course and line-practice
+  boards have the panel on the right. The direct-explanation cap is in memory and resets on each
+  deploy; direct explanations use cached engine lines only, so they are thinner than batch ones.
+  `make lint` already failed on 317 errors before this branch (ruff unpinned). Follow-ups: owner
+  editing in the course panel; options leave out the user's own game moves; prefetch imports from
+  `routes/courses.py`; detached explanation calls aren't awaited at shutdown.
 
 - **2026-11-28 · Line practice (#40), builder depth (#39).** Learn → Openings practises whole lines
   (`/reviews/line`): explanations on a move's first time, then only after a wrong move. The builder's

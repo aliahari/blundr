@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getRepertoireSummary } from '../../services/api';
-import type { Color, RepertoireSummary } from '../../types';
+import type { Color, CourseOut, RepertoireSummary } from '../../types';
+import OpeningPicker from './OpeningPicker';
 
 /**
  * A colour's page: how much of what you'll meet you've prepared (built in
@@ -9,7 +10,7 @@ import type { Color, RepertoireSummary } from '../../types';
 
 interface Props {
   color: Color;
-  onBuild: () => void;
+  onStart: (course: CourseOut) => void;
   onOverview: () => void;
   onLearn: () => void;
 }
@@ -23,7 +24,7 @@ function Progress({ value, tone }: { value: number | null; tone: 'built' | 'lear
   );
 }
 
-export default function ColourHome({ color, onBuild, onOverview, onLearn }: Props) {
+export default function ColourHome({ color, onStart, onOverview, onLearn }: Props) {
   const [summary, setSummary] = useState<RepertoireSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,10 +49,7 @@ export default function ColourHome({ color, onBuild, onOverview, onLearn }: Prop
           <span className="colour-home-note"> up to move {summary.depth}</span>
         </h3>
         <Progress value={complete} tone="built" />
-        <button type="button" className="colour-home-action" onClick={onBuild}>
-          <span>{summary.saved === 0 ? 'Start building' : 'Continue building'}</span>
-          <span className="colour-home-count">{summary.saved} saved</span>
-        </button>
+        <OpeningPicker color={color} onStart={onStart} />
         <button type="button" className="link-button" onClick={onOverview}>See your repertoire</button>
       </section>
 

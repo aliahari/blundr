@@ -1715,3 +1715,83 @@ body {
 .colour-home-action:disabled { opacity: 0.6; cursor: default; }
 .colour-home-count { color: var(--text-secondary); font-weight: 500; }
 .colour-back { margin-bottom: 0.75rem; }
+
+/* Choosing an opening */
+.opening-picker { display: grid; gap: 1rem; margin-bottom: 0.5rem; }
+.opening-picker-head { display: flex; justify-content: space-between; align-items: center; }
+.opening-picker-head h3, .opening-picker-section h4 { margin: 0; }
+.opening-picker-section { display: grid; gap: 0.5rem; }
+.opening-cards { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.opening-card {
+  display: grid;
+  gap: 0.15rem;
+  text-align: left;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.opening-card:hover { background: var(--surface-light); }
+.opening-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.opening-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+.modal {
+  max-width: 440px;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.modal h4 { margin: 0 0 0.5rem; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.75rem; }
+
+/* Board left, panel right; the panel stacks under the board below 768px
+   (opening courses and line practice) */
+.board-with-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 480px) minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+  max-width: 900px;
+  margin: 0 auto;
+}
+.board-with-panel-board,
+.board-with-panel-panel { min-width: 0; }
+.board-with-panel .review-prompt { margin-top: 0; text-align: left; }
+.board-with-panel .review-grades { justify-content: flex-start; }
+@media (max-width: 767.98px) {
+  .board-with-panel { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+}
+
+.course-panel-head { margin-bottom: 1rem; }
+.course-panel-head h3 { margin: 0.25rem 0 0.5rem; overflow-wrap: anywhere; }
+.course-progress { display: flex; align-items: center; gap: 0.75rem; }
+.course-progress .muted { font-size: 0.8rem; }
+.course-why { color: var(--text-secondary); }
+.course-options { margin-top: 1rem; }
+.course-options summary { cursor: pointer; color: var(--text-secondary); }
+.course-options ul { list-style: none; padding: 0; margin: 0.5rem 0 0; }
+.course-options li { padding: 0.25rem 0; overflow-wrap: anywhere; }
+.modal { margin: 0 1rem; }
+.opening-list li > span:first-child { min-width: 0; }
+.opening-moves { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

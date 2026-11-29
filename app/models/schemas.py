@@ -557,6 +557,7 @@ class CandidateRow(BaseModel):
     # What players at the user's level do here (Lichess explorer); None without data
     level_share: float | None = None
     level_score: float | None = None  # points per game for the side to move
+    level_games: int = 0  # games at the user's level that played this move
     # Results at the user's level for the side to move: shares of win, draw, loss
     level_win: float | None = None
     level_draw: float | None = None
@@ -600,3 +601,58 @@ ExploreResponse.model_rebuild()
 CandidateRow.model_rebuild()
 NextResponse.model_rebuild()
 RepertoireChangeResponse.model_rebuild()
+
+
+class NamedLineOut(BaseModel):
+    eco: str
+    name: str
+    family: str
+    sans: list[str]
+
+
+class SuggestedFamily(BaseModel):
+    family: str
+    games: int
+    prepared: float | None
+    line: NamedLineOut
+
+
+class CreateCourseRequest(BaseModel):
+    color: Literal["white", "black"]
+    spine_uci: list[str]
+    replace: bool = False
+
+
+class CourseOut(BaseModel):
+    id: int
+    color: Literal["white", "black"]
+    name: str
+    eco: str
+    depth: int
+    done: int
+    total: int
+    finished: bool
+
+
+class CourseStep(BaseModel):
+    """One step of a course: the user's move to play, the opponent's reply, or
+    the end of the variation (the client then starts again from the start)."""
+    kind: Literal["yours", "theirs", "end"]
+    fen: str  # the position before the move
+    move_uci: str | None = None
+    move_san: str | None = None
+    known: bool = False  # the move is already in the repertoire
+    on_spine: bool = False  # the position is on the course's named line
+    share: float | None = None  # "theirs": how often the reply comes up at the user's level
+    explanation: ExplanationResponse | None = None  # "yours": owner's text first, then Claude's
+    why: str = ""  # "yours": a line built from the move's numbers
+    options: list[CandidateRow] = []  # "yours" off the spine: the moves to swap to
+    done: int
+    total: int
+    finished: bool
+
+
+class PlayCourseRequest(BaseModel):
+    line: list[str] = []  # uci moves from the initial position
+    move_uci: str
+    replace: bool = False

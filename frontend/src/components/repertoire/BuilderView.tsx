@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
-import { getExplore, getNext, LICHESS_SIGN_IN_URL, setDepth, setRepertoireMove } from '../../services/api';
+import { getExplore, LICHESS_SIGN_IN_URL, setDepth, setRepertoireMove } from '../../services/api';
 import { BUILDER_DEPTHS, type CandidateRow, type Color, type ExplorePosition } from '../../types';
 import { evalText, pct } from './cells';
 import { numberedSan } from './layoutGraph';
@@ -142,20 +142,6 @@ export default function BuilderView({ color, initialLine, onOpenOverview }: Prop
     }
   };
 
-  const onNextGap = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const next = await getNext(color);
-      if (next.gap) go(next.gap.line);
-      else setError(`Everything common up to move ${next.depth} is prepared.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "That didn't work.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
   // Only the position the line points at: never the previous one while the next loads
   const pos = loaded && loaded.line.join(',') === line.join(',') ? loaded : null;
   const side = color === 'white' ? 'White' : 'Black';
@@ -199,9 +185,6 @@ export default function BuilderView({ color, initialLine, onOpenOverview }: Prop
             {BUILDER_DEPTHS.map((d) => <option key={d} value={d}>Up to move {d}</option>)}
           </select>
         </label>
-        <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={onNextGap}>
-          Next unprepared position
-        </button>
         <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenOverview}>
           See your repertoire
         </button>
