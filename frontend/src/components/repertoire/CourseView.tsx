@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
-import { ApiError, conflictsOf, getCourseStep, goDeeper, playCourseMove } from '../../services/api';
+import { ApiError, conflictsOf, getCourseStep, goDeeper, playCourseMove, reportDrillRun } from '../../services/api';
 import type { CourseConflict, CourseOut, CourseStep } from '../../types';
 import BoardWithPanel from '../BoardWithPanel';
 import { ExplanationBox } from '../LineReview';
@@ -15,6 +15,10 @@ import { useClickToMove } from '../../utils/clickToMove';
  * opponent's replies play themselves; your new moves are shown with their
  * explanation and an arrow, moves you know are asked without help until a
  * wrong one. Off the spine you can swap to one of the other options.
+ *
+ * A variation with a new move is then replayed from the start (the drill)
+ * until it has two clean runs in a row: every move of yours asked without
+ * help, a wrong one marks the run unclean. The client reports each run.
  */
 
 const BOARD_LIGHT = '#e9dcc3';
@@ -24,6 +28,7 @@ const BUSY_RETRY_MS = 1500;
 const BUSY_TRIES = 10;
 
 type Status = 'loading' | 'thinking' | 'ready' | 'error';
+type LastRun = 'clean' | 'mistake' | 'learned' | null;
 
 /** "3.f4" or "3...exf4" for the move about to be played from `fen`. */
 function numberedMove(fen: string, san: string): string {
@@ -55,6 +60,10 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
   const [depth, setDepth] = useState(course.depth);
   const [atCap, setAtCap] = useState(false);
   const [pending, setPending] = useState<{ uci: string; conflicts: CourseConflict[] } | null>(null);
+  // The drill: whether this run is a replay, whether it's still clean, how the last one went
+  const [drilling, setDrilling] = useState(false);
+  const [runClean, setRunClean] = useState(true);
+  const [lastRun, setLastRun] = useState<LastRun>(null);
   const clickToMove = useClickToMove();
   const run = useRef(0); // the latest request; older ones are dropped
   const retry = useRef<() => void>(() => {});
@@ -74,6 +83,10 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
       try {
         const s = await call();
         if (id !== run.current) return;
+        if (next.length === 0) { // a run from the start: a replay while a drill is on
+          setDrilling(!!s.drill);
+          setRunClean(true);
+        }
         setLine(next);
         setStep(s);
         setFen(s.fen);
@@ -124,6 +137,17 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
     return () => window.clearTimeout(timer.current);
   }, [status, step, line, load]);
 
+  // The end of a replay: report it, and go on from the step it returns
+  useEffect(() => {
+    if (status !== 'ready' || step?.kind !== 'end' || !step.drill || !drilling) return;
+    const { line: drilled, clean_runs: before, needed } = step.drill;
+    const clean = runClean;
+    fetchStep(() => reportDrillRun(course.id, drilled, clean).then((s) => {
+      setLastRun(!clean ? 'mistake' : before + 1 >= needed ? 'learned' : 'clean');
+      return s;
+    }), []);
+  }, [status, step, drilling, runClean, course.id, fetchStep]);
+
   const play = (uci: string, replace = false) => {
     if (!step) return;
     setPending(null);
@@ -152,8 +176,10 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
       return false;
     }
     const uci = tried.from + tried.to + (tried.promotion ?? '');
+    setLastRun(null); // the last run's note goes with the next move tried
     if (uci !== step.move_uci) {
       setWrong(true);
+      if (drilling) setRunClean(false);
       return false;
     }
     play(uci);
@@ -185,6 +211,7 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
   const showHelp = step?.kind === 'yours' && (!step.known || wrong);
   const arrows: Array<[any, any, string]> = showHelp && step?.move_uci && status === 'ready'
     ? [[step.move_uci.slice(0, 2), step.move_uci.slice(2, 4), '#5cb87a']] : [];
+  const drill = step ? step.drill : course.drill;
   const done = step?.done ?? course.done;
   const total = step?.total ?? course.total;
   const others = step && !step.on_spine ? step.options.filter((o) => o.uci !== step.move_uci) : [];
@@ -231,7 +258,17 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
             </div>
           </div>
         )}
+        {drill && drilling && (
+          <p className="course-drill">
+            Replay {Math.min(drill.clean_runs + 1, drill.needed)} of {drill.needed}
+            <span className="muted"> · no mistakes, in a row</span>
+          </p>
+        )}
       </div>
+
+      {lastRun === 'clean' && <p className="attempt-correct">Clean run. Once more.</p>}
+      {lastRun === 'mistake' && <p className="attempt-wrong">That run had a mistake. The count starts again.</p>}
+      {lastRun === 'learned' && <p className="attempt-correct">Variation learned. On to the next.</p>}
 
       {status === 'loading' && !step && <p className="muted">Loading the course…</p>}
       {status === 'thinking' && <p className="muted">Thinking…</p>}
@@ -254,9 +291,12 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
           {step.kind === 'yours' && step.move_san && (
             <>
               {wrong ? (
-                <p className="attempt-wrong">
-                  Not this one — play <span className="sym move-good">{numberedMove(step.fen, step.move_san)}</span>
-                </p>
+                <>
+                  <p className="attempt-wrong">
+                    Not this one — play <span className="sym move-good">{numberedMove(step.fen, step.move_san)}</span>
+                  </p>
+                  {drilling && <p className="muted">Mistake — this run doesn't count.</p>}
+                </>
               ) : step.known ? (
                 <p>Your move.</p>
               ) : (
@@ -286,7 +326,17 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
             </>
           )}
 
-          {step.kind === 'end' && !step.finished && (
+          {step.kind === 'end' && step.drill && !drilling && (
+            <>
+              <p className="attempt-correct">New moves learned</p>
+              <p>Now play it again, twice without a mistake.</p>
+              <button type="button" className="btn btn-primary" disabled={status !== 'ready'} onClick={() => load([])}>
+                Replay it
+              </button>
+            </>
+          )}
+
+          {step.kind === 'end' && !step.drill && !step.finished && (
             <>
               <p className="attempt-correct">Variation {step.done} of {step.total} done</p>
               <button type="button" className="btn btn-primary" disabled={status !== 'ready'} onClick={() => load([])}>

@@ -25,6 +25,7 @@ from ..models.schemas import (
     CourseOut,
     CourseStep,
     CreateCourseRequest,
+    DrillRunRequest,
     NamedLineOut,
     PlayCourseRequest,
     SuggestedFamily,
@@ -230,6 +231,7 @@ async def _course_out(
     return CourseOut(
         id=course.id, color=course.color, name=course.name, eco=course.eco,
         depth=course.depth, done=done, total=total, finished=course.finished_at is not None,
+        drill=course_service.drill_out(course),
     )
 
 
@@ -429,6 +431,9 @@ async def play_move(
     if n < len(spine) and spine[:n] == body.line and uci != spine[n]:
         spine_san = board.san(chess.Move.from_uci(spine[n]))
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"This course plays {spine_san} here")
+    drilled = course_service.drilled_line(course)
+    if drilled is not None and drilled[:n] != body.line:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Finish replaying this variation first")
 
     rows = await _accepted_rows(db, user.id, color)
     accepted = {r.position_key: r.move_uci for r in rows}
@@ -456,6 +461,7 @@ async def play_move(
             row.move_uci, row.move_san, row.source = uci, san, "course"
         await _add_card(db, row)
         course_service.introduce(row.cards[0], await course_service.first_due_day(user.id, db))
+        course_service.start_drill_pending(course)
         await _prune(db, rows, color)
         await db.commit()
         # As after a builder pick: recheck the games, wake the explanations worker
@@ -464,10 +470,35 @@ async def play_move(
     elif row.cards and row.cards[0].last_reviewed_at is None:
         # Already the repertoire move (say, replaced at course start) but not yet shown
         course_service.introduce(row.cards[0], await course_service.first_due_day(user.id, db))
+        course_service.start_drill_pending(course)
         await db.commit()
     after = [*body.line, uci]
     step = await _step(db, request, user, course, after)
     builder_prefetch.schedule_course_prefetch(request.app, user.id, course.id, after)
+    return step
+
+
+@router.post("/{course_id}/drill", response_model=CourseStep)
+async def drill_run(
+    course_id: int,
+    body: DrillRunRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CourseStep:
+    """
+    Report a run of the drilled variation: `clean` (no wrong move, as the
+    client saw it) adds to the clean runs in a row, else resets them; two in a
+    row end the drill. Grades no card. Answers with the step from the start:
+    the drill's again, or the next variation's.
+    """
+    course = await _own_course(db, user, course_id)
+    if course_service.drilled_line(course) != body.line:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "That isn't the variation being replayed")
+    course_service.record_drill_run(course, body.clean)
+    await db.commit()
+    step = await _step(db, request, user, course, [])
+    builder_prefetch.schedule_course_prefetch(request.app, user.id, course.id, [])
     return step
 
 

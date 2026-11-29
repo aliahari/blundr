@@ -104,7 +104,9 @@ first touches it. Don't add a second module-level `TestClient`.
   gaps first; a spine move is learned only once it's in the repertoire. `services/course_service.py`
   + `routes/courses.py` — recommendation (engine moves within 50 cp, best score at the user's
   level, else masters, else engine best), the step / play / go-deeper endpoints, conflicts as a 409
-  with the count `_prune` would remove. `builder_prefetch.schedule_course_prefetch` works 4 user
+  with the count `_prune` would remove. A variation with a new move is then drilled: replayed from
+  the start until 2 clean runs in a row (`POST /courses/{id}/drill`; the client says whether a run
+  was clean), and steps follow the drilled line until then. `builder_prefetch.schedule_course_prefetch` works 4 user
   moves ahead and calls `explanation_service.explain_now` (direct Claude calls, at most
   `COURSE_EXPLANATIONS_PER_DAY` a day, counted in memory, shielded from job cancellation).
 - `services/repertoire_graph.py` — `build_graph()`, pure: a colour's game tree merged with the
@@ -113,7 +115,10 @@ first touches it. Don't add a second module-level `TestClient`.
 - `services/progress_service.py` — progress measures from stored game data (so far the weekly
   blunder rate per 100 user moves, behind `/stats/blunder-rate`).
 - `services/explanation_service.py` — opening explanations written by Claude (Anthropic SDK,
-  Message Batches API at half price), grounded in engine and game data; a background worker
+  Message Batches API at half price), grounded in engine and game data, in three short parts
+  (`their_move` / `why_this_move` / `plan`, `PROMPT_VERSION` 2). Claude rows from an older
+  version are rewritten in place by the batch worker and served until then; owner rows never
+  are. A background worker
   started in `main.py`'s lifespan, off when `ANTHROPIC_API_KEY` is empty. Every API call goes
   through the `AnthropicClaude` adapter; tests use a fake and never call the API.
 - `services/srs_service.py` — SM-2 scheduling. `apply_grade()` mutates a `ReviewCard` in place:
@@ -140,7 +145,8 @@ its explanation first, and later explanations only appear after a wrong move. Pu
 one-position flow (`LineReview` with `kinds=['deviation']`).
 
 `OpeningCourse` (`opening_courses`, unique on user + colour + spine) holds a course's named line,
-entry point and depth; what's learned is read from the repertoire. Moves learned in a course are
+entry point and depth, plus the drill (`drill_uci`: null = none, `""` = pending until the
+variation's end, else the drilled line; `drill_clean`); what's learned is read from the repertoire. Moves learned in a course are
 `RepertoireMove.source = "course"`; their cards are "introduced" (`last_reviewed_at` set, no
 `ReviewLog`) with first reviews spread at most 15 a day from tomorrow, and course items don't
 count against `max_new_per_day`.
@@ -241,6 +247,13 @@ of a week-long session's usage was re-reading its own history). So:
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
 
+- **2026-11-29 · Course drill, three-part explanations (#46).** A course variation with a new
+  move is replayed twice cleanly before the next; a swap on the drilled line restarts its drill,
+  and `/play` off the drilled line is a 400. Explanations are now their move / why / the plan; on
+  deploy the batch worker rewrites every older Claude explanation still in a repertoire, once.
+  Old owner text keeps its `pawn_structure` until edited. `make lint` still fails on the same
+  317 pre-existing errors.
+
 - **2026-11-28 · Opening courses (#42).** "Learn an opening" on the colour page replaces the Build button
   and "Next unprepared position" (the navigator and overview stay). Course and line-practice
   boards have the panel on the right. The direct-explanation cap is in memory and resets on each
@@ -252,8 +265,8 @@ Newest first. What a fresh session needs to know that the code and specs don't a
 - **2026-11-28 · Line practice (#40), builder depth (#39).** Learn → Openings practises whole lines
   (`/reviews/line`): explanations on a move's first time, then only after a wrong move. The builder's
   goal is "up to move N" (4–12, default 6) with a fixed 1-in-100 floor at the user's level,
-  shallowest gaps first; the old `goal_white/black` columns are unused. Wrong-move path not yet
-  tried in a browser.
+  shallowest gaps first; the old `goal_white/black` columns are unused. Wrong-move path checked
+  in a browser on 2026-11-29.
 - **2026-11-28 · Colour page (#38).** Repertoire opens on a page per colour: % complete (weighted by
   how often positions come up) and % mastered (opening cards with a 6+ day interval).
 - **2026-11-27 · Navigator (#37), builder (#36).** The builder walks the tree Chessbook-style

@@ -624,6 +624,14 @@ class CreateCourseRequest(BaseModel):
     replace: bool = False
 
 
+class Drill(BaseModel):
+    """A variation with a new move, replayed from the start until it has
+    `needed` clean runs in a row (opening-course.md, "Two clean runs")."""
+    line: list[str]  # the drilled variation, uci from the start
+    clean_runs: int
+    needed: int
+
+
 class CourseOut(BaseModel):
     id: int
     color: Literal["white", "black"]
@@ -633,6 +641,7 @@ class CourseOut(BaseModel):
     done: int
     total: int
     finished: bool
+    drill: Drill | None = None  # a resumed course opens in its drill
 
 
 class CourseStep(BaseModel):
@@ -651,9 +660,15 @@ class CourseStep(BaseModel):
     done: int
     total: int
     finished: bool
+    drill: Drill | None = None  # while a variation is being replayed
 
 
 class PlayCourseRequest(BaseModel):
     line: list[str] = []  # uci moves from the initial position
     move_uci: str
     replace: bool = False
+
+
+class DrillRunRequest(BaseModel):
+    line: list[str]  # the drilled variation the run played
+    clean: bool  # no wrong move in the run

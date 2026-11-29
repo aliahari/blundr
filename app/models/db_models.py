@@ -327,6 +327,11 @@ class OpeningCourse(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     # Null until every variation at the current depth is learned; cleared on "go deeper"
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Two clean runs before the next variation: None = no drill; "" = the
+    # current variation has a new move, its end not reached yet; else the
+    # variation being drilled (uci, space separated)
+    drill_uci: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    drill_clean: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class OpeningExplanation(Base):
@@ -339,7 +344,7 @@ class OpeningExplanation(Base):
     position_key: Mapped[str] = mapped_column(String(100), index=True)
     move_uci: Mapped[str] = mapped_column(String(8))
     source: Mapped[str] = mapped_column(String(10))  # "claude" | "owner"; owner wins
-    body: Mapped[str] = mapped_column(Text)  # JSON: {plan, why_this_move, pawn_structure|null}
+    body: Mapped[str] = mapped_column(Text)  # JSON v2: {their_move|null, why_this_move, plan}; v1: {plan, why_this_move, pawn_structure|null}
     model: Mapped[str | None] = mapped_column(String(40), nullable=True)  # NULL for owner-written
     prompt_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     report_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

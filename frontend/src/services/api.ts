@@ -438,5 +438,12 @@ export const playCourseMove = async (
     body: JSON.stringify({ line, move_uci: moveUci, replace }),
   });
 
+/** Report a run of the drilled variation; answers with the step from the start. */
+export const reportDrillRun = async (id: number, line: string[], clean: boolean): Promise<CourseStep> =>
+  authFetch<CourseStep>(`/courses/${id}/drill`, {
+    method: 'POST',
+    body: JSON.stringify({ line, clean }),
+  });
+
 export const goDeeper = async (id: number): Promise<CourseOut> =>
   authFetch<CourseOut>(`/courses/${id}/deeper`, { method: 'POST' });
