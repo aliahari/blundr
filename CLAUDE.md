@@ -251,7 +251,7 @@ of a week-long session's usage was re-reading its own history). So:
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
 
-- **2026-11-30 · How often you leave your repertoire (#PRNUM).** The Dashboard's repertoire chart
+- **2026-11-30 · How often you leave your repertoire (#52).** The Dashboard's repertoire chart
   is now % of games where you left your repertoire (specs/features/02-openings/progress-measure.md),
   computed on read; the average-depth line and opponent exits are gone from it. The stored
   `repertoire_exit_ply` / `repertoire_plies` still drive deviation cards only.
