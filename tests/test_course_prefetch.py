@@ -218,3 +218,48 @@ async def test_schedule_course_prefetch_off_when_disabled(monkeypatch):
     app = SimpleNamespace(state=SimpleNamespace(builder_jobs={}))
     assert builder_prefetch.schedule_course_prefetch(app, 1, 2, []) is None
     assert app.state.builder_jobs == {}
+
+
+@pytest.mark.asyncio
+async def test_course_explanations_queue_the_whole_course(factory, monkeypatch):
+    """Every move the course teaches is queued for the batch, once; going
+    deeper adds only the new ones."""
+    from app.models.db_models import ExplanationRequest
+
+    _fake_data(monkeypatch)
+
+    async def two_replies(db, http, *, user_id, token, key, band, timeout=None):
+        board = chess.Board(key + " 0 1")
+        return [ExplorerMove(uci=m.uci(), san=board.san(m), games=500, white=200, draws=100,
+                             black=200) for m in list(board.legal_moves)[:2]]
+    monkeypatch.setattr(explorer_service, "explorer_moves", two_replies)
+    uid, cid = await _course(factory)
+    async with factory() as s:
+        course = await s.get(OpeningCourse, cid)
+        course.depth = 4
+        await s.commit()
+    app = _app()
+    added = await builder_prefetch._run_course_explanations(app, uid, cid, factory)
+    async with factory() as s:
+        rows = (await s.scalars(select(ExplanationRequest))).all()
+    assert added == len(rows) > 4  # past the four moves the step prefetch covers
+    assert rows[0].position_key == START and rows[0].move_uci == "e2e4"
+    assert all(r.color == "white" for r in rows)
+
+    # Again: all queued already
+    assert await builder_prefetch._run_course_explanations(app, uid, cid, factory) == 0
+    # Deeper: only the new moves
+    async with factory() as s:
+        course = await s.get(OpeningCourse, cid)
+        course.depth = 6
+        await s.commit()
+    more = await builder_prefetch._run_course_explanations(app, uid, cid, factory)
+    async with factory() as s:
+        total = len((await s.scalars(select(ExplanationRequest))).all())
+    assert more > 0 and total == len(rows) + more
+
+
+@pytest.mark.asyncio
+async def test_schedule_course_explanations_off_when_disabled(monkeypatch):
+    monkeypatch.setattr(settings, "BUILDER_PREFETCH", False)
+    assert builder_prefetch.schedule_course_explanations(_app(), 1, 1) is None

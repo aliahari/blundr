@@ -419,6 +419,24 @@ class ExplanationBatch(Base):
     status: Mapped[str] = mapped_column(String(20))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    prompt_version: Mapped[int | None] = mapped_column(Integer, nullable=True)  # null: before v4
+
+
+class ExplanationRequest(Base):
+    """A move a course will teach, queued for the batch explanation worker
+    before it is in anyone's repertoire (opening-course.md, "Explanations for
+    the whole course"). Settled once any explanation (or marker) exists."""
+
+    __tablename__ = "explanation_requests"
+    __table_args__ = (UniqueConstraint("position_key", "move_uci"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    position_key: Mapped[str] = mapped_column(String(100))
+    move_uci: Mapped[str] = mapped_column(String(8))
+    move_san: Mapped[str] = mapped_column(String(12))
+    color: Mapped[str] = mapped_column(String(5))  # the side playing the move
+    line_uci: Mapped[str] = mapped_column(String(400))  # the moves before it, space separated
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class ExplorerCache(Base):

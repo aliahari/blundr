@@ -196,6 +196,99 @@ def schedule_course_prefetch(app, user_id: int, course_id: int, line: list[str],
         explanation_service.claude_client()))
 
 
+COURSE_EXPLAIN_ROUNDS = 40  # walk rounds (about one per move of depth, plus retries)
+COURSE_EXPLAIN_MAX = 300  # moves queued per run, at most
+
+
+async def _run_course_explanations(app, user_id: int, course_id: int, session_factory) -> int:
+    """
+    Queue explanations for every move the course will teach, for the batch
+    worker (half price): walk all its variations, taking at each user turn
+    the move the step would choose and assuming it learned, so the variations
+    below it open up. Moves already explained or queued are skipped, so after
+    "go deeper" only the new ones are added. The engine only runs when it's
+    free; a position it can't answer yet is tried again in the next round.
+    Returns how many moves were queued.
+    """
+    from ..routes.courses import course_candidates_at  # the step's own choices; routes import us
+
+    try:
+        async with session_factory() as db:
+            user = await db.get(User, user_id)
+            course = await db.get(OpeningCourse, course_id)
+            if user is None or course is None or course.user_id != user_id:
+                return 0
+            color, spine = course.color, course.spine_uci.split()
+            rows = (await db.execute(select(RepertoireMove).where(
+                RepertoireMove.user_id == user_id, RepertoireMove.color == color,
+            ))).scalars().all()
+            repertoire = {r.position_key: r.move_uci for r in rows}
+            assumed = dict(repertoire)
+            book = getattr(app.state, "masters_book", None)
+            masters = book if book is not None and book.available else None
+            http = app.state.oauth_http
+            candidates_at = course_candidates_at(
+                db, http, masters, user, level_budget=lambda: LEVEL_BUDGET_S, engine_wait=0)
+
+            wanted: list[tuple[list[str], str]] = []
+            for _ in range(COURSE_EXPLAIN_ROUNDS):
+                result, _ = await builder_service.next_gaps(
+                    db, http=http, masters=masters, user=user, color=color, depth=course.depth,
+                    repertoire=assumed, my_games={}, budget_s=PREFETCH_BUDGET_S,
+                    make_walk=lambda replies, a=assumed: course_walk(
+                        color, spine, course.entry_ply, a, replies, course.depth),
+                )
+                progressed = False
+                for gap in result.gaps:
+                    board = chess.Board()
+                    for uci in gap.line:
+                        board.push_uci(uci)
+                    key = board.epd()
+                    uci, _ = course_service.course_move(course, gap.line, assumed, key)
+                    if uci is None:
+                        uci = course_service.recommend(await candidates_at(board, key, None))
+                        if uci is None:
+                            continue  # no engine lines yet: next round
+                    assumed = {**assumed, key: uci}
+                    wanted.append((list(gap.line), uci))
+                    progressed = True
+                if not progressed or len(wanted) >= COURSE_EXPLAIN_MAX:
+                    break
+            added = await explanation_service.request_explanations(
+                db, color, wanted[:COURSE_EXPLAIN_MAX])
+        if added:
+            kick = getattr(app.state, "explanation_kick", None)
+            if kick is not None:
+                kick.set()
+            logger.info(f"Course {course_id}: {added} explanations queued")
+        return added
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.exception(f"Course explanations failed for user {user_id} (course {course_id})")
+        return 0
+
+
+def schedule_course_explanations(app, user_id: int, course_id: int, *,
+                                 session_factory=async_session) -> asyncio.Task | None:
+    """Queue the whole course's explanations in the background, in a slot of
+    its own (the step-by-step prefetch replaces its job on every step), one
+    job per user. Off (None) when BUILDER_PREFETCH is (as in tests)."""
+    if not settings.BUILDER_PREFETCH:
+        return None
+    jobs = getattr(app.state, "course_explain_jobs", None)
+    if jobs is None:
+        jobs = {}
+        app.state.course_explain_jobs = jobs
+    old = jobs.get(user_id)
+    if old is not None and not old.done():
+        old.cancel()
+    task = asyncio.create_task(_run_course_explanations(app, user_id, course_id,
+                                                        session_factory))
+    jobs[user_id] = task
+    return task
+
+
 def _jobs(app) -> dict[int, asyncio.Task]:
     """user_id -> prefetch task, on app.state (main.py creates it)."""
     jobs = getattr(app.state, "builder_jobs", None)

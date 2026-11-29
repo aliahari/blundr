@@ -168,6 +168,17 @@ Each of your moves shows, in the side panel:
   explanation of the position the reply reaches (your own reply's first), so it needs no
   explanation of its own.
 
+  **Why this move among the alternatives (owner, 2026-11-29, `PROMPT_VERSION` 4):** Claude is
+  given the other moves worth considering (Stockfish's cached top moves with their evals, then
+  the named lines' other moves) and "Why <your move>" says why it's chosen over one or two of them.
+
+**Explanations for the whole course (owner, 2026-11-29):** starting or resuming a course, and "go
+deeper", queue an explanation for every move the course will teach that has none yet
+(`explanation_requests`), walking all its variations with the moves the step would choose. The
+batch worker writes them at half price, usually within minutes; after "go deeper" only the new
+moves are queued, as the others are explained already. The direct calls for your next 4 moves
+stay, so the moves you are about to play don't wait for the batch.
+
   This replaces today's plan / why / pawn structure for every explanation, not only in courses:
   it's one prompt (`PROMPT_VERSION` 2). The old explanations Claude wrote are rewritten by the
   batch worker (half price) and keep showing until their replacement arrives. Owner-written text is

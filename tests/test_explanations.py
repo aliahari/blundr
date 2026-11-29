@@ -325,11 +325,13 @@ def _item(line_san, color, move_san="Bc4", uci="f1c4"):
     )
 
 
-def test_prompt_v3_fields():
+def test_prompt_v4_fields():
     # v3 (owner, 2026-11-29): their_move says why the opponent played it and what
-    # they aim for, as it's shown on the opponent's turn
-    assert PROMPT_VERSION == 3
+    # they aim for, as it's shown on the opponent's turn; v4: why this move
+    # rather than the alternatives
+    assert PROMPT_VERSION == 4
     assert "what they aim for next" in explanation_service.SYSTEM_PROMPT
+    assert "chosen over the main" in explanation_service.SYSTEM_PROMPT
     assert set(OUTPUT_SCHEMA["required"]) == {"their_move", "why_this_move", "plan"}
     assert set(OUTPUT_SCHEMA["properties"]) == {"their_move", "why_this_move", "plan"}
     assert "pawn_structure" not in explanation_service.SYSTEM_PROMPT
@@ -442,3 +444,78 @@ async def test_v1_served_until_replaced(db):
     (stored,) = await _explanations(db)
     assert stored.prompt_version == PROMPT_VERSION and stored.report_count == 3
     assert await _pending_pairs(db) == set()
+
+
+# --- v4: the alternatives; course requests; the batch's own prompt version -----
+
+def test_build_params_lists_alternatives():
+    item = _item(["e4", "e5", "Nc3", "Nf6"], "white", "f4", "f2f4")
+    item.alternatives = [("Nf3", 20, None), ("Bc4", None, "Vienna Game: Stanley Variation")]
+    text = build_params(item, "m")["messages"][0]["content"]
+    assert ("Other moves here: Nf3 (Stockfish +0.20); "
+            "Bc4 (theory: Vienna Game: Stanley Variation)") in text
+    assert "Other moves" not in build_params(_item([], "white", "e4", "e2e4"), "m")[
+        "messages"][0]["content"]
+
+
+@pytest.mark.asyncio
+async def test_alternatives_from_engine_then_theory(db, monkeypatch):
+    from app.services.engine_lines import EngineMove
+
+    key = _key("e4", "e5", "Nc3", "Nf6")
+
+    async def cached(_db, k):
+        assert k == key
+        return [EngineMove("f2f4", "f4", 30), EngineMove("g1f3", "Nf3", 10)]
+    monkeypatch.setattr(explanation_service, "cached_engine_lines", cached)
+    theory = {(key, "f1c4"): "Stanley", (key, "f2f4"): "Vienna Gambit", ("other", "a2a3"): "x"}
+    async with db() as s:
+        alts = await explanation_service.alternatives(s, key, "f2f4", theory)
+    assert alts == [("Nf3", 10, None), ("Bc4", None, "Stanley")]
+
+
+@pytest.mark.asyncio
+async def test_course_requests_queued_and_explained(db):
+    async with db() as s:
+        added = await explanation_service.request_explanations(
+            s, "white", [([], "e2e4"), (["e2e4", "e7e5"], "b1c3"), ([], "e2e4")])
+        assert added == 2
+        # Already queued: nothing more
+        assert await explanation_service.request_explanations(s, "white", [([], "e2e4")]) == 0
+        assert {(k, u) for k, u, _ in await _pending(s)} == {
+            (START, "e2e4"), (_key("e4", "e5"), "b1c3")}
+    claude = FakeClaude()
+    await run_explanation_cycle(claude, StubEngine())
+    (batch_id,) = claude.batches
+    text = claude.batches[batch_id]["requests"][1]["params"]["messages"][0]["content"]
+    assert "1. e4 e5" in text and "plays: Nc3" in text
+    claude.finish(batch_id)
+    await run_explanation_cycle(claude, StubEngine())
+    assert {(e.position_key, e.move_uci) for e in await _explanations(db)} == {
+        (START, "e2e4"), (_key("e4", "e5"), "b1c3")}
+    async with db() as s:
+        assert await _pending(s) == []
+        # Explained: not queued again (say, after "go deeper")
+        assert await explanation_service.request_explanations(
+            s, "white", [(["e2e4", "e7e5"], "b1c3")]) == 0
+
+
+@pytest.mark.asyncio
+async def test_batch_results_stamped_with_their_prompt_version(db):
+    """A batch sent with an older prompt (in flight across a version bump):
+    its results are stored as that version, so they're rewritten again."""
+    await _accept(db, "dora", LINE)
+    claude = FakeClaude()
+    await run_explanation_cycle(claude, StubEngine())
+    (batch_id,) = claude.batches
+    (batch,) = await _batches(db)
+    assert batch.prompt_version == PROMPT_VERSION
+    async with db() as s:
+        row = await s.get(type(batch), batch.id)
+        row.prompt_version = None  # sent before batches recorded it: v3
+        await s.commit()
+    claude.finish(batch_id)
+    await run_explanation_cycle(claude, StubEngine())
+    stored = await _explanations(db)
+    assert stored and all(e.prompt_version == 3 for e in stored)
+    assert len(claude.batches) == 2  # rewritten with the current prompt

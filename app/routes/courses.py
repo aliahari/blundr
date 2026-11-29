@@ -301,6 +301,8 @@ async def create_course(
                 raise
         await db.refresh(course)
 
+    # Every move the course will teach, explained ahead by the batch worker
+    builder_prefetch.schedule_course_explanations(request.app, user.id, course.id)
     repertoire = {
         r.position_key: r.move_uci for r in await _accepted_rows(db, user.id, color)
     }
@@ -519,6 +521,7 @@ async def go_deeper(
     course.depth = min(course.depth + 2, cap)
     course.finished_at = None
     await db.commit()
+    builder_prefetch.schedule_course_explanations(request.app, user.id, course.id)  # new moves
     repertoire = {
         r.position_key: r.move_uci for r in await _accepted_rows(db, user.id, course.color)
     }

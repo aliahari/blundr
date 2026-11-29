@@ -38,6 +38,7 @@ from ..db import async_session
 from ..models.db_models import (
     AnalyzedGame,
     ExplanationBatch,
+    ExplanationRequest,
     OpeningExplanation,
     OpeningName,
     RepertoireMove,
@@ -51,22 +52,24 @@ from .repertoire_service import TreeGame, build_tree, line_to, reachable
 logger = logging.getLogger(__name__)
 
 # Bump when the prompt or schema changes: the batch worker rewrites Claude's
-# explanations written with an older version (see _pending).
-PROMPT_VERSION = 3
+# explanations written with an older version (see _pending). v4: why the move
+# rather than the alternatives listed.
+PROMPT_VERSION = 4
 
 SYSTEM_PROMPT = """\
 You explain chess opening moves to a club player (rated about 1200-1800) who is building an \
 opening repertoire from their own games. You are given one position from their repertoire and \
 the move they play there, with data about it: the moves so far, the opponent's last move, the \
-opening name, whether the move is established theory, a Stockfish evaluation and main line, and \
-the replies their opponents have chosen.
+opening name, whether the move is established theory, a Stockfish evaluation and main line, the \
+other moves worth considering in the position, and the replies their opponents have chosen.
 
 Write three short parts, each one or two plain sentences, about 60 words in all:
 - their_move: why the opponent played their last move: the idea or threat behind it, and what \
 they aim for next. Describe it by what it does in this position, without giving away the \
 player's answer (it is shown before the player moves). An empty string when there is no \
 opponent move yet.
-- why_this_move: why the player's move answers it.
+- why_this_move: why the player's move answers it, and why it is chosen over the main \
+alternatives listed (name one or two and what they do less well, or why they are fine too).
 - plan: what the player aims for over the next few moves.
 
 Base what you say on the data given. Don't mention named games or players. If the position is \
@@ -106,6 +109,8 @@ class ExplanationInput:
     best_san: str | None = None
     pv_san: list[str] | None = None
     opponent_replies: list[tuple[str, int]] | None = None  # (san, games)
+    # Other moves worth considering: (san, Stockfish eval for the player or None, theory line or None)
+    alternatives: list[tuple[str, int | None, str | None]] | None = None
 
 
 def custom_id_for(position_key: str, move_uci: str) -> str:
@@ -157,6 +162,13 @@ def build_params(item: ExplanationInput, model: str) -> dict[str, Any]:
     if item.best_san:
         main = f"; its main line: {' '.join(item.pv_san)}" if item.pv_san else ""
         lines.append(f"Stockfish's best move here: {item.best_san}{main}")
+    if item.alternatives:
+        alts = "; ".join(
+            san + "".join([f" (Stockfish {_eval(cp)})" if cp is not None else "",
+                           f" (theory: {line})" if line else ""])
+            for san, cp, line in item.alternatives
+        )
+        lines.append(f"Other moves here: {alts}")
     if item.opponent_replies:
         replies = ", ".join(
             f"{san} ({n} game{'s' if n != 1 else ''})" for san, n in item.opponent_replies
@@ -238,6 +250,7 @@ async def _pending(db) -> list[tuple[str, str, str]]:
     Accepted (position, move, san) to (re)write: no explanation, owner text or
     refusal marker yet, or only Claude's from an older PROMPT_VERSION (served
     as it is until its rewrite is stored). Owner text is never rewritten.
+    Then the courses' requested moves with no explanation at all.
     """
     settled = exists().where(and_(
         OpeningExplanation.position_key == RepertoireMove.position_key,
@@ -250,7 +263,19 @@ async def _pending(db) -> list[tuple[str, str, str]]:
         .where(~settled)
         .distinct()
     )).all()
-    return [tuple(r) for r in rows]
+    out = [tuple(r) for r in rows]
+    explained = exists().where(and_(
+        OpeningExplanation.position_key == ExplanationRequest.position_key,
+        OpeningExplanation.move_uci == ExplanationRequest.move_uci,
+    ))
+    requested = (await db.execute(
+        select(ExplanationRequest.position_key, ExplanationRequest.move_uci,
+               ExplanationRequest.move_san)
+        .where(~explained).order_by(ExplanationRequest.id)
+    )).all()
+    seen = {(k, u) for k, u, _ in out}
+    out += [tuple(r) for r in requested if (r[0], r[1]) not in seen]
+    return out
 
 
 async def load_book(db) -> tuple[dict, dict]:
@@ -327,6 +352,30 @@ async def input_for_line(
     return item
 
 
+ALTERNATIVES_SHOWN = 4
+
+
+async def alternatives(db, key: str, uci: str, theory: dict) -> list[tuple[str, int | None,
+                                                                          str | None]]:
+    """The other moves worth considering at `key`: Stockfish's cached top
+    moves (eval for the side to move), then the named lines' other moves."""
+    board = chess.Board(key + " 0 1")
+    out: list[tuple[str, int | None, str | None]] = []
+    seen = {uci}
+    for move in await cached_engine_lines(db, key) or []:
+        if move.uci not in seen:
+            seen.add(move.uci)
+            out.append((move.san, move.eval_cp, theory.get((key, move.uci))))
+    for (k, u), line in theory.items():
+        if k == key and u not in seen:
+            seen.add(u)
+            try:
+                out.append((board.san(chess.Move.from_uci(u)), None, line))
+            except ValueError:
+                continue
+    return out[:ALTERNATIVES_SHOWN]
+
+
 async def load_user_games(db, user_id: int, color: str) -> list[TreeGame]:
     return [
         TreeGame(user_color=color, result=result, positions=json.loads(positions))
@@ -352,6 +401,13 @@ async def _gather_inputs(db, items, engine) -> dict[tuple[str, str], Explanation
             .order_by(RepertoireMove.id).limit(1)
         )).first()
         if owner is None:
+            # Not in a repertoire yet: a course's request, explained from its line
+            req = await db.scalar(select(ExplanationRequest).where(
+                ExplanationRequest.position_key == key, ExplanationRequest.move_uci == uci))
+            if req is not None:
+                out[(key, uci)] = await input_for_line(
+                    req.line_uci.split(), uci, san, req.color, {}, theory, names, engine)
+                out[(key, uci)].alternatives = await alternatives(db, key, uci, theory)
             continue
         user_id, color = owner
         if (user_id, color) not in per_user:
@@ -364,27 +420,30 @@ async def _gather_inputs(db, items, engine) -> dict[tuple[str, str], Explanation
         moves, parents, tree = per_user[(user_id, color)]
         item = await build_input(key, uci, san, color, moves, parents, tree, theory, names, engine)
         if item is not None:  # None: no longer reached; it'll be pruned
+            item.alternatives = await alternatives(db, key, uci, theory)
             out[(key, uci)] = item
     return out
 
 
 # --- one cycle ----------------------------------------------------------------
 
-async def _store(db, key: str, uci: str, source: str, body: dict, model: str | None) -> None:
-    """Add an explanation or marker. Claude's replaces an older Claude row in
-    place, so its id (and report_count) survive the rewrite."""
+async def _store(db, key: str, uci: str, source: str, body: dict, model: str | None,
+                 version: int = PROMPT_VERSION) -> None:
+    """Add an explanation or marker, written with prompt `version`. Claude's
+    replaces an older Claude row in place, so its id (and report_count)
+    survive the rewrite."""
     if source == "claude":
         row = await db.scalar(select(OpeningExplanation).where(
             OpeningExplanation.position_key == key, OpeningExplanation.move_uci == uci,
             OpeningExplanation.source == "claude",
         ))
         if row is not None:
-            row.body, row.model, row.prompt_version = json.dumps(body), model, PROMPT_VERSION
+            row.body, row.model, row.prompt_version = json.dumps(body), model, version
             row.updated_at = datetime.now(UTC).replace(tzinfo=None)
             return
     db.add(OpeningExplanation(
         position_key=key, move_uci=uci, source=source, body=json.dumps(body),
-        model=model, prompt_version=PROMPT_VERSION if source == "claude" else None,
+        model=model, prompt_version=version if source == "claude" else None,
     ))
 
 
@@ -445,6 +504,7 @@ async def explain_now(db, claude: ClaudeClient | None, color: str, line: list[st
     theory, names = await load_book(db)
     san = board.san(chess.Move.from_uci(move_uci))
     item = await input_for_line(line, move_uci, san, color, {}, theory, names, engine=None)
+    item.alternatives = await alternatives(db, key, move_uci, theory)
     engine_moves = await cached_engine_lines(db, key)
     if engine_moves:
         item.eval_before_cp, item.best_san = engine_moves[0].eval_cp, engine_moves[0].san
@@ -545,7 +605,10 @@ async def run_explanation_cycle(claude: ClaudeClient | None, engine=None) -> dic
                     if parsed is None:
                         retry.append(item)
                     else:
-                        await _store(db, item[0], item[1], "claude", parsed, batch.model)
+                        # The prompt the batch was sent with: a batch in flight across a
+                        # version bump is rewritten again (before v4 batches didn't record it)
+                        await _store(db, item[0], item[1], "claude", parsed, batch.model,
+                                     batch.prompt_version or 3)
                         summary["stored"] += 1
                 if retry:
                     inputs = await _gather_inputs(db, retry, await get_engine())
@@ -582,7 +645,8 @@ async def run_explanation_cycle(claude: ClaudeClient | None, engine=None) -> dic
                 for (k, u), item in inputs.items()
             ]
             batch_id = await claude.create_batch(requests)
-            db.add(ExplanationBatch(batch_id=batch_id, model=model, status="in_progress"))
+            db.add(ExplanationBatch(batch_id=batch_id, model=model, status="in_progress",
+                                    prompt_version=PROMPT_VERSION))
             await db.commit()
             summary["submitted"] = len(requests)
             logger.info(f"Explanation batch {batch_id}: {len(requests)} positions ({model})")
@@ -669,3 +733,31 @@ async def their_move_at(db, position_key: str, prefer_uci: str | None) -> str | 
     rank = {source: i for i, source in enumerate(SOURCE_PREFERENCE)}
     rows = sorted(rows, key=lambda r: (r.move_uci != prefer_uci, rank[r.source], r.id))
     return next((text for row in rows if (text := _their_move(row))), None)
+
+
+async def request_explanations(db, color: str, items: list[tuple[list[str], str]]) -> int:
+    """Queue (line, move) pairs (uci from the start, `color` to move) for the
+    batch worker, skipping moves already explained (or refused) or queued.
+    Commits; returns how many were added."""
+    added = 0
+    for line, uci in items:
+        board = chess.Board()
+        for move in line:
+            board.push_uci(move)
+        key = board.epd()
+        done = await db.scalar(select(OpeningExplanation.id).where(
+            OpeningExplanation.position_key == key, OpeningExplanation.move_uci == uci).limit(1))
+        queued = await db.scalar(select(ExplanationRequest.id).where(
+            ExplanationRequest.position_key == key, ExplanationRequest.move_uci == uci))
+        if done is not None or queued is not None:
+            continue
+        db.add(ExplanationRequest(
+            position_key=key, move_uci=uci, move_san=board.san(chess.Move.from_uci(uci)),
+            color=color, line_uci=" ".join(line)))
+        added += 1
+    try:
+        await db.commit()
+    except IntegrityError:  # queued meanwhile by another course's job
+        await db.rollback()
+        return 0
+    return added
