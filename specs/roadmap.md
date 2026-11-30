@@ -94,7 +94,15 @@ over a month of use.
 
 ---
 
-## Phase 3 — Tactics themes
+## Phase 3 — Tactics
+
+**Spec:** [features/03-tactics](features/03-tactics/requirements.md)
+
+**Reframed 2026-11-30 (owner):** tactics replace blunder training. Every flagged mistake is a
+tactic you **missed** (yours to play) or **allowed** (theirs), filed under a theme, with "hanging
+piece" one theme among fork, pin and the rest; missed tactics count even when already winning.
+Detection runs our own rules (licence stays MIT). Shipped as three features: the tactics trainer,
+then practice by theme with fill-in puzzles, then Woodpecker.
 
 **Goal:** turn individual tactical blunders into named patterns ("you keep missing back-rank
 mates") and train the player's weakest themes.
