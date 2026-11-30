@@ -29,6 +29,7 @@ LICHESS_TO_KEY = {
     "pin": "pin",
     "skewer": "skewer",
     "discoveredAttack": "discovered_attack",
+    "discoveredCheck": "discovered_attack",  # R2.1: discovered attack incl. discovered check
     "doubleCheck": "double_check",
     "backRankMate": "back_rank_mate",
     "mateIn1": "mate",
@@ -48,8 +49,20 @@ LICHESS_TO_KEY = {
     "quietMove": "quiet_move",
 }
 
-# The themes this task implements (Task 5 adds the rest).
-IMPLEMENTED = ("hanging_piece", "fork", "mate", "back_rank_mate", "promotion")
+# The themes with a rule (Task 5b adds the seven motifs).
+IMPLEMENTED = (
+    "hanging_piece",
+    "fork",
+    "mate",
+    "back_rank_mate",
+    "promotion",
+    "pin",
+    "skewer",
+    "discovered_attack",
+    "double_check",
+    "trapped_piece",
+    "removing_defender",
+)
 
 
 def _themes(fen: str, ucis: list[str], winner: chess.Color = chess.WHITE) -> list[ThemeHit]:
@@ -171,6 +184,50 @@ def test_fork_whose_forker_is_taken_is_not_a_fork():
     # Nc7+ hits king and rook, but Rxc7 takes the knight before it wins anything.
     hits = _themes("r3k3/8/8/1N6/8/8/2r5/4K3 w - - 0 1", ["b5c7", "c2c7", "e1d1"])
     assert "fork" not in [h.theme for h in hits]
+
+
+def test_pin_explanation():
+    # Re1 pins the knight to the king; f4 attacks it and fxe5 wins it.
+    hits = _themes(
+        "4k3/7p/8/4n3/8/8/5P2/K2R4 w - - 0 1", ["d1e1", "h7h6", "f2f4", "h6h5", "f4e5"]
+    )
+    assert hits[0] == ThemeHit("pin", "Re1 pins the knight to the king")
+
+
+def test_pin_by_a_pinned_recapturer():
+    # Ne5+ hits king and rook; e5 is safe only because Rf2 pins the f6 bishop: a pin, not a fork.
+    hits = _themes("8/5k2/5b2/8/2N3r1/1K6/5R2/8 w - - 0 1", ["c4e5", "f7e7", "e5g4"])
+    assert [h.theme for h in hits] == ["pin"]
+    assert hits[0].explanation == "Ne5 exploits the pinned bishop"
+
+
+def test_skewer_explanation():
+    # Rh7+ drives the king off the seventh rank and takes the rook behind it.
+    hits = _themes("8/1r2k3/8/8/8/8/8/2K4R w - - 0 1", ["h1h7", "e7d6", "h7b7"])
+    assert hits[0] == ThemeHit("skewer", "Rh7 skewers the king and the rook")
+
+
+def test_discovered_check_explanation():
+    # Nc6 uncovers check from the e1 rook and takes the queen next.
+    hits = _themes("3qk3/8/8/4N3/8/8/8/4R2K w - - 0 1", ["e5c6", "e8f7", "c6d8"])
+    assert hits[0] == ThemeHit("discovered_attack", "Nc6 uncovers check from the rook")
+
+
+def test_double_check_explanation():
+    hits = _themes("4k3/8/8/8/4N3/8/8/4R2K w - - 0 1", ["e4f6", "e8f7"])
+    assert hits[0] == ThemeHit("double_check", "Nf6 gives double check with the knight and the rook")
+
+
+def test_trapped_piece_explanation():
+    # The a2 bishop has nowhere to go: Kb2 attacks it and takes it.
+    hits = _themes("8/8/4k3/8/8/1P6/b1P5/2K5 w - - 0 1", ["c1b2", "e6e5", "b2a2"])
+    assert hits[0] == ThemeHit("trapped_piece", "Kb2 wins the trapped bishop")
+
+
+def test_removing_defender_explanation():
+    # Bxf6 removes the knight that defended the d5 bishop; Qxd5 takes it.
+    hits = _themes("6k1/6p1/5n2/3b2B1/8/8/8/3Q2K1 w - - 0 1", ["g5f6", "g7f6", "d1d5"])
+    assert hits[0] == ThemeHit("removing_defender", "Bxf6 removes the defender of the bishop")
 
 
 def test_quiet_move_has_no_theme():

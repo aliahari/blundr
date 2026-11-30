@@ -274,6 +274,293 @@ def _wins_one(line: _Line, ply: int, targets: dict[chess.Square, chess.PieceType
     return False
 
 
+_SLIDERS = (chess.BISHOP, chess.ROOK, chess.QUEEN)
+
+
+def _behind(board: chess.Board, slider: chess.Square, front: chess.Square) -> chess.Square | None:
+    """The first occupied square past ``front`` on the line from ``slider`` through it."""
+    if not chess.ray(slider, front):
+        return None
+    df = chess.square_file(front) - chess.square_file(slider)
+    dr = chess.square_rank(front) - chess.square_rank(slider)
+    step_f, step_r = (df > 0) - (df < 0), (dr > 0) - (dr < 0)
+    f, r = chess.square_file(front) + step_f, chess.square_rank(front) + step_r
+    while 0 <= f <= 7 and 0 <= r <= 7:
+        sq = chess.square(f, r)
+        if board.piece_at(sq) is not None:
+            return sq
+        f, r = f + step_f, r + step_r
+    return None
+
+
+def _gain(line: _Line) -> int:
+    """Material the winner is up at the end of the line compared with its start."""
+    return material_balance(line.final, line.winner) - material_balance(line.boards[0], line.winner)
+
+
+def _double_check(line: _Line) -> str | None:
+    """Double check: a winner move after which two pieces give check at once (the moved piece
+    and the one it uncovers), so the king must move."""
+    for ply in line.winner_plies():
+        after = line.boards[ply + 1]
+        checkers = list(after.checkers())
+        if len(checkers) >= 2:
+            moved = line.moves[ply].to_square
+            checkers.sort(key=lambda sq: sq != moved)
+            types = [after.piece_type_at(sq) for sq in checkers]
+            return f"{line.sans[ply]} gives double check with {_pieces_phrase(types)}"
+    return None
+
+
+def _discovered_attack(line: _Line) -> str | None:
+    """Discovered attack: a winner piece moves off a line and uncovers an attack by the slider
+    behind it, on the king (discovered check) or on a piece worth at least a minor, and the
+    line cashes in: after a discovered check the winner ends up ahead in material or mates;
+    after a discovered attack the uncovered slider takes the piece it attacks."""
+    for ply in line.winner_plies():
+        before, move, after = line.boards[ply], line.moves[ply], line.boards[ply + 1]
+        if len(after.checkers()) > 1:
+            continue  # a double check
+        for slider in chess.SquareSet(after.occupied_co[line.winner]):
+            slider_type = after.piece_type_at(slider)
+            if slider == move.to_square or slider_type not in _SLIDERS:
+                continue
+            for target in after.attacks(slider):
+                piece = after.piece_at(target)
+                if piece is None or piece.color != line.loser:
+                    continue
+                if move.from_square not in chess.SquareSet(chess.between(slider, target)):
+                    continue
+                if target in before.attacks(slider):
+                    continue
+                if piece.piece_type == chess.KING:
+                    if line.mate_in is not None or _gain(line) >= 2:
+                        return f"{line.sans[ply]} uncovers check from the {_name(slider_type)}"
+                elif PIECE_VALUES[piece.piece_type] >= 3 and _slider_takes(line, ply, slider, target):
+                    return (
+                        f"{line.sans[ply]} uncovers the {_name(slider_type)}'s attack on the "
+                        f"{_name(piece.piece_type)}"
+                    )
+    return None
+
+
+def _slider_takes(line: _Line, ply: int, slider: chess.Square, target: chess.Square) -> bool:
+    """Whether the winner piece on ``slider`` later captures on ``target`` (before moving)."""
+    for later in range(ply + 2, len(line.moves), 2):
+        move = line.moves[later]
+        if move.from_square == slider:
+            return move.to_square == target and line.boards[later].piece_at(target) is not None
+    return False
+
+
+def _pins(board: chess.Board, color: chess.Color) -> list[tuple[chess.Square, chess.Square]]:
+    """(slider, pinned) for every ``color`` slider pinning an enemy piece to its king."""
+    found = []
+    for slider in chess.SquareSet(board.occupied_co[color]):
+        if board.piece_type_at(slider) not in _SLIDERS:
+            continue
+        for front in board.attacks(slider):
+            piece = board.piece_at(front)
+            if piece is None or piece.color == color or piece.piece_type == chess.KING:
+                continue
+            back = _behind(board, slider, front)
+            if back is not None and board.piece_at(back) == chess.Piece(chess.KING, not color):
+                found.append((slider, front))
+    return found
+
+
+def _pin(line: _Line) -> str | None:
+    """Pin: a loser piece cannot move off the line between a winner slider and its own king,
+    and the line exploits it. Either a winner slider moves to pin a piece worth at least a
+    minor, and the winner later takes that piece where it stands and keeps it (it isn't taken
+    back); or a winner piece goes to a square where only a pinned piece could take it.
+    Pins to a piece other than the king are not tagged (Lichess rarely calls them pins)."""
+    if _gain(line) <= 0:
+        return None
+    for ply in line.winner_plies():
+        if _skewer_at(line, ply) is not None:
+            continue  # the move skewers: the more valuable piece is in front
+        move, after = line.moves[ply], line.boards[ply + 1]
+        for slider, pinned in _pins(after, line.winner):
+            pinned_type = after.piece_type_at(pinned)
+            if slider != move.to_square or PIECE_VALUES[pinned_type] < 3:
+                continue
+            if _taken_where_it_stands(line, ply, pinned):
+                return f"{line.sans[ply]} pins the {_name(pinned_type)} to the king"
+        if _relies_on_pin(line, ply):
+            pinned_types = [
+                after.piece_type_at(a)
+                for a in after.attackers(line.loser, move.to_square)
+                if after.is_pinned(line.loser, a)
+            ]
+            return f"{line.sans[ply]} exploits the pinned {_name(pinned_types[0])}"
+    return None
+
+
+def _taken_where_it_stands(line: _Line, ply: int, square: chess.Square) -> bool:
+    """Whether the winner later captures the loser piece on ``square`` without it moving, and
+    keeps it: the loser doesn't take back on that square."""
+    for later in range(ply + 1, len(line.moves)):
+        move = line.moves[later]
+        if later % 2 == 1:
+            if move.from_square == square:
+                return False
+        elif move.to_square == square:
+            return not _recaptured(line, later)
+    return False
+
+
+def _recaptured(line: _Line, ply: int) -> bool:
+    """Whether the loser's reply to the winner move at ``ply`` captures on its square."""
+    return ply + 1 < len(line.moves) and line.moves[ply + 1].to_square == line.moves[ply].to_square
+
+
+def _wins_exchange(line: _Line, ply: int) -> bool:
+    """Whether the winner's capture at ``ply`` keeps what it took: the loser cannot take the
+    capturing piece back, or it took something worth more."""
+    after = line.boards[ply + 1]
+    square = line.moves[ply].to_square
+    if not any(m.to_square == square for m in after.legal_moves):
+        return True
+    taken = line.captures(ply)
+    return taken is not None and PIECE_VALUES[taken] > PIECE_VALUES[after.piece_type_at(square)]
+
+
+def _skewer(line: _Line) -> str | None:
+    """Skewer: a winner slider moves to attack the king, or a valuable piece, with a less
+    valuable loser piece (worth at least a minor) behind it on the same line; the front piece
+    steps aside and the slider takes the one behind and keeps it (it can't be taken back, or it
+    was worth more than the slider)."""
+    for ply in line.winner_plies():
+        explanation = _skewer_at(line, ply)
+        if explanation is not None:
+            return explanation
+    return None
+
+
+def _skewer_at(line: _Line, ply: int) -> str | None:
+    """The skewer the winner move at ``ply`` makes, if any (see ``_skewer``)."""
+    if ply + 2 >= len(line.moves):
+        return None
+    move, after = line.moves[ply], line.boards[ply + 1]
+    if after.piece_type_at(move.to_square) not in _SLIDERS:
+        return None
+    reply, take = line.moves[ply + 1], line.moves[ply + 2]
+    if take.from_square != move.to_square or not _wins_exchange(line, ply + 2):
+        return None
+    for front in after.attacks(move.to_square):
+        piece = after.piece_at(front)
+        if piece is None or piece.color != line.loser or reply.from_square != front:
+            continue
+        back = _behind(after, move.to_square, front)
+        behind = after.piece_at(back) if back is not None else None
+        if behind is None or behind.color != line.loser or take.to_square != back:
+            continue
+        if PIECE_VALUES[behind.piece_type] < 3 or (
+            piece.piece_type != chess.KING
+            and PIECE_VALUES[piece.piece_type] <= PIECE_VALUES[behind.piece_type]
+        ):
+            continue
+        return (
+            f"{line.sans[ply]} skewers the {_name(piece.piece_type)} and the "
+            f"{_name(behind.piece_type)}"
+        )
+    return None
+
+
+def _lost_on(board: chess.Board, square: chess.Square, value: int, winner: chess.Color) -> bool:
+    """Whether a loser piece worth ``value`` on ``square`` would be lost there: attacked and
+    either undefended or attacked by something cheaper."""
+    attackers = board.attackers(winner, square)
+    if not attackers:
+        return False
+    if not board.attackers(not winner, square):
+        return True
+    return min(PIECE_VALUES[board.piece_type_at(a)] or 100 for a in attackers) < value
+
+
+def _trapped(board: chess.Board, square: chess.Square, winner: chess.Color) -> bool:
+    """Whether the loser piece on ``square`` (loser to move) is attacked, lost where it stands,
+    and every move it has lands it somewhere it is lost too."""
+    value = PIECE_VALUES[board.piece_type_at(square)]
+    if not _lost_on(board, square, value, winner) or board.is_pinned(not winner, square):
+        return False
+    for move in board.generate_pseudo_legal_moves(chess.BB_SQUARES[square]):
+        taken = board.piece_type_at(move.to_square)
+        if taken is not None and PIECE_VALUES[taken] >= value:
+            return False
+        board.push(move)
+        lost = _lost_on(board, move.to_square, value, winner)
+        board.pop()
+        if not lost:
+            return False
+    return True
+
+
+def _trapped_piece(line: _Line) -> str | None:
+    """Trapped piece: after a winner move a loser piece worth at least a minor is attacked and
+    has no safe square (where it stands and wherever it can go, it is lost), and the winner
+    takes it later in the line."""
+    for ply in line.winner_plies():
+        after = line.boards[ply + 1].copy(stack=False)
+        if after.is_check():
+            continue  # the check, not the trap, is what wins
+        for square in chess.SquareSet(after.occupied_co[line.loser]):
+            piece_type = after.piece_type_at(square)
+            if PIECE_VALUES[piece_type] < 3 or not _trapped(after, square, line.winner):
+                continue
+            if _taken_later(line, ply, square):
+                return f"{line.sans[ply]} wins the trapped {_name(piece_type)}"
+    return None
+
+
+def _taken_later(line: _Line, ply: int, square: chess.Square) -> bool:
+    """Whether the loser piece on ``square`` after ``ply`` is captured by the winner later,
+    following it as it moves."""
+    for later in range(ply + 1, len(line.moves)):
+        move = line.moves[later]
+        if later % 2 == 1:
+            if move.from_square == square:
+                square = move.to_square
+        elif move.to_square == square:
+            return True
+    return False
+
+
+def _removing_defender(line: _Line) -> str | None:
+    """Removing the defender: a winner move captures, without check, a loser piece that
+    defended another loser piece worth at least a minor which the winner attacks; with its
+    defender gone (the target is no longer defended), the winner takes that piece on its next
+    move and comes out ahead in material. A capture with check is not it: the check forces the
+    reply, which makes it an in-between move."""
+    for ply in line.winner_plies():
+        if ply + 2 >= len(line.moves):
+            break
+        before, move = line.boards[ply], line.moves[ply]
+        defender = before.piece_type_at(move.to_square)
+        if defender is None or defender == chess.KING:
+            continue
+        take = line.moves[ply + 2]
+        target = take.to_square
+        guarded = before.piece_at(target)
+        if guarded is None or guarded.color != line.loser or target == move.to_square:
+            continue
+        if PIECE_VALUES[guarded.piece_type] < 3 or line.boards[ply + 2].piece_at(target) != guarded:
+            continue
+        if target not in before.attacks(move.to_square):
+            continue  # it didn't defend the target
+        if line.boards[ply + 1].is_check():
+            continue  # a capture with check forces the reply: an in-between move
+        if not before.is_attacked_by(line.winner, target):
+            continue
+        if line.boards[ply + 2].attackers(line.loser, target):
+            continue  # still defended
+        if _gain(line) <= 0:
+            continue
+        return f"{line.sans[ply]} removes the defender of the {_name(guarded.piece_type)}"
+    return None
+
+
 def _promotion(line: _Line) -> str | None:
     """Promotion: a winner move in the line promotes a pawn."""
     for ply in line.winner_plies():
@@ -312,7 +599,13 @@ def _hanging_piece(line: _Line) -> str | None:
 _RULES: dict[str, Callable[[_Line], str | None]] = {
     "back_rank_mate": _back_rank_mate,
     "mate": _mate,
+    "double_check": _double_check,
+    "discovered_attack": _discovered_attack,
     "fork": _fork,
+    "skewer": _skewer,
+    "pin": _pin,
+    "removing_defender": _removing_defender,
+    "trapped_piece": _trapped_piece,
     "promotion": _promotion,
 }
 
