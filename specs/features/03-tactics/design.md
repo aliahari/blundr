@@ -113,8 +113,11 @@ function per theme reading the line with python-chess (attacks, pins, `is_attack
 - **discovered attack / double check**, **back-rank mate**, **mate** (≤ 5 winner moves),
   **promotion**, **trapped piece**, **removing the defender** — same pattern, each with its own
   definition written in the function's docstring.
+- **deflection, attraction, clearance, interference, intermezzo, x-ray attack, quiet move**
+  (added 2026-11-30) — likewise, each defined in its docstring from the motif's meaning. These
+  are the hardest to tag precisely; any that miss the gate stay in `DISABLED_THEMES`.
 
-**Precision gate (R2.2).** `tests/fixtures/lichess_puzzles_sample.csv`: ~2,000 puzzles from the
+**Precision gate (R2.2).** `tests/fixtures/lichess_puzzles_sample.csv`: ~3,000 puzzles from the
 CC0 Lichess puzzle DB, stratified by theme, committed (with source and licence noted in the file
 header). `tests/test_tactic_themes.py` runs every rule on them and asserts per-theme precision ≥
 0.90 against Lichess's labels. A theme below that is listed in `DISABLED_THEMES` and never

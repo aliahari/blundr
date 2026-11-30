@@ -46,6 +46,13 @@ THEME_MAP = {
     "promotion": "promotion",
     "trappedPiece": "trapped_piece",
     "capturingDefender": "removing_defender",
+    "deflection": "deflection",
+    "attraction": "attraction",
+    "clearance": "clearance",
+    "interference": "interference",
+    "intermezzo": "intermezzo",
+    "xRayAttack": "x_ray_attack",
+    "quietMove": "quiet_move",
 }
 KEYS = sorted(set(THEME_MAP.values()))
 OUT_COLUMNS = ["PuzzleId", "FEN", "Moves", "Rating", "Themes"]
