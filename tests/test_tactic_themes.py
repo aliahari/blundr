@@ -1,0 +1,173 @@
+"""Theme rules (specs/features/03-tactics/design.md D4, requirements R2).
+
+Hand-built positions check each rule and its explanation; the precision gate runs every rule on
+the committed Lichess puzzle sample and asserts ≥ 0.90 precision against Lichess's own labels.
+"""
+
+import csv
+from functools import lru_cache
+from pathlib import Path
+
+import chess
+import pytest
+
+from app.services.tactic_themes import (
+    DISABLED_THEMES,
+    THEMES,
+    ThemeHit,
+    material_balance,
+    tag,
+)
+
+SAMPLE = Path(__file__).parent / "fixtures" / "lichess_puzzles_sample.csv"
+PRECISION_BAR = 0.90
+
+# Lichess theme name -> our theme key. Only the themes we tag; the rest are ignored.
+LICHESS_TO_KEY = {
+    "hangingPiece": "hanging_piece",
+    "fork": "fork",
+    "pin": "pin",
+    "skewer": "skewer",
+    "discoveredAttack": "discovered_attack",
+    "doubleCheck": "double_check",
+    "backRankMate": "back_rank_mate",
+    "mateIn1": "mate",
+    "mateIn2": "mate",
+    "mateIn3": "mate",
+    "mateIn4": "mate",
+    "mateIn5": "mate",
+    "promotion": "promotion",
+    "trappedPiece": "trapped_piece",
+    "capturingDefender": "removing_defender",
+}
+
+# The themes this task implements (Task 5 adds the rest).
+IMPLEMENTED = ("hanging_piece", "fork", "mate", "back_rank_mate", "promotion")
+
+
+def _themes(fen: str, ucis: list[str], winner: chess.Color = chess.WHITE) -> list[ThemeHit]:
+    return tag(chess.Board(fen), [chess.Move.from_uci(u) for u in ucis], winner)
+
+
+# --- hand-built positions -------------------------------------------------------------------
+
+
+def test_theme_keys():
+    assert set(THEMES) == set(LICHESS_TO_KEY.values())
+    assert len(THEMES) == 11
+    assert DISABLED_THEMES <= set(THEMES)
+
+
+def test_material_balance():
+    assert material_balance(chess.Board(), chess.WHITE) == 0
+    board = chess.Board("4k3/8/8/3n4/8/8/8/3QK3 w - - 0 1")
+    assert material_balance(board, chess.WHITE) == 6
+    assert material_balance(board, chess.BLACK) == -6
+
+
+def test_fork_explanation():
+    hits = _themes("3q3k/6pp/8/6N1/8/8/6PP/6K1 w - - 0 1", ["g5f7", "h8g8", "f7d8"])
+    assert hits[0] == ThemeHit("fork", "Nf7 forks the king and the queen")
+
+
+def test_fork_of_two_like_pieces_explanation():
+    # Nd5 hits both rooks; the c7 one is taken.
+    hits = _themes("4k3/2r1r3/8/8/8/2N5/8/K7 w - - 0 1", ["c3d5", "e7e6", "d5c7"])
+    assert hits[0] == ThemeHit("fork", "Nd5 forks both rooks")
+
+
+def test_back_rank_mate_in_two_explanation():
+    hits = _themes("3r2k1/5ppp/8/8/8/8/4RPPP/4R1K1 w - - 0 1", ["e2e8", "d8e8", "e1e8"])
+    assert hits[0] == ThemeHit("back_rank_mate", "Re8 forces a back-rank mate in 2")
+
+
+def test_hanging_piece_explanation():
+    hits = _themes("4k3/8/8/3n4/8/8/8/3QK3 w - - 0 1", ["d1d5"])
+    assert hits == [ThemeHit("hanging_piece", "Qxd5 takes the undefended knight")]
+
+
+def test_hanging_piece_excludes_fork():
+    # Nxd6+ takes a loose bishop and forks the king and the rook.
+    hits = _themes("4k3/1r6/3b4/8/2N5/8/8/4K3 w - - 0 1", ["c4d6", "e8d7", "d6b7"])
+    assert [h.theme for h in hits] == ["fork"]
+
+
+def test_no_hanging_piece_when_defended_by_more_valuable():
+    # Qxd5 takes a knight the e6 pawn defends: not hanging.
+    hits = _themes("4k3/8/4p3/3n4/8/8/8/3QK3 w - - 0 1", ["d1d5"])
+    assert hits == []
+
+
+def test_mate_explanation():
+    hits = _themes("8/8/8/8/8/6Q1/5K2/7k w - - 0 1", ["g3g2"])
+    assert hits == [ThemeHit("mate", "Qg2 mates")]
+
+
+def test_mate_in_two_explanation():
+    # Qf1+ Kh2 Qg2#: two winner moves, off the back rank.
+    hits = _themes("8/8/8/8/8/5K2/4Q3/7k w - - 0 1", ["e2f1", "h1h2", "f1g2"])
+    assert hits[0] == ThemeHit("mate", "Qf1 forces mate in 2")
+
+
+def test_back_rank_mate_explanation():
+    hits = _themes("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", ["a1a8"])
+    assert hits[0] == ThemeHit("back_rank_mate", "Ra8 mates on the back rank")
+    assert "mate" not in [h.theme for h in hits]
+
+
+def test_back_rank_mate_for_black():
+    hits = _themes("r5k1/8/8/8/8/8/5PPP/6K1 b - - 0 1", ["a8a1"], winner=chess.BLACK)
+    assert hits[0] == ThemeHit("back_rank_mate", "Ra1 mates on the back rank")
+
+
+def test_promotion_line():
+    hits = _themes("8/4P1k1/8/8/8/8/8/K7 w - - 0 1", ["e7e8q"])
+    assert hits == [ThemeHit("promotion", "e8=Q promotes to a queen")]
+
+
+def test_quiet_move_has_no_theme():
+    assert _themes(chess.STARTING_FEN, ["e2e4"]) == []
+
+
+def test_disabled_themes_never_returned(monkeypatch):
+    import app.services.tactic_themes as tt
+
+    monkeypatch.setattr(tt, "DISABLED_THEMES", frozenset({"promotion"}))
+    assert _themes("8/4P1k1/8/8/8/8/8/K7 w - - 0 1", ["e7e8q"]) == []
+
+
+# --- precision gate on the Lichess sample ----------------------------------------------------
+
+
+@lru_cache(maxsize=1)
+def _sample_results() -> tuple[tuple[frozenset[str], frozenset[str]], ...]:
+    """(labels, tagged) per sample row. Board = FEN after Moves[0]; the solver is to move."""
+    rows = []
+    with SAMPLE.open() as f:
+        lines = (ln for ln in f if not ln.startswith("#"))
+        for row in csv.DictReader(lines):
+            board = chess.Board(row["FEN"])
+            moves = [chess.Move.from_uci(u) for u in row["Moves"].split()]
+            board.push(moves[0])
+            labels = frozenset(
+                LICHESS_TO_KEY[t] for t in row["Themes"].split() if t in LICHESS_TO_KEY
+            )
+            tagged = frozenset(h.theme for h in tag(board, moves[1:], board.turn))
+            rows.append((labels, tagged))
+    return tuple(rows)
+
+
+@pytest.mark.parametrize("theme", IMPLEMENTED)
+def test_precision(theme):
+    rows = _sample_results()
+    hits = [labels for labels, tagged in rows if theme in tagged]
+    labelled = sum(1 for labels, _ in rows if theme in labels)
+    if theme in DISABLED_THEMES:
+        assert hits == []
+        return
+    assert hits, f"{theme} never fires on the sample"
+    correct = sum(1 for labels in hits if theme in labels)
+    precision = correct / len(hits)
+    recall = correct / labelled if labelled else 0.0
+    print(f"{theme}: precision {precision:.3f} ({correct}/{len(hits)}), recall {recall:.3f}")
+    assert precision >= PRECISION_BAR
