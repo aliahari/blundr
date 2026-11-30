@@ -5,17 +5,25 @@ asks Stockfish (depth ``TACTICS_DEPTH``) whether there is a tactic behind it:
 
 - **Tactic line.** From the position the user faced with the best move (missed / found), or
   from the position after the played move (allowed, the opponent to move), the line follows the
-  engine's principal variation until the material settles (see ``_settled``), at most
-  ``TACTICS_MAX_PLIES`` plies, or the game ends. Trailing loser plies are dropped, so a line
-  always ends with the winner's move (as a puzzle does).
+  engine's principal variation until the material settles with the winner ahead (see
+  ``_settled``), at most ``TACTICS_MAX_PLIES`` plies, or the game ends. A line may end on a
+  loser ply (auto-played in the UI); everything below reads the whole line.
 - **Is it a tactic?** The winner's material (P1 N3 B3 R5 Q9) at the end of the line minus at
-  the start is ≥ 2, or the line ends with the loser mated.
+  the start is ≥ 2, or the line ends with the loser mated; never when it ends in stalemate.
 - **Accepted moves per winner step** (R3.3): of the ``multipv=3`` moves at that step, those
   within ``TACTICS_ACCEPT_CP`` of the best (from the mover's side), or still mating when the
   best mates. All 3 qualify → re-run with ``multipv=5``; all 5 qualify → the step isn't forcing
-  and the line is cut before it.
+  and the line is cut before it (never when the best move mates).
 - **Avoid moves** (allowed only): ``multipv=5`` at the position the user faced, moves within
   ``TACTICS_ACCEPT_CP`` of the best, never the move the user played.
+- A ``found`` candidate gives a finding only when the search accepts the move the user played.
+  With no tactic either way, a gap ≥ ``TACTICS_NO_THEME_GAP_CP`` gives one ``allowed`` finding
+  with no theme whose line is the opponent's best reply alone.
+
+Cost per candidate: each winner step is one ``multipv=3`` search (two when it re-runs at 5), a
+loser ply needs a ``multipv=1`` search only when the principal variation runs out, and an
+``allowed`` finding adds one ``multipv=5`` search for the avoid moves. A gap candidate checks
+both directions, so typically 3–8 depth-18 searches; at most about 2 × 6 × 2 + 1 = 25.
 
 Themes come from ``tactic_themes.tag()``, given a board that keeps the game's move stack so the
 intermezzo rule can see the loser's previous move.
@@ -77,7 +85,10 @@ class _Line:
         return None
 
     def is_tactic(self) -> bool:
-        return bool(self.moves) and (self.mate_in() is not None or self.gain() >= TACTIC_MIN_GAIN)
+        """Mates, or nets the winner >= TACTIC_MIN_GAIN; never a line ending in stalemate."""
+        if not self.moves or self.final.is_stalemate():
+            return False
+        return self.mate_in() is not None or self.gain() >= TACTIC_MIN_GAIN
 
     def plies(self) -> list[LinePly]:
         board = self.start.copy()
@@ -118,16 +129,21 @@ def _qualifying(infos: list[dict], mover: chess.Color) -> list[str]:
     return [i["pv"][0].uci() for i in keep]
 
 
+def _mates(infos: list[dict], mover: chess.Color) -> bool:
+    return bool(infos) and (s := infos[0]["score"].pov(mover)).is_mate() and s.mate() > 0
+
+
 async def _step(engine, board: chess.Board) -> tuple[list[dict], list[str] | None]:
     """The searches at one winner step: its infos and the accepted moves, or None when the step
-    isn't forcing (5 of 5 moves qualify)."""
+    isn't forcing (5 of 5 moves qualify). A step whose best move mates is never cut: every move
+    the searches show still mating is accepted."""
     mover = board.turn
     infos = await _analyse(engine, board, 3)
     accepted = _qualifying(infos, mover)
     if len(infos) == 3 and len(accepted) == 3:
         infos = await _analyse(engine, board, 5)
         accepted = _qualifying(infos, mover)
-        if len(infos) == 5 and len(accepted) == 5:
+        if len(infos) == 5 and len(accepted) == 5 and not _mates(infos, mover):
             return infos, None
     return infos, accepted
 
@@ -157,14 +173,14 @@ def _settled(
     winner: chess.Color,
 ) -> bool:
     """The material has settled after ``move``: it was no capture, check or promotion, no piece
-    is en prise, and the material has changed since the start of the line (a quiet setup move,
-    a pin or a threat before anything is won doesn't end the line; the non-forcing cut and
-    TACTICS_MAX_PLIES bound those)."""
+    is en prise, and the winner is ahead of where the line started. While the winner's gain is
+    still <= 0 (a quiet setup move, a pin, a threat, a sacrifice not yet paid back) the line goes
+    on; the non-forcing cut, the game's end and TACTICS_MAX_PLIES bound it."""
     if before.is_capture(move) or move.promotion or after.is_check():
         return False
     if _en_prise(after):
         return False
-    return material_balance(after, winner) != start_balance
+    return material_balance(after, winner) > start_balance
 
 
 async def _build_line(
@@ -173,7 +189,9 @@ async def _build_line(
     """Follow the engine's line from ``start`` (the winner to move). ``first``, when given, is
     the winner's first move: it is used when the step accepts it; if the deeper search rates it
     worse than TACTICS_ACCEPT_CP below its best move, the line follows the search's best move
-    instead. Returns the line and the first step's infos."""
+    instead (callers that need ``first`` check ``line.moves[0]``). The line may end on a loser
+    ply (the UI auto-plays those); gain, mate and themes are read from the whole line. Returns
+    the line and the first step's infos."""
     board = start.copy()
     start_balance = material_balance(start, winner)
     moves: list[chess.Move] = []
@@ -208,9 +226,6 @@ async def _build_line(
         if _settled(before, move, board, start_balance, winner):
             break
 
-    while moves and len(moves) % 2 == 0:  # end on the winner's move
-        moves.pop()
-        accepted.pop()
     return _Line(start.copy(), moves, accepted, winner), first_infos
 
 
@@ -286,7 +301,7 @@ async def check_candidate(
 
     if cand.kind == "found":
         line, _ = await _build_line(engine, board_before, user_color, played_uci)
-        if line.is_tactic():
+        if line.moves and line.moves[0].uci() == played_uci and line.is_tactic():
             findings.append(_finding(line, "found", user_color, gap, None))
         return findings
 
@@ -302,13 +317,13 @@ async def check_candidate(
     if allowed.is_tactic():
         avoid = await _avoid_moves(engine, board_before, played_uci)
         findings.append(_finding(allowed, "allowed", user_color, gap, avoid))
-    elif not findings and gap >= settings.TACTICS_NO_THEME_GAP_CP:
-        if not allowed.moves and first_infos:
-            # The first step wasn't forcing: show the opponent's best move alone.
-            best = first_infos[0]["pv"][0]
-            allowed = _Line(
-                after.copy(), [best], [_qualifying(first_infos, after.turn)], not user_color
-            )
+    elif not findings and gap >= settings.TACTICS_NO_THEME_GAP_CP and first_infos:
+        # A positional drop is trained as "spot the one good move": the opponent's best reply
+        # alone, with the moves as good as it.
+        best = first_infos[0]["pv"][0]
+        allowed = _Line(
+            after.copy(), [best], [_qualifying(first_infos, after.turn)], not user_color
+        )
         if allowed.moves:
             avoid = await _avoid_moves(engine, board_before, played_uci)
             findings.append(_finding(allowed, "allowed", user_color, gap, avoid))
