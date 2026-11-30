@@ -723,3 +723,51 @@ async def test_batch_prompt_version_column_added(temp_engine, tmp_path):
                 == await _describe(fresh, "explanation_batches"))
     finally:
         await fresh.dispose()
+
+
+@pytest.mark.asyncio
+async def test_migration_adds_tactic_columns(temp_engine, tmp_path):
+    """Phase 3: tactic_id, tactics_version and ux_review_cards_tactic reach old databases."""
+    seeded = await _build_old_schema_db(temp_engine)
+    # The harness builds the other tables from the current model; take the
+    # Phase 3 additions back off (review_cards already has the old DDL).
+    async with temp_engine.begin() as conn:
+        await conn.exec_driver_sql("DROP TABLE tactics")
+        await conn.exec_driver_sql("ALTER TABLE analyzed_games DROP COLUMN tactics_version")
+        counts_before = (
+            (await conn.exec_driver_sql("SELECT COUNT(*) FROM review_cards")).scalar(),
+            (await conn.exec_driver_sql("SELECT COUNT(*) FROM analyzed_games")).scalar(),
+        )
+    assert counts_before[0] == seeded["card_count"]
+
+    await app_db.create_tables()
+    await app_db.create_tables()  # idempotent
+
+    async with temp_engine.connect() as conn:
+        card_cols = {r[1] for r in (await conn.exec_driver_sql(
+            "PRAGMA table_info(review_cards)")).fetchall()}
+        game_cols = {r[1] for r in (await conn.exec_driver_sql(
+            "PRAGMA table_info(analyzed_games)")).fetchall()}
+        indexes = {r[1] for r in (await conn.exec_driver_sql(
+            "PRAGMA index_list(review_cards)")).fetchall()}
+        counts_after = (
+            (await conn.exec_driver_sql("SELECT COUNT(*) FROM review_cards")).scalar(),
+            (await conn.exec_driver_sql("SELECT COUNT(*) FROM analyzed_games")).scalar(),
+        )
+        tactics = (await conn.exec_driver_sql("SELECT COUNT(*) FROM tactics")).scalar()
+        versions = (await conn.exec_driver_sql(
+            "SELECT tactics_version FROM analyzed_games")).fetchall()
+    assert "tactic_id" in card_cols and "tactics_version" in game_cols
+    assert "ux_review_cards_tactic" in indexes
+    assert counts_after == counts_before
+    assert tactics == 0
+    assert all(v == (None,) for v in versions)
+
+    fresh = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'fresh5.db'}")
+    async with fresh.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    try:
+        for table in ("review_cards", "analyzed_games", "tactics"):
+            assert await _describe(temp_engine, table) == await _describe(fresh, table), table
+    finally:
+        await fresh.dispose()

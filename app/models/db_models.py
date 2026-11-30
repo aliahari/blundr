@@ -117,6 +117,9 @@ class AnalyzedGame(Base):
     # How many plies the game followed the repertoire, whether or not it
     # left it (the repertoire-depth chart, R7.2). Set when it's checked.
     repertoire_plies: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # The tactics detector version this game was last checked with (Phase 3);
+    # NULL = never checked.
+    tactics_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     user: Mapped[User] = relationship(back_populates="games")
     blunders: Mapped[list["Blunder"]] = relationship(back_populates="game", cascade="all, delete-orphan")
@@ -162,6 +165,44 @@ class Blunder(Base):
     cards: Mapped[list["ReviewCard"]] = relationship(back_populates="blunder", cascade="all, delete-orphan")
 
 
+class Tactic(Base):
+    """
+    A tactical moment on one of the user's moves (specs/features/03-tactics, D1).
+    `outcome`: "missed" (a winning tactic was there), "allowed" (the move let the
+    opponent have one) or "found" (the user played it; no cards). JSON columns
+    hold text: `line` the solution (D3), `avoid_moves` UCIs accepted for the
+    "avoid" card (allowed only), `themes` theme keys ([] = no clear theme).
+    """
+
+    __tablename__ = "tactics"
+    __table_args__ = (UniqueConstraint("game_id", "ply", "outcome"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    game_id: Mapped[int] = mapped_column(ForeignKey("analyzed_games.id"), index=True)
+    ply: Mapped[int] = mapped_column(Integer)  # the user's move, 1-based like Blunder.ply
+    outcome: Mapped[str] = mapped_column(String(10))  # "missed" | "allowed" | "found"
+    fen_before: Mapped[str] = mapped_column(Text)  # position the user faced
+    played_uci: Mapped[str] = mapped_column(String(8))
+    played_san: Mapped[str] = mapped_column(String(12))
+    best_uci: Mapped[str] = mapped_column(String(8))
+    best_san: Mapped[str] = mapped_column(String(12))
+    eval_best_cp: Mapped[int] = mapped_column(Integer)  # user's side, clamped +-1000 (mate +-10000)
+    eval_played_cp: Mapped[int] = mapped_column(Integer)
+    line: Mapped[str] = mapped_column(Text)  # JSON
+    avoid_moves: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON list of UCIs
+    themes: Mapped[str] = mapped_column(Text)  # JSON list of theme keys
+    explanation: Mapped[str] = mapped_column(Text)
+    # The Blunder this replaced (migration and de-dupe)
+    blunder_id: Mapped[int | None] = mapped_column(ForeignKey("blunders.id"), nullable=True)
+    detector_version: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    cards: Mapped[list["ReviewCard"]] = relationship(
+        back_populates="tactic", cascade="all, delete-orphan"
+    )
+
+
 class ReviewCard(Base):
     """
     SM-2 spaced-repetition state for one move of one training item.
@@ -190,6 +231,7 @@ class ReviewCard(Base):
             "ux_review_cards_repertoire_deviation", "repertoire_deviation_id", "card_type", "step",
             unique=True,
         ),
+        Index("ux_review_cards_tactic", "tactic_id", "card_type", "step", unique=True),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -216,8 +258,11 @@ class ReviewCard(Base):
     repertoire_deviation_id: Mapped[int | None] = mapped_column(
         ForeignKey("repertoire_deviations.id"), nullable=True
     )
+    # Phase 3: a tactic (find / spot / avoid cards, one per step)
+    tactic_id: Mapped[int | None] = mapped_column(ForeignKey("tactics.id"), nullable=True)
 
     blunder: Mapped[Blunder | None] = relationship(back_populates="cards")
+    tactic: Mapped["Tactic | None"] = relationship(back_populates="cards")
     repertoire_move: Mapped["RepertoireMove | None"] = relationship(back_populates="cards")
     repertoire_deviation: Mapped["RepertoireDeviation | None"] = relationship(
         back_populates="cards"
@@ -244,6 +289,7 @@ CARD_SOURCE_COLUMNS: dict[str, str] = {
     "blunder": "blunder_id",
     "opening": "repertoire_move_id",          # Phase 2: a position in the user's repertoire
     "deviation": "repertoire_deviation_id",   # Phase 2: punish an opponent's slip out of it
+    "tactic": "tactic_id",                    # Phase 3: a tactic found, missed or allowed in a game
 }
 
 
