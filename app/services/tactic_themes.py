@@ -316,11 +316,14 @@ def _discovered_attack(line: _Line) -> str | None:
     """Discovered attack: a winner piece moves off a line and uncovers an attack by the slider
     behind it, on the king (discovered check) or on a piece worth at least a minor, and the
     line cashes in: after a discovered check the winner ends up ahead in material or mates;
-    after a discovered attack the uncovered slider takes the piece it attacks."""
+    after a discovered attack the uncovered slider takes the piece it attacks and the winner
+    ends up ahead in material. Castling uncovers nothing."""
     for ply in line.winner_plies():
         before, move, after = line.boards[ply], line.moves[ply], line.boards[ply + 1]
         if len(after.checkers()) > 1:
             continue  # a double check
+        if before.is_castling(move):
+            continue  # the rook lands on its square; nothing is uncovered
         for slider in chess.SquareSet(after.occupied_co[line.winner]):
             slider_type = after.piece_type_at(slider)
             if slider == move.to_square or slider_type not in _SLIDERS:
@@ -336,7 +339,11 @@ def _discovered_attack(line: _Line) -> str | None:
                 if piece.piece_type == chess.KING:
                     if line.mate_in is not None or _gain(line) >= 2:
                         return f"{line.sans[ply]} uncovers check from the {_name(slider_type)}"
-                elif PIECE_VALUES[piece.piece_type] >= 3 and _slider_takes(line, ply, slider, target):
+                elif (
+                    PIECE_VALUES[piece.piece_type] >= 3
+                    and _slider_takes(line, ply, slider, target)
+                    and _gain(line) > 0
+                ):
                     return (
                         f"{line.sans[ply]} uncovers the {_name(slider_type)}'s attack on the "
                         f"{_name(piece.piece_type)}"
@@ -430,7 +437,9 @@ def _skewer(line: _Line) -> str | None:
     """Skewer: a winner slider moves to attack the king, or a valuable piece, with a less
     valuable loser piece (worth at least a minor) behind it on the same line; the front piece
     steps aside and the slider takes the one behind and keeps it (it can't be taken back, or it
-    was worth more than the slider)."""
+    was worth more than the slider), and the winner ends up ahead in material."""
+    if _gain(line) <= 0:
+        return None
     for ply in line.winner_plies():
         explanation = _skewer_at(line, ply)
         if explanation is not None:

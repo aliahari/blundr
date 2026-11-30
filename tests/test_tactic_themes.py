@@ -230,6 +230,47 @@ def test_removing_defender_explanation():
     assert hits[0] == ThemeHit("removing_defender", "Bxf6 removes the defender of the bishop")
 
 
+def _theme_keys(fen: str, ucis: list[str]) -> list[str]:
+    return [h.theme for h in _themes(fen, ucis)]
+
+
+def test_discovered_attack_that_loses_material_is_not_tagged():
+    # Ng5 uncovers Rh4 on the a4 knight, but Rxa4 bxa4 gives the rook for the knight.
+    keys = _theme_keys("k7/8/8/1p6/n3N2R/8/8/7K w - - 0 1", ["e4g5", "a8b8", "h4a4", "b5a4"])
+    assert "discovered_attack" not in keys
+
+
+def test_discovered_check_that_wins_nothing_is_not_tagged():
+    keys = _theme_keys("4k3/8/8/8/4N3/8/8/4R2K w - - 0 1", ["e4c3", "e8d7"])
+    assert "discovered_attack" not in keys
+
+
+def test_castling_is_not_a_discovered_attack():
+    # O-O puts the rook on f1; Rxb1 later takes the knight, but nothing was uncovered.
+    keys = _theme_keys("4k3/8/8/8/8/8/8/1n2K2R w K - 0 1", ["e1g1", "e8d7", "f1b1"])
+    assert "discovered_attack" not in keys
+
+
+def test_skewer_that_loses_material_is_not_tagged():
+    # Be3 skewers queen and rook, but Qxd1 and Kxa7 leave White three down.
+    keys = _theme_keys("k7/r7/8/8/3q4/8/7K/3R2B1 w - - 0 1", ["g1e3", "d4d1", "e3a7", "a8a7"])
+    assert "skewer" not in keys
+
+
+def test_pin_to_a_rook_is_not_tagged():
+    # Bb5 pins the knight to the e8 rook (not the king); d5 and dxc6 win it.
+    keys = _theme_keys(
+        "4r2k/8/2n5/8/3P4/8/8/5BK1 w - - 0 1", ["f1b5", "h8g8", "d4d5", "g8h8", "d5c6"]
+    )
+    assert "pin" not in keys
+
+
+def test_capture_with_check_is_not_removing_the_defender():
+    # Bxc6+ takes the knight that defended the d4 queen, but with check: an in-between move.
+    keys = _theme_keys("4k3/1p6/2n5/8/3q4/8/6B1/3Q3K w - - 0 1", ["g2c6", "b7c6", "d1d4"])
+    assert "removing_defender" not in keys
+
+
 def test_quiet_move_has_no_theme():
     assert _themes(chess.STARTING_FEN, ["e2e4"]) == []
 
