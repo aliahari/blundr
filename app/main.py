@@ -30,6 +30,7 @@ from .routes import (
     reviews_router,
     settings_router,
     stats_router,
+    tactics_router,
 )
 from .services.explanation_service import explanation_worker, finish_direct_calls
 from .services.lichess_client import LichessClient
@@ -166,6 +167,7 @@ app.include_router(stats_router, prefix="/api")
 app.include_router(repertoire_router, prefix="/api")
 app.include_router(openings_router, prefix="/api")
 app.include_router(courses_router, prefix="/api")
+app.include_router(tactics_router, prefix="/api")
 
 
 # Global exception handlers

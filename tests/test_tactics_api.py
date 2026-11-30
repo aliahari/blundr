@@ -1,0 +1,312 @@
+"""Phase 3, task 8: the tactic review endpoint and the weak-themes list
+(specs/features/03-tactics/design.md D1, D6, D7; requirements R3, R4, R5).
+
+Rows are written straight into the test database. The position is the fork game's: after
+1.Nc3 c5 2.Nb5 e6 3.h3 Qh4, White (the user) played 4.e3 instead of 4.Nc7+ Kd8 5.Nxa8.
+"""
+import json
+import sqlite3
+
+import chess
+
+from tests.conftest import client
+from tests.helpers import make_user, user_id
+from tests.test_blundr_features import _TEST_DB_PATH
+
+PAST = "2026-01-01 00:00:00"
+FUTURE = "2099-01-01 00:00:00"
+
+
+def _fen_after(*sans: str) -> str:
+    board = chess.Board()
+    for san in sans:
+        board.push_san(san)
+    return board.fen()
+
+
+FEN = _fen_after("Nc3", "c5", "Nb5", "e6", "h3", "Qh4")
+FIND_LINE = {"winner": "user", "plies": [
+    {"uci": "b5c7", "san": "Nc7+", "accepted": ["b5c7"]},
+    {"uci": "e8d8", "san": "Kd8", "accepted": None},
+    {"uci": "c7a8", "san": "Nxa8", "accepted": ["c7a8"]},
+]}
+# After 4.e3 (the user's move), Black's line; it ends on a loser ply
+SPOT_LINE = {"winner": "opponent", "plies": [
+    {"uci": "h4f2", "san": "Qxf2+", "accepted": ["h4f2"]},
+    {"uci": "e1f2", "san": "Kxf2", "accepted": None},
+]}
+
+
+def _con():
+    return sqlite3.connect(str(_TEST_DB_PATH))
+
+
+def _game(uid: int, lichess_id: str, opponent: str = "rival") -> int:
+    con = _con()
+    try:
+        cur = con.execute(
+            "INSERT INTO analyzed_games (user_id, lichess_game_id, lichess_username, user_color,"
+            " white_name, black_name, result, played_at, analyzed_at)"
+            " VALUES (?, ?, 'me', 'white', 'me', ?, '1-0', '2026-11-20 10:00:00', ?)",
+            (uid, lichess_id, opponent, PAST),
+        )
+        con.commit()
+        return cur.lastrowid
+    finally:
+        con.close()
+
+
+def _tactic(uid: int, game_id: int, outcome: str, *, ply: int = 7, line=None, themes=(),
+            avoid_moves=None) -> int:
+    con = _con()
+    try:
+        cur = con.execute(
+            "INSERT INTO tactics (user_id, game_id, ply, outcome, fen_before, played_uci,"
+            " played_san, best_uci, best_san, eval_best_cp, eval_played_cp, line, avoid_moves,"
+            " themes, explanation, detector_version, created_at)"
+            " VALUES (?, ?, ?, ?, ?, 'e2e3', 'e3', 'b5c7', 'Nc7+', 400, 30, ?, ?, ?,"
+            " 'Nc7+ forks king and rook', 1, ?)",
+            (uid, game_id, ply, outcome, FEN, json.dumps(line or {"winner": "user", "plies": []}),
+             None if avoid_moves is None else json.dumps(avoid_moves), json.dumps(list(themes)),
+             PAST),
+        )
+        con.commit()
+        return cur.lastrowid
+    finally:
+        con.close()
+
+
+def _card(uid: int, tactic_id: int, card_type: str, step: int = 0, *, due: str = PAST,
+          reviewed: bool = False) -> int:
+    con = _con()
+    try:
+        cur = con.execute(
+            "INSERT INTO review_cards (user_id, kind, tactic_id, card_type, step, ease,"
+            " interval_days, repetitions, lapses, due_at, last_reviewed_at)"
+            " VALUES (?, 'tactic', ?, ?, ?, 2.5, ?, ?, 0, ?, ?)",
+            (uid, tactic_id, card_type, step, 1.0 if reviewed else 0.0, int(reviewed), due,
+             PAST if reviewed else None),
+        )
+        con.commit()
+        return cur.lastrowid
+    finally:
+        con.close()
+
+
+def _user(name: str, max_new: int = 10):
+    h = make_user(name)
+    client.put("/api/settings", headers=h, json={"max_new_per_day": max_new})
+    return h, user_id(h)
+
+
+def _tactic_review(h, **params):
+    r = client.get("/api/reviews/tactic", headers=h, params=params)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_tactic_line_payload():
+    h, uid = _user("tac_line")
+    game = _game(uid, "tacline1", opponent="bob")
+    tid = _tactic(uid, game, "missed", line=FIND_LINE, themes=["fork"])
+    c0 = _card(uid, tid, "find", 0, due=FUTURE, reviewed=True)
+    c1 = _card(uid, tid, "find", 1, reviewed=True)
+    body = _tactic_review(h)
+    assert body["tactic_id"] == tid
+    assert body["card_type"] == "find"
+    assert body["trainee_color"] == "white"
+    assert body["start_fen"] == FEN
+    moves = body["moves"]
+    assert [m["san"] for m in moves] == ["Nc7+", "Kd8", "Nxa8"]
+    assert [m["by"] for m in moves] == ["trainee", "other", "trainee"]
+    assert [m["graded"] for m in moves] == [False, False, True]
+    assert [m["card_id"] for m in moves] == [c0, None, c1]
+    assert [m["accepted"] for m in moves] == [["b5c7"], None, ["c7a8"]]
+    assert moves[0]["fen_before"] == FEN
+    assert moves[2]["fen_before"] == _fen_after("Nc3", "c5", "Nb5", "e6", "h3", "Qh4", "Nc7+",
+                                                "Kd8")
+    assert body["themes"] == ["fork"]
+    assert body["explanation"] == "Nc7+ forks king and rook"
+    assert body["lichess_game_id"] == "tacline1"
+    assert body["move_number"] == 4
+    assert body["opponent"] == "bob"
+    assert body["played_at"].startswith("2026-11-20")
+
+
+def test_spot_payload_starts_after_the_users_move_and_may_end_on_a_loser_ply():
+    h, uid = _user("tac_spot")
+    game = _game(uid, "tacspot1")
+    tid = _tactic(uid, game, "allowed", line=SPOT_LINE, avoid_moves=["b5c7"])
+    spot = _card(uid, tid, "spot", 0)
+    _card(uid, tid, "avoid", 0, due=FUTURE, reviewed=True)
+    body = _tactic_review(h)
+    assert body["card_type"] == "spot"
+    assert body["trainee_color"] == "black"
+    assert body["start_fen"] == _fen_after("Nc3", "c5", "Nb5", "e6", "h3", "Qh4", "e3")
+    assert [(m["san"], m["by"], m["card_id"], m["graded"]) for m in body["moves"]] == [
+        ("Qxf2+", "trainee", spot, True), ("Kxf2", "other", None, False)]
+
+
+def test_avoid_payload():
+    h, uid = _user("tac_avoid")
+    game = _game(uid, "tacavoid")
+    tid = _tactic(uid, game, "allowed", line=SPOT_LINE, avoid_moves=["b5c7", "d2d4"])
+    _card(uid, tid, "spot", 0, due=FUTURE, reviewed=True)
+    avoid = _card(uid, tid, "avoid", 0, reviewed=True)
+    body = _tactic_review(h)
+    assert body["card_type"] == "avoid"
+    assert body["trainee_color"] == "white"
+    assert body["start_fen"] == FEN
+    assert len(body["moves"]) == 1
+    move = body["moves"][0]
+    assert (move["uci"], move["san"], move["by"]) == ("b5c7", "Nc7+", "trainee")
+    assert (move["card_id"], move["graded"]) == (avoid, True)
+    assert move["accepted"] == ["b5c7", "d2d4"]
+    assert move["fen_before"] == FEN
+
+
+def test_avoid_only_tactic_with_an_empty_line_is_served():
+    h, uid = _user("tac_avoid_only")
+    game = _game(uid, "tacavo2")
+    tid = _tactic(uid, game, "allowed", line={"winner": "opponent", "plies": []},
+                  avoid_moves=["b5c7"])
+    avoid = _card(uid, tid, "avoid", 0)
+    body = _tactic_review(h)
+    assert body["card_type"] == "avoid"
+    assert [m["card_id"] for m in body["moves"]] == [avoid]
+
+
+def test_steps_past_the_end_of_the_line_are_never_served_or_counted():
+    h, uid = _user("tac_stale")
+    game = _game(uid, "tacstale")
+    # The line was re-tagged down to one winner step: the step-1 card is left over
+    tid = _tactic(uid, game, "missed", line={"winner": "user", "plies": FIND_LINE["plies"][:2]})
+    _card(uid, tid, "find", 0, due=FUTURE, reviewed=True)
+    _card(uid, tid, "find", 1, reviewed=True)
+    assert _tactic_review(h) is None
+    stats = client.get("/api/reviews/stats", headers=h, params={"kind": "tactic"}).json()
+    assert stats["due_now"] == 0
+    assert stats["total_cards"] == 1
+    due = client.get("/api/reviews/due", headers=h).json()
+    assert due == []
+
+
+def test_no_due_returns_null():
+    h, uid = _user("tac_none")
+    game = _game(uid, "tacnone")
+    tid = _tactic(uid, game, "missed", line=FIND_LINE)
+    _card(uid, tid, "find", 0, due=FUTURE, reviewed=True)
+    _card(uid, tid, "find", 1, due=FUTURE, reviewed=True)
+    assert _tactic_review(h) is None
+
+
+def test_blunder_cards_not_served():
+    h, uid = _user("tac_blunder")
+    game = _game(uid, "tacblun")
+    con = _con()
+    try:
+        cur = con.execute(
+            "INSERT INTO blunders (user_id, game_id, ply, fen_before, move_played_uci,"
+            " move_played_san, best_move_uci, best_move_san, eval_before_cp, eval_after_cp,"
+            " win_prob_drop, created_at)"
+            " VALUES (?, ?, 7, ?, 'e2e3', 'e3', 'b5c7', 'Nc7+', 300, 0, 30.0, ?)",
+            (uid, game, FEN, PAST),
+        )
+        con.execute(
+            "INSERT INTO review_cards (user_id, kind, blunder_id, card_type, step, ease,"
+            " interval_days, repetitions, lapses, due_at, last_reviewed_at)"
+            " VALUES (?, 'blunder', ?, 'punish', 0, 2.5, 1, 1, 0, ?, ?)",
+            (uid, cur.lastrowid, PAST, PAST),
+        )
+        con.commit()
+    finally:
+        con.close()
+    assert client.get("/api/reviews/due", headers=h).json() == []
+    assert client.get("/api/reviews/due", headers=h, params={"kind": "blunder"}).json() == []
+    assert _tactic_review(h) is None
+    stats = client.get("/api/reviews/stats", headers=h).json()
+    assert (stats["due_now"], stats["total_cards"]) == (0, 0)
+    assert client.get("/api/stats/overview", headers=h).json()["due_now"] == 0
+
+
+def test_new_limit_counts_items():
+    h, uid = _user("tac_limit", max_new=1)
+    game = _game(uid, "taclimit")
+    first = _tactic(uid, game, "missed", ply=7, line=FIND_LINE)
+    _card(uid, first, "find", 0)
+    _card(uid, first, "find", 1)
+    second = _tactic(uid, game, "missed", ply=9, line=FIND_LINE)
+    _card(uid, second, "find", 0)
+    _card(uid, second, "find", 1)
+
+    body = _tactic_review(h)
+    assert body["tactic_id"] == first
+    # Both of the item's steps are graded: one item, one slot
+    assert [m["graded"] for m in body["moves"]] == [True, False, True]
+    stats = client.get("/api/reviews/stats", headers=h, params={"kind": "tactic"}).json()
+    assert stats["due_now"] == 2
+    for move in body["moves"]:
+        if move["graded"]:
+            r = client.post(f"/api/reviews/{move['card_id']}", headers=h, json={"grade": "good"})
+            assert r.status_code == 200, r.text
+            assert r.json()["kind"] == "tactic"
+
+    assert _tactic_review(h) is None
+    assert _tactic_review(h, extra_new=1)["tactic_id"] == second
+
+
+def test_overview_counts_tactic_items_mastered():
+    h, uid = _user("tac_mastered")
+    game = _game(uid, "tacmast")
+    tid = _tactic(uid, game, "allowed", line=SPOT_LINE, avoid_moves=["b5c7"])
+    con = _con()
+    try:
+        for card_type in ("spot", "avoid"):
+            con.execute(
+                "INSERT INTO review_cards (user_id, kind, tactic_id, card_type, step, ease,"
+                " interval_days, repetitions, lapses, due_at, last_reviewed_at)"
+                " VALUES (?, 'tactic', ?, ?, 0, 2.5, 30, 5, 0, ?, ?)",
+                (uid, tid, card_type, FUTURE, PAST),
+            )
+        con.commit()
+    finally:
+        con.close()
+    assert client.get("/api/stats/overview", headers=h).json()["blunders_mastered"] == 1
+
+
+def test_themes_min_three():
+    h, uid = _user("tac_themes")
+    game = _game(uid, "tacthem")
+    for ply, outcome in ((1, "missed"), (3, "missed"), (5, "found")):
+        _tactic(uid, game, outcome, ply=ply, themes=["fork"])
+    for ply in (7, 9):
+        _tactic(uid, game, "allowed", ply=ply, themes=["pin"])
+    r = client.get("/api/tactics/themes", headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json() == [
+        {"theme": "fork", "missed": 2, "allowed": 0, "found": 1, "miss_rate": 0.67},
+    ]
+
+
+def test_themes_order_multi_theme_and_no_clear_theme_last():
+    h, uid = _user("tac_themes_order")
+    game = _game(uid, "tacthord")
+    ply = iter(range(1, 200, 2))
+    for _ in range(3):
+        _tactic(uid, game, "allowed", ply=next(ply), themes=["hanging_piece", "fork"])
+    _tactic(uid, game, "missed", ply=next(ply), themes=["hanging_piece"])
+    for _ in range(4):
+        _tactic(uid, game, "missed", ply=next(ply), themes=[])
+    body = client.get("/api/tactics/themes", headers=h).json()
+    assert body == [
+        {"theme": "hanging_piece", "missed": 1, "allowed": 3, "found": 0, "miss_rate": 1.0},
+        {"theme": "fork", "missed": 0, "allowed": 3, "found": 0, "miss_rate": None},
+        {"theme": None, "missed": 4, "allowed": 0, "found": 0, "miss_rate": 1.0},
+    ]
+
+
+def test_themes_empty_user():
+    h, _ = _user("tac_themes_empty")
+    r = client.get("/api/tactics/themes", headers=h)
+    assert r.status_code == 200
+    assert r.json() == []

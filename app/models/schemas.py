@@ -489,6 +489,41 @@ class LinePractice(BaseModel):
     moves: list[LineMove]
 
 
+class TacticMove(BaseModel):
+    """One ply of a tactic being practised (specs/features/03-tactics, D7)."""
+    uci: str
+    san: str
+    by: Literal["trainee", "other"]  # other: played automatically
+    fen_before: str
+    card_id: int | None  # the trainee's card for this step (None for the other side)
+    graded: bool  # due now: the answer is graded; otherwise played for context
+    accepted: list[str] | None  # UCIs accepted on a trainee move (None for the other side)
+
+
+class TacticPractice(BaseModel):
+    """One tactic and card type to practise: find / spot as the whole line, avoid as one move."""
+    tactic_id: int
+    card_type: Literal["find", "spot", "avoid"]
+    trainee_color: Literal["white", "black"]
+    start_fen: str
+    moves: list[TacticMove]
+    themes: list[str]  # shown after solving, like the explanation
+    explanation: str
+    lichess_game_id: str
+    move_number: int  # full-move number of the user's move in the game
+    opponent: str
+    played_at: str
+
+
+class ThemeStat(BaseModel):
+    """How often a theme came up in the user's games (R4)."""
+    theme: str | None  # None = "no clear theme"
+    missed: int
+    allowed: int
+    found: int
+    miss_rate: float | None  # missed / (missed + found), None when both are 0
+
+
 class DeviationCardPayload(BaseModel):
     """A punish card: the opponent left your repertoire with a mistake; find the punishment."""
     color: str
