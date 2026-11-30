@@ -117,7 +117,7 @@ def test_hanging_piece_excludes_fork():
     assert [h.theme for h in hits] == ["fork"]
 
 
-def test_no_hanging_piece_when_defended_by_more_valuable():
+def test_no_hanging_piece_when_a_pawn_recaptures():
     # Qxd5 takes a knight the e6 pawn defends: not hanging.
     hits = _themes("4k3/8/4p3/3n4/8/8/8/3QK3 w - - 0 1", ["d1d5"])
     assert hits == []
@@ -148,6 +148,29 @@ def test_back_rank_mate_for_black():
 def test_promotion_line():
     hits = _themes("8/4P1k1/8/8/8/8/8/K7 w - - 0 1", ["e7e8q"])
     assert hits == [ThemeHit("promotion", "e8=Q promotes to a queen")]
+
+
+def test_line_ending_in_stalemate_has_no_theme():
+    # Qxb6 takes a loose rook but stalemates.
+    assert _themes("k7/8/1r6/8/8/8/8/1Q2K3 w - - 0 1", ["b1b6"]) == []
+
+
+def test_castling_in_line():
+    # O-O-O brings the rook to d1 for Rd8#: castling is played through, and named in SAN.
+    hits = _themes("6k1/p4ppp/8/8/8/8/8/R3K3 w Q - 0 1", ["e1c1", "a7a6", "d1d8"])
+    assert hits == [ThemeHit("back_rank_mate", "O-O-O forces a back-rank mate in 2")]
+
+
+def test_en_passant_capture_is_not_a_hanging_piece():
+    # exd6 e.p. takes a pawn: played through, not a hanging piece.
+    hits = _themes("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1", ["e5d6", "e8d7"])
+    assert hits == []
+
+
+def test_fork_whose_forker_is_taken_is_not_a_fork():
+    # Nc7+ hits king and rook, but Rxc7 takes the knight before it wins anything.
+    hits = _themes("r3k3/8/8/1N6/8/8/2r5/4K3 w - - 0 1", ["b5c7", "c2c7", "e1d1"])
+    assert "fork" not in [h.theme for h in hits]
 
 
 def test_quiet_move_has_no_theme():

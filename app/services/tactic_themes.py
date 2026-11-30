@@ -132,7 +132,12 @@ class _Line:
 
 
 def _guarded_by_pinned(board: chess.Board, color: chess.Color, square: chess.Square) -> bool:
-    """Whether a pinned piece of ``color`` (not the king) attacks ``square``."""
+    """Whether ``color`` (to move) could reach ``square`` but for a pin: a pinned piece attacks
+    it and cannot legally move there, and no other legal move of ``color`` reaches it."""
+    if board.turn != color:
+        return False
+    if any(m.to_square == square for m in board.legal_moves):
+        return False
     return any(
         board.is_pinned(color, a) and board.piece_type_at(a) != chess.KING
         for a in board.attackers(color, square)
@@ -180,7 +185,7 @@ def _back_rank_mate(line: _Line) -> str | None:
     """Back-rank mate: the line ends, within 5 winner moves, in checkmate by a rook checking
     along the loser's home rank from at least two squares away, with the king on that rank and
     every square in front of it occupied by the king's own pieces. Not when a pinned piece
-    attacks the checker or a square between it and the king (the pin is what mates).
+    would otherwise take the checker or block the check (the pin is what mates).
 
     Queen mates on the back rank are left to ``mate``: Lichess labels them back-rank mates
     only about half the time on the sample, so tagging them would cost precision."""
@@ -200,7 +205,7 @@ def _fork(line: _Line) -> str | None:
     """Fork: a winner move after which the moved piece attacks two or more enemy pieces, each
     the king (check) or a piece worth at least a minor that it really threatens (worth more
     than the forker, or undefended), and the forking piece later takes one of them. Not a fork
-    when the forking piece is safe only because an attacker of its square is pinned (a pin),
+    when nothing can take the forking piece only because its attacker is pinned (a pin),
     or when it lands between two targets and cuts one's defence of the other (interference)."""
     for ply in line.winner_plies():
         move = line.moves[ply]
@@ -232,8 +237,8 @@ def _fork(line: _Line) -> str | None:
 
 
 def _relies_on_pin(line: _Line, ply: int) -> bool:
-    """Whether the piece the winner moved at ``ply`` stands on a square a pinned enemy piece
-    attacks: it is safe there only because of the pin, so the tactic is the pin."""
+    """Whether the piece the winner moved at ``ply`` is safe on its square only because the
+    enemy piece that would take it is pinned: the tactic is the pin."""
     return _guarded_by_pinned(line.boards[ply + 1], line.loser, line.moves[ply].to_square)
 
 
@@ -283,7 +288,8 @@ def _hanging_piece(line: _Line) -> str | None:
     takes, defended or not) capturing an enemy piece worth more than a pawn that the loser
     cannot recapture, without giving check; and that capture is the whole tactic: the line
     ends within one more winner move and wins exactly the captured piece. Not when the only
-    recapture is by a pinned piece (that is a pin). Fires only when no other theme applies."""
+    recapture would be by a piece that is pinned (that is a pin). Fires only when no other theme
+    applies."""
     if not line.moves or len(line.moves) > HANGING_MAX_PLIES:
         return None
     captured = line.captures(0)
@@ -318,6 +324,8 @@ def tag(board: chess.Board, line: list[chess.Move], winner: chess.Color) -> list
     alternate with the winner's moves. Disabled themes are never returned.
     """
     ln = _Line(board, line, winner)
+    if ln.final.is_stalemate():
+        return []  # a line that ends in stalemate is no tactic
     hits = []
     for theme in THEMES:
         rule = _RULES.get(theme)
