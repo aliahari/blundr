@@ -62,6 +62,13 @@ IMPLEMENTED = (
     "double_check",
     "trapped_piece",
     "removing_defender",
+    "deflection",
+    "attraction",
+    "clearance",
+    "interference",
+    "intermezzo",
+    "x_ray_attack",
+    "quiet_move",
 )
 
 
@@ -188,9 +195,7 @@ def test_fork_whose_forker_is_taken_is_not_a_fork():
 
 def test_pin_explanation():
     # Re1 pins the knight to the king; f4 attacks it and fxe5 wins it.
-    hits = _themes(
-        "4k3/7p/8/4n3/8/8/5P2/K2R4 w - - 0 1", ["d1e1", "h7h6", "f2f4", "h6h5", "f4e5"]
-    )
+    hits = _themes("4k3/7p/8/4n3/8/8/5P2/K2R4 w - - 0 1", ["d1e1", "h7h6", "f2f4", "h6h5", "f4e5"])
     assert hits[0] == ThemeHit("pin", "Re1 pins the knight to the king")
 
 
@@ -215,7 +220,9 @@ def test_discovered_check_explanation():
 
 def test_double_check_explanation():
     hits = _themes("4k3/8/8/8/4N3/8/8/4R2K w - - 0 1", ["e4f6", "e8f7"])
-    assert hits[0] == ThemeHit("double_check", "Nf6 gives double check with the knight and the rook")
+    assert hits[0] == ThemeHit(
+        "double_check", "Nf6 gives double check with the knight and the rook"
+    )
 
 
 def test_trapped_piece_explanation():
@@ -269,6 +276,68 @@ def test_capture_with_check_is_not_removing_the_defender():
     # Bxc6+ takes the knight that defended the d4 queen, but with check: an in-between move.
     keys = _theme_keys("4k3/1p6/2n5/8/3q4/8/6B1/3Q3K w - - 0 1", ["g2c6", "b7c6", "d1d4"])
     assert "removing_defender" not in keys
+
+
+def test_x_ray_attack_explanation():
+    # Qxe8+ Rxe8 Rxe8#: the e1 rook backed up the queen through the black rook on e4.
+    hits = _themes("4r1k1/5ppp/8/1Q6/4r3/8/5PPP/4R1K1 w - - 0 1", ["b5e8", "e4e8", "e1e8"])
+    assert ThemeHit("x_ray_attack", "Qxe8: the rook x-rays e8 through the rook") in hits
+
+
+def test_attraction_explanation():
+    # Bxf7+ Kxf7 draws the king to f7, where Ng5+ forks it with the queen.
+    hits = _themes(
+        "6k1/5p2/8/8/2B1q3/5N2/8/6K1 w - - 0 1", ["c4f7", "g8f7", "f3g5", "f7f6", "g5e4"]
+    )
+    assert ThemeHit("attraction", "Bxf7 lures the king to f7") in hits
+
+
+def test_deflection_explanation():
+    # Rf8+ Rxf8 pulls the d8 rook off the queen's defence; Qxd7 takes it.
+    hits = _themes("3r3k/3q2pp/4Q3/8/8/8/6PP/5RK1 w - - 0 1", ["f1f8", "d8f8", "e6d7"])
+    assert ThemeHit("deflection", "Rf8 deflects the rook from the queen") in hits
+
+
+def test_clearance_explanation():
+    # Rg8+ Rxg8 empties g6 so the queen reaches h7 through it: Qh7#.
+    hits = _themes("5r1k/p7/6R1/6N1/8/3Q4/8/2K5 w - - 0 1", ["g6g8", "f8g8", "d3h7"])
+    assert ThemeHit("clearance", "Rg8 clears g6 for the queen") in hits
+
+
+def test_interference_explanation():
+    # Qh8+ forces the king to e7, between the e8 rook and the e5 rook it defended.
+    hits = _themes("4rk2/8/8/4r2Q/2B5/8/8/6K1 w - - 0 1", ["h5h8", "f8e7", "h8e5"])
+    assert hits[0] == ThemeHit(
+        "interference", "Qh8 forces the king to block the rook's defence of the rook"
+    )
+
+
+def test_interference_by_the_winner_piece():
+    # Nd7 lands between the a7 rook and the e7 bishop it defended; Qxe7 takes it.
+    keys = _theme_keys("7k/r3b1pp/8/4N3/8/8/6PP/4Q1K1 w - - 0 1", ["e5d7", "h7h6", "e1e7"])
+    assert "interference" in keys
+
+
+def _themes_after(fen: str, previous: str, ucis: list[str]) -> list[ThemeHit]:
+    """Themes of ``ucis`` played after the loser's ``previous`` move (kept on the board's stack)."""
+    board = chess.Board(fen)
+    board.push_uci(previous)
+    return tag(board, [chess.Move.from_uci(u) for u in ucis], board.turn)
+
+
+def test_intermezzo_explanation():
+    # After ...Nxd4, Nxf6+ comes first; Qxd4 takes the knight back afterwards.
+    hits = _themes_after(
+        "6k1/5ppp/2n2b2/3N4/3P4/8/8/3Q2K1 b - - 0 1", "c6d4", ["d5f6", "g7f6", "d1d4"]
+    )
+    assert ThemeHit("intermezzo", "Nxf6 comes first; Qxd4 takes back after") in hits
+
+
+def test_intermezzo_needs_the_previous_move():
+    # The same line on a board without the move stack: the capture it answers is unknown.
+    board = chess.Board("6k1/5ppp/5b2/3N4/3n4/8/8/3Q2K1 w - - 0 2")
+    hits = tag(board, [chess.Move.from_uci(u) for u in ["d5f6", "g7f6", "d1d4"]], chess.WHITE)
+    assert "intermezzo" not in [h.theme for h in hits]
 
 
 def test_quiet_move_has_no_theme():
