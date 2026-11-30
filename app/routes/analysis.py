@@ -37,6 +37,7 @@ from ..services.lichess_auth import (
     refresh_lichess_ratings,
     user_lichess_token,
 )
+from ..services.tactics_backfill import tactics_backfill
 from ..utils.exceptions import LichessAuthError
 from .deps import get_current_user
 from .games import get_game_service
@@ -213,8 +214,10 @@ def _start_sync_task(
 ) -> None:
     """
     The sync's background work: analyze the new games (if any), then give
-    games analyzed before Phase 1 their moves (backfill_service). The
-    backfill never fails the sync; it's retried on the next one.
+    games analyzed before Phase 1 their moves (backfill_service), then find
+    the tactics in games not yet checked (tactics_backfill, which also moves
+    their old blunder cards). Neither backfill fails the sync; each is
+    retried on the next one.
     """
     async def _run() -> None:
         if to_analyze:
@@ -226,6 +229,10 @@ def _start_sync_task(
                 await backfill_moves(job, user_id, lichess)
             except Exception:
                 logger.exception(f"Move backfill failed for user {user_id}; will retry next sync")
+            try:
+                await tactics_backfill(job, user_id)
+            except Exception:
+                logger.exception(f"Tactics backfill failed for user {user_id}; will retry next sync")
 
     job.task = asyncio.create_task(_run())
 

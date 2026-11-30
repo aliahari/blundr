@@ -4,9 +4,10 @@ with Stockfish, and flag the user's moves that sharply dropped their win
 probability.
 
 Runs as a background asyncio task per user; progress is reported through an
-in-memory AnalysisJob that the status endpoint reads. Blunders and their
-review cards are persisted as each game finishes, so a crash mid-job keeps
-completed work.
+in-memory AnalysisJob that the status endpoint reads. Blunders are persisted
+as each game finishes, so a crash mid-job keeps completed work; they feed the
+blunder-rate chart but no longer get review cards: training comes from the
+game's tactics (tactics_service.process_game, run right after, Phase 3 D5).
 """
 import asyncio
 import json
@@ -20,8 +21,9 @@ from sqlalchemy import select
 
 from ..config import settings
 from ..db import async_session
-from ..models.db_models import AnalyzedGame, Blunder, new_review_card
+from ..models.db_models import AnalyzedGame, Blunder
 from ..models.game import LichessGame
+from .tactics_service import process_game
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +73,10 @@ class AnalysisJob:
     # run at the tail of the same sync task.
     backfill_total: int = 0
     backfill_done: int = 0
+    # Tactics backfill for games not yet checked with the current detector
+    # (tactics_backfill), after the move backfill.
+    tactics_total: int = 0
+    tactics_done: int = 0
     task: asyncio.Task | None = field(default=None, repr=False)
 
 
@@ -324,6 +330,20 @@ async def _check_against_repertoire(user_id: int, game_id: int) -> None:
         logger.exception(f"Repertoire check failed for game {game_id}, continuing")
 
 
+async def _find_tactics(engine: chess.engine.Protocol, game_id: int) -> None:
+    """Find a newly saved game's tactics with the worker's engine (Phase 3, D5)."""
+    try:
+        async with async_session() as db:
+            game = await db.get(AnalyzedGame, game_id)
+            if game is not None:
+                await process_game(db, engine, game)
+                await db.commit()
+    except Exception:
+        # The game and its blunders are saved; tactics_version stays NULL, so
+        # the tactics backfill picks the game up after the next sync.
+        logger.exception(f"Tactics check failed for game {game_id}, continuing")
+
+
 async def run_analysis_job(
     job: AnalysisJob,
     user_id: int,
@@ -395,20 +415,14 @@ async def run_analysis_job(
                     eval_after_cp=b.eval_after_cp,
                     win_prob_drop=b.win_prob_drop,
                 )
+                # No review cards: the game's tactics are trained instead (below).
                 db.add(blunder)
-                await db.flush()
-                db.add(new_review_card(
-                    user_id=user_id, kind="blunder", card_type="avoid", blunder_id=blunder.id
-                ))
-                if b.refutation_uci is not None:
-                    db.add(new_review_card(
-                        user_id=user_id, kind="blunder", card_type="punish", blunder_id=blunder.id
-                    ))
 
             await db.commit()
             analyzed_id = analyzed.id
 
         job.blunders_found += len(found)
+        await _find_tactics(engine, analyzed_id)
         await _check_against_repertoire(user_id, analyzed_id)
 
     async def worker() -> None:
