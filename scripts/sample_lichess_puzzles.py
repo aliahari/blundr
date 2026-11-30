@@ -20,13 +20,14 @@ with Lichess's own values (Themes keeps Lichess's names).
 import argparse
 import csv
 import random
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 PER_KEY = 150
 NEGATIVES = 300
-ZSTD = "/opt/homebrew/bin/zstd"
+ZSTD = shutil.which("zstd") or "zstd"  # the zstd CLI must be on PATH
 
 # Lichess theme name -> Blundr tactic key.
 THEME_MAP = {
