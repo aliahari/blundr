@@ -31,6 +31,14 @@ THEMES: tuple[str, ...] = (
     "trapped_piece",
     "promotion",
     "hanging_piece",
+    # Added to the plan later (Task 5b); no rule yet, so never returned.
+    "deflection",
+    "attraction",
+    "clearance",
+    "interference",
+    "intermezzo",
+    "x_ray_attack",
+    "quiet_move",
 )
 
 # Themes whose rule exists but fails the precision gate (none so far).
@@ -123,6 +131,14 @@ class _Line:
         return board.piece_type_at(move.to_square)
 
 
+def _guarded_by_pinned(board: chess.Board, color: chess.Color, square: chess.Square) -> bool:
+    """Whether a pinned piece of ``color`` (not the king) attacks ``square``."""
+    return any(
+        board.is_pinned(color, a) and board.piece_type_at(a) != chess.KING
+        for a in board.attackers(color, square)
+    )
+
+
 def _mate_explanation(line: _Line, in_one: str, longer: str) -> str:
     """ "Qg2 mates" / "Qf1 forces mate in 2"."""
     n = line.mate_in
@@ -145,6 +161,10 @@ def _is_back_rank_mate(line: _Line) -> bool:
             return False
         if chess.square_rank(sq) != home or chess.square_distance(sq, king) < 2:
             return False
+    for sq in checkers:
+        for guard in (sq, *chess.SquareSet(chess.between(sq, king))):
+            if _guarded_by_pinned(board, line.loser, guard):
+                return False  # a pinned piece would take the checker or block: a pin
     step = 1 if line.loser == chess.WHITE else -1
     file = chess.square_file(king)
     for f in (file - 1, file, file + 1):
@@ -159,7 +179,8 @@ def _is_back_rank_mate(line: _Line) -> bool:
 def _back_rank_mate(line: _Line) -> str | None:
     """Back-rank mate: the line ends, within 5 winner moves, in checkmate by a rook checking
     along the loser's home rank from at least two squares away, with the king on that rank and
-    every square in front of it occupied by the king's own pieces.
+    every square in front of it occupied by the king's own pieces. Not when a pinned piece
+    attacks the checker or a square between it and the king (the pin is what mates).
 
     Queen mates on the back rank are left to ``mate``: Lichess labels them back-rank mates
     only about half the time on the sample, so tagging them would cost precision."""
@@ -178,7 +199,9 @@ def _mate(line: _Line) -> str | None:
 def _fork(line: _Line) -> str | None:
     """Fork: a winner move after which the moved piece attacks two or more enemy pieces, each
     the king (check) or a piece worth at least a minor that it really threatens (worth more
-    than the forker, or undefended), and the forking piece later takes one of them."""
+    than the forker, or undefended), and the forking piece later takes one of them. Not a fork
+    when the forking piece is safe only because an attacker of its square is pinned (a pin),
+    or when it lands between two targets and cuts one's defence of the other (interference)."""
     for ply in line.winner_plies():
         move = line.moves[ply]
         after = line.boards[ply + 1]
@@ -201,9 +224,29 @@ def _fork(line: _Line) -> str | None:
                 targets[sq] = piece.piece_type
         if len(targets) < 2 or not _wins_one(line, ply, targets):
             continue
+        if _relies_on_pin(line, ply) or _cuts_defence(line, ply, targets):
+            continue
         order = sorted(targets.values(), key=lambda t: (t != chess.KING, -PIECE_VALUES[t]))
         return f"{line.sans[ply]} forks {_pieces_phrase(order)}"
     return None
+
+
+def _relies_on_pin(line: _Line, ply: int) -> bool:
+    """Whether the piece the winner moved at ``ply`` stands on a square a pinned enemy piece
+    attacks: it is safe there only because of the pin, so the tactic is the pin."""
+    return _guarded_by_pinned(line.boards[ply + 1], line.loser, line.moves[ply].to_square)
+
+
+def _cuts_defence(line: _Line, ply: int, targets: dict[chess.Square, chess.PieceType]) -> bool:
+    """Whether the forking move lands between two targets, one of which defended the other
+    along that line before: the tactic is interference."""
+    before, square = line.boards[ply], line.moves[ply].to_square
+    for a in targets:
+        for b in targets:
+            if a != b and square in chess.SquareSet(chess.between(a, b)):
+                if b in before.attacks(a):
+                    return True
+    return False
 
 
 def _wins_one(line: _Line, ply: int, targets: dict[chess.Square, chess.PieceType]) -> bool:
@@ -239,8 +282,8 @@ def _hanging_piece(line: _Line) -> str | None:
     """Hanging piece: the first winner move is a piece (not a pawn: a pawn wins any piece it
     takes, defended or not) capturing an enemy piece worth more than a pawn that the loser
     cannot recapture, without giving check; and that capture is the whole tactic: the line
-    ends within one more winner move and wins exactly the captured piece. Fires only when no
-    other theme applies."""
+    ends within one more winner move and wins exactly the captured piece. Not when the only
+    recapture is by a pinned piece (that is a pin). Fires only when no other theme applies."""
     if not line.moves or len(line.moves) > HANGING_MAX_PLIES:
         return None
     captured = line.captures(0)
@@ -251,6 +294,8 @@ def _hanging_piece(line: _Line) -> str | None:
         return None
     if any(m.to_square == move.to_square for m in after.legal_moves):
         return None
+    if _relies_on_pin(line, 0):
+        return None  # the recapturer is pinned: the tactic is the pin
     gain = material_balance(line.final, line.winner) - material_balance(board, line.winner)
     if gain != PIECE_VALUES[captured]:
         return None

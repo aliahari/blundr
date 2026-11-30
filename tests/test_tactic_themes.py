@@ -39,6 +39,13 @@ LICHESS_TO_KEY = {
     "promotion": "promotion",
     "trappedPiece": "trapped_piece",
     "capturingDefender": "removing_defender",
+    "deflection": "deflection",
+    "attraction": "attraction",
+    "clearance": "clearance",
+    "interference": "interference",
+    "intermezzo": "intermezzo",
+    "xRayAttack": "x_ray_attack",
+    "quietMove": "quiet_move",
 }
 
 # The themes this task implements (Task 5 adds the rest).
@@ -54,7 +61,7 @@ def _themes(fen: str, ucis: list[str], winner: chess.Color = chess.WHITE) -> lis
 
 def test_theme_keys():
     assert set(THEMES) == set(LICHESS_TO_KEY.values())
-    assert len(THEMES) == 11
+    assert len(THEMES) == 18
     assert DISABLED_THEMES <= set(THEMES)
 
 
@@ -79,6 +86,24 @@ def test_fork_of_two_like_pieces_explanation():
 def test_back_rank_mate_in_two_explanation():
     hits = _themes("3r2k1/5ppp/8/8/8/8/4RPPP/4R1K1 w - - 0 1", ["e2e8", "d8e8", "e1e8"])
     assert hits[0] == ThemeHit("back_rank_mate", "Re8 forces a back-rank mate in 2")
+
+
+def test_fork_that_relies_on_a_pin_is_not_a_fork():
+    # Ne5+ hits king and rook, but e5 is safe only because Rf2 pins the f6 bishop.
+    hits = _themes("8/5k2/5b2/8/2N3r1/1K6/5R2/8 w - - 0 1", ["c4e5", "f7e7", "e5g4"])
+    assert "fork" not in [h.theme for h in hits]
+
+
+def test_fork_that_cuts_a_defence_is_not_a_fork():
+    # Rc5 lands between the queen and the bishop it defended: interference.
+    hits = _themes("6k1/2q5/8/1R6/1P6/2b5/8/6K1 w - - 0 1", ["b5c5", "c7d6", "c5c3"])
+    assert "fork" not in [h.theme for h in hits]
+
+
+def test_back_rank_mate_through_a_pin_is_not_back_rank():
+    # Re8 mates only because Bd5 pins the f7 rook, which would otherwise block on f8.
+    hits = _themes("6k1/5rpp/8/3B4/8/8/5PPP/4R1K1 w - - 0 1", ["e1e8"])
+    assert [h.theme for h in hits] == ["mate"]
 
 
 def test_hanging_piece_explanation():
