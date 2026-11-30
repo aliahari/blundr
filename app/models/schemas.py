@@ -218,6 +218,11 @@ class AnalysisStatusResponse(BaseModel):
     # Moves being fetched for games analyzed before Phase 1 (runs after analysis)
     backfill_total: int = 0
     backfill_done: int = 0
+    # Tactics found in games not yet checked (its own background job after a
+    # sync, not part of it: a sync can start while it runs)
+    tactics_total: int = 0
+    tactics_done: int = 0
+    tactics_running: bool = False
 
 
 class PvPlyResponse(BaseModel):

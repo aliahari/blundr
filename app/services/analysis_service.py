@@ -50,6 +50,20 @@ async def _open_engine() -> chess.engine.Protocol:
     return engine
 
 
+async def _quit_engine(engine: chess.engine.Protocol) -> None:
+    """Shut an engine down; one that already died is just dropped."""
+    try:
+        await asyncio.wait_for(engine.quit(), 5)
+    except Exception:
+        logger.debug("Engine quit failed (already gone?)", exc_info=True)
+
+
+async def _reopen_engine(engine: chess.engine.Protocol) -> chess.engine.Protocol:
+    """Replace an engine that died or errored with a fresh process."""
+    await _quit_engine(engine)
+    return await _open_engine()
+
+
 def win_prob(cp: int) -> float:
     """
     Convert a centipawn eval to a win probability in [0, 100].
@@ -73,10 +87,6 @@ class AnalysisJob:
     # run at the tail of the same sync task.
     backfill_total: int = 0
     backfill_done: int = 0
-    # Tactics backfill for games not yet checked with the current detector
-    # (tactics_backfill), after the move backfill.
-    tactics_total: int = 0
-    tactics_done: int = 0
     task: asyncio.Task | None = field(default=None, repr=False)
 
 
@@ -330,18 +340,23 @@ async def _check_against_repertoire(user_id: int, game_id: int) -> None:
         logger.exception(f"Repertoire check failed for game {game_id}, continuing")
 
 
-async def _find_tactics(engine: chess.engine.Protocol, game_id: int) -> None:
-    """Find a newly saved game's tactics with the worker's engine (Phase 3, D5)."""
+async def _find_tactics(engine: chess.engine.Protocol, game_id: int) -> bool:
+    """Find a newly saved game's tactics with the worker's engine (Phase 3, D5).
+    Returns False when the engine failed, so the caller replaces it."""
+    # On any failure the game and its blunders are saved and tactics_version
+    # stays NULL, so the tactics backfill picks the game up after a sync.
     try:
         async with async_session() as db:
             game = await db.get(AnalyzedGame, game_id)
             if game is not None:
                 await process_game(db, engine, game)
                 await db.commit()
+    except chess.engine.EngineError:
+        logger.exception(f"Engine failed in the tactics check of game {game_id}; restarting it")
+        return False
     except Exception:
-        # The game and its blunders are saved; tactics_version stays NULL, so
-        # the tactics backfill picks the game up after the next sync.
         logger.exception(f"Tactics check failed for game {game_id}, continuing")
+    return True
 
 
 async def run_analysis_job(
@@ -363,10 +378,11 @@ async def run_analysis_job(
     for game in games:
         queue.put_nowait(game)
 
-    async def analyze_one(engine: chess.engine.Protocol, game: LichessGame) -> None:
+    async def analyze_one(engine: chess.engine.Protocol, game: LichessGame) -> bool:
+        """Analyze and save one game; False when the engine must be replaced."""
         if game.initial_fen != STANDARD_FEN:
             logger.info(f"Skipping non-standard game {game.id}")
-            return
+            return True
 
         if game.white.id.lower() == lichess_id:
             user_color = chess.WHITE
@@ -374,7 +390,7 @@ async def run_analysis_job(
             user_color = chess.BLACK
         else:
             logger.info(f"Skipping game {game.id}: user not a player")
-            return
+            return True
 
         analysis = await analyze_game(engine, game, user_color)
         found = analysis.blunders
@@ -422,8 +438,9 @@ async def run_analysis_job(
             analyzed_id = analyzed.id
 
         job.blunders_found += len(found)
-        await _find_tactics(engine, analyzed_id)
+        engine_ok = await _find_tactics(engine, analyzed_id)
         await _check_against_repertoire(user_id, analyzed_id)
+        return engine_ok
 
     async def worker() -> None:
         engine = await _open_engine()
@@ -434,13 +451,16 @@ async def run_analysis_job(
                 except asyncio.QueueEmpty:
                     return
                 try:
-                    await analyze_one(engine, game)
+                    engine_ok = await analyze_one(engine, game)
                 except Exception:
                     logger.exception(f"Failed to analyze game {game.id}, continuing")
+                    engine_ok = True
                 finally:
                     job.games_done += 1
+                if not engine_ok:
+                    engine = await _reopen_engine(engine)
         finally:
-            await engine.quit()
+            await _quit_engine(engine)
 
     try:
         n_workers = max(1, min(settings.ANALYSIS_CONCURRENCY, len(games)))

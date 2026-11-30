@@ -97,6 +97,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     app.state.oauth_http = oauth_http
     app.state.builder_jobs = {}  # user_id -> the builder's prefetch task
     app.state.analysis_jobs = {}  # user_id -> AnalysisJob (in-memory progress)
+    app.state.tactics_jobs = {}  # user_id -> TacticsJob (tactics backfill, Phase 3)
     # Opening explanations (Phase 2): a background worker that batches
     # requests to Claude. Returns at once when no ANTHROPIC_API_KEY is set.
     # Accepting positions sets the kick so they're explained soon.
@@ -120,6 +121,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         masters_task.cancel()
     for task in app.state.builder_jobs.values():
         task.cancel()
+    # Tactics backfills hold Stockfish processes: cancel them and give their
+    # workers a moment to quit their engines.
+    tactics_tasks = [j.task for j in app.state.tactics_jobs.values() if j.running]
+    for task in tactics_tasks:
+        task.cancel()
+    if tactics_tasks:
+        await asyncio.wait(tactics_tasks, timeout=5)
     await finish_direct_calls()
     await http_client.aclose()
     await oauth_http.aclose()
