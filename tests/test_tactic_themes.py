@@ -314,8 +314,43 @@ def test_interference_explanation():
 
 def test_interference_by_the_winner_piece():
     # Nd7 lands between the a7 rook and the e7 bishop it defended; Qxe7 takes it.
-    keys = _theme_keys("7k/r3b1pp/8/4N3/8/8/6PP/4Q1K1 w - - 0 1", ["e5d7", "h7h6", "e1e7"])
-    assert "interference" in keys
+    hits = _themes("7k/r3b1pp/8/4N3/8/8/6PP/4Q1K1 w - - 0 1", ["e5d7", "h7h6", "e1e7"])
+    assert ThemeHit("interference", "Nd7 cuts the rook off from the bishop") in hits
+
+
+def test_attraction_needs_a_sacrifice():
+    # Rxf7 Kxf7 trades rook for rook before Qd5+ wins the a8 rook: a trade, not a lure.
+    keys = _theme_keys(
+        "r5k1/5r2/8/8/8/8/6PP/3Q1RK1 w - - 0 1", ["f1f7", "g8f7", "d1d5", "f7e7", "d5a8"]
+    )
+    assert "attraction" not in keys
+
+
+def test_deflection_needs_a_sacrifice():
+    # Rxf8+ Rxf8 is a rook trade; the d8 rook leaves the queen, but nothing was offered.
+    keys = _theme_keys("3r1r1k/3q2pp/4Q3/8/8/8/6PP/5RK1 w - - 0 1", ["f1f8", "d8f8", "e6d7"])
+    assert "deflection" not in keys
+
+
+def test_battery_is_not_clearance():
+    # Rg8+ Bxg8 Qg7#: the queen follows the rook up the g-file, a battery.
+    keys = _theme_keys("7k/7b/4N1R1/8/8/8/8/2K3Q1 w - - 0 1", ["g6g8", "h7g8", "g1g7"])
+    assert "mate" in keys
+    assert "clearance" not in keys
+
+
+def test_discovered_check_is_not_clearance():
+    # Nc5+ uncovers check from the e1 rook; Qf5+ then goes through e4: a discovered attack.
+    keys = _theme_keys(
+        "4k3/3q4/8/8/4N3/8/8/1Q2R1K1 w - - 0 1", ["e4c5", "e8f8", "b1f5", "f8g8", "c5d7"]
+    )
+    assert "clearance" not in keys
+
+
+def test_plain_recapture_is_not_an_x_ray():
+    # Nxd4 exd4 Qxd4: the queen takes back, but nothing stood between it and d4.
+    keys = _theme_keys("6k1/8/8/4p3/3n4/5N2/8/3Q2K1 w - - 0 1", ["f3d4", "e5d4", "d1d4"])
+    assert "x_ray_attack" not in keys
 
 
 def _themes_after(fen: str, previous: str, ucis: list[str]) -> list[ThemeHit]:

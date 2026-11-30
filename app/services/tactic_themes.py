@@ -622,6 +622,14 @@ def _won(line: _Line) -> bool:
     return line.mate_in is not None or _gain(line) > 0
 
 
+def _sacrifice(line: _Line, ply: int) -> bool:
+    """Whether the winner piece moved at ``ply`` is worth more than what it took there: taking
+    it back loses the winner material (an offer, not a trade)."""
+    offered = line.boards[ply + 1].piece_type_at(line.moves[ply].to_square)
+    taken = line.captures(ply)
+    return PIECE_VALUES[offered] > (PIECE_VALUES[taken] if taken else 0)
+
+
 def _x_ray_attack(line: _Line) -> str | None:
     """X-ray attack: a winner slider attacks a square through an enemy piece. The winner moves a
     piece to a square, a loser piece standing between that square and a winner slider behind
@@ -650,21 +658,22 @@ def _x_ray_attack(line: _Line) -> str | None:
 
 
 def _attraction(line: _Line) -> str | None:
-    """Attraction: a winner piece is offered on a square, the loser's king takes it there, and
-    the winner's next move checks the king on that square (the sacrifice drew it in); the line
-    mates or ends ahead in material. Lures of other pieces are not tagged (Lichess calls them
-    attraction too rarely for the gate)."""
+    """Attraction: a winner piece is offered on a square for more than it takes there (a
+    sacrifice, not a trade), the loser's king takes it, and the winner's next move checks the
+    king on that square (the sacrifice drew it in); the line mates or ends ahead in material.
+    Lures of other pieces are not tagged (Lichess calls them attraction too rarely for the
+    gate)."""
     for ply in line.winner_plies():
         if ply + 2 >= len(line.moves):
             break
         square = line.moves[ply].to_square
-        reply, follow = line.moves[ply + 1], line.moves[ply + 2]
+        reply = line.moves[ply + 1]
         if (
             reply.to_square != square
             or line.boards[ply + 1].piece_type_at(reply.from_square) != chess.KING
         ):
             continue
-        if follow.to_square == square or not line.boards[ply + 3].is_check():
+        if not _sacrifice(line, ply) or not line.boards[ply + 3].is_check():
             continue
         if not _won(line):
             return None
@@ -688,9 +697,7 @@ def _deflection(line: _Line) -> str | None:
         guard = before.piece_type_at(reply.from_square)
         sacrifice = reply.to_square == move.to_square
         if sacrifice:
-            offered = before.piece_type_at(move.to_square)
-            taken = line.captures(ply)
-            if PIECE_VALUES[offered] <= (PIECE_VALUES[taken] if taken else 0):
+            if not _sacrifice(line, ply):
                 continue
         elif guard != chess.KING or not before.is_check():
             continue
@@ -722,7 +729,8 @@ def _deflection(line: _Line) -> str | None:
 def _clearance(line: _Line) -> str | None:
     """Clearance: the line's first move takes a winner piece (not a pawn) off a square so that
     another winner piece, a rook, bishop or queen, uses that square or the line through it on
-    the very next winner move, to check, mate or threaten rather than to capture. Not when the
+    the very next winner move, to check (or mate) or to attack a loser piece it wins where it
+    stands, not to capture. Not when the
     first move uncovers check (a discovered attack), when the king takes the cleared piece (an
     attraction), when the castling rook moves, or when the follower just comes after the first
     piece along the same line (a battery). The line mates or ends ahead in material."""
@@ -752,15 +760,33 @@ def _clearance(line: _Line) -> str | None:
         return None
     if chess.ray(follow.from_square, follow.to_square) & chess.BB_SQUARES[move.to_square]:
         return None  # the follower moves along the first piece's line: a battery
+    if not line.boards[3].is_check() and not _new_threat(line, 2):
+        return None
     if not _won(line):
         return None
     return f"{line.sans[0]} clears {chess.square_name(cleared)} for the {_name(follower)}"
 
 
+def _new_threat(line: _Line, ply: int) -> bool:
+    """Whether the winner piece moved at ``ply`` attacks, from its new square, a loser piece it
+    didn't attack before and that would be lost where it stands."""
+    before, move, after = line.boards[ply], line.moves[ply], line.boards[ply + 1]
+    old = before.attacks(move.from_square)
+    for sq in after.attacks(move.to_square):
+        piece = after.piece_at(sq)
+        if piece is None or piece.color != line.loser or sq in old:
+            continue
+        if piece.piece_type == chess.KING or _lost_on(
+            after, sq, PIECE_VALUES[piece.piece_type], line.winner
+        ):
+            return True
+    return False
+
+
 def _interference(line: _Line) -> str | None:
     """Interference: a piece comes between a loser slider and the loser piece it defends, cutting
     the defence, and the winner takes that piece on its next move and keeps it. The blocking
-    piece is the winner's (it moved there) or the loser's (forced there by the winner's move).
+    piece is the winner's (it moved there) or the loser's (moved there in answer to a check).
     The slider itself stays where it was; the line mates or ends ahead in material."""
     for ply in line.winner_plies():
         if ply + 2 >= len(line.moves):
@@ -782,7 +808,7 @@ def _interference(line: _Line) -> str | None:
             between = chess.SquareSet(chess.between(defender, target))
             if move.to_square in between:
                 blocker = None
-            elif reply.to_square in between:
+            elif reply.to_square in between and line.boards[ply + 1].is_check():
                 blocker = before_take.piece_type_at(reply.to_square)
             else:
                 continue
