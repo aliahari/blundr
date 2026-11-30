@@ -310,3 +310,110 @@ def test_themes_empty_user():
     r = client.get("/api/tactics/themes", headers=h)
     assert r.status_code == 200
     assert r.json() == []
+
+
+def _set(sql: str, params=()):
+    con = _con()
+    try:
+        con.execute(sql, params)
+        con.commit()
+    finally:
+        con.close()
+
+
+def test_a_tactic_that_cant_be_replayed_is_skipped():
+    h, uid = _user("tac_bad")
+    game = _game(uid, "tacbad")
+    bad_line = {"winner": "user", "plies": [{"uci": "a1a8", "san": "Ra8", "accepted": ["a1a8"]}]}
+    bad = _tactic(uid, game, "missed", ply=7, line=bad_line)
+    _card(uid, bad, "find", 0, due="2025-01-01 00:00:00", reviewed=True)  # most urgent
+    bad_fen = _tactic(uid, game, "allowed", ply=9, line=SPOT_LINE, avoid_moves=["b5c7"])
+    _set("UPDATE tactics SET fen_before = 'not a fen' WHERE id = ?", (bad_fen,))
+    _card(uid, bad_fen, "avoid", 0, due="2025-06-01 00:00:00", reviewed=True)
+    good = _tactic(uid, game, "missed", ply=11, line=FIND_LINE)
+    _card(uid, good, "find", 0, reviewed=True)
+    assert _tactic_review(h)["tactic_id"] == good
+
+
+def test_only_unreplayable_tactics_return_null():
+    h, uid = _user("tac_bad_only")
+    game = _game(uid, "tacbado")
+    for ply in range(1, 12, 2):
+        tid = _tactic(uid, game, "missed", ply=ply,
+                      line={"winner": "user", "plies": [{"uci": "a1a8", "san": "Ra8",
+                                                         "accepted": ["a1a8"]}]})
+        _card(uid, tid, "find", 0, reviewed=True)
+    assert _tactic_review(h) is None
+
+
+def _blunder_card(uid: int, game_id: int, *, reviewed_today: bool = False) -> int:
+    con = _con()
+    try:
+        cur = con.execute(
+            "INSERT INTO blunders (user_id, game_id, ply, fen_before, move_played_uci,"
+            " move_played_san, best_move_uci, best_move_san, eval_before_cp, eval_after_cp,"
+            " win_prob_drop, created_at)"
+            " VALUES (?, ?, 7, ?, 'e2e3', 'e3', 'b5c7', 'Nc7+', 300, 0, 30.0, ?)",
+            (uid, game_id, FEN, PAST),
+        )
+        cur = con.execute(
+            "INSERT INTO review_cards (user_id, kind, blunder_id, card_type, step, ease,"
+            " interval_days, repetitions, lapses, due_at)"
+            " VALUES (?, 'blunder', ?, 'avoid', 0, 2.5, 0, 0, 0, ?)",
+            (uid, cur.lastrowid, PAST),
+        )
+        card_id = cur.lastrowid
+        if reviewed_today:
+            con.execute("INSERT INTO review_logs (user_id, card_id, grade, reviewed_at)"
+                        " VALUES (?, ?, 'good', datetime('now'))", (uid, card_id))
+        con.commit()
+        return card_id
+    finally:
+        con.close()
+
+
+def test_blunder_cards_dont_use_a_new_slot():
+    h, uid = _user("tac_blunder_slot", max_new=1)
+    game = _game(uid, "tacbslot")
+    _blunder_card(uid, game)                       # older, never reviewed
+    _blunder_card(uid, game, reviewed_today=True)  # started today
+    tid = _tactic(uid, game, "missed", line=FIND_LINE)
+    _card(uid, tid, "find", 0)
+    _card(uid, tid, "find", 1)
+    for params in ({}, {"kind": "tactic"}):
+        stats = client.get("/api/reviews/stats", headers=h, params=params).json()
+        assert (stats["new_remaining_today"], stats["due_now"]) == (1, 2)
+    assert client.get("/api/stats/overview", headers=h).json()["due_now"] == 2
+    assert _tactic_review(h)["tactic_id"] == tid
+
+
+def test_overview_new_due_ignores_stale_steps():
+    h, uid = _user("tac_stale_overview")
+    game = _game(uid, "tacstov")
+    tid = _tactic(uid, game, "missed", line={"winner": "user", "plies": FIND_LINE["plies"][:1]})
+    _card(uid, tid, "find", 0)
+    _card(uid, tid, "find", 1)  # past the end of the line
+    assert client.get("/api/stats/overview", headers=h).json()["due_now"] == 1
+    assert client.get("/api/reviews/stats", headers=h).json()["due_now"] == 1
+
+
+def test_timeline_mastered_counts_only_served_cards():
+    h, uid = _user("tac_timeline")
+    game = _game(uid, "tactime")
+    tid = _tactic(uid, game, "missed", line={"winner": "user", "plies": FIND_LINE["plies"][:1]})
+    live = _card(uid, tid, "find", 0, due=FUTURE, reviewed=True)
+    stale = _card(uid, tid, "find", 1, due=FUTURE, reviewed=True)  # past the line's end
+    blunder = _blunder_card(uid, game)
+    con = _con()
+    try:
+        # The live card and the blunder card mastered (3 passes); the stale card failed
+        for card_id, grade in ((live, "good"), (blunder, "good"), (stale, "again")):
+            for hours in (1, 2, 3):
+                con.execute("INSERT INTO review_logs (user_id, card_id, grade, reviewed_at)"
+                            " VALUES (?, ?, ?, datetime('now', ?))",
+                            (uid, card_id, grade, f"-{hours} hours"))
+        con.commit()
+    finally:
+        con.close()
+    timeline = client.get("/api/stats/timeline", headers=h, params={"days": 7}).json()
+    assert timeline[-1]["mastered_pct"] == 100.0

@@ -149,10 +149,12 @@ async def stats_timeline(
     reviews_by_day = {str(d): n for d, n in review_rows}
 
     # Mastered % per day, replayed from the FULL review history (state on
-    # day 1 of the window depends on everything before it)
+    # day 1 of the window depends on everything before it). Only cards that
+    # are still served count (no blunder cards, no tactic steps past a line's
+    # end); the replay ignores the other cards' logs.
     card_rows = (await db.execute(
         select(ReviewCard.id, ReviewCard.created_at)
-        .where(ReviewCard.user_id == user.id)
+        .where(ReviewCard.user_id == user.id, *_served_filter(None))
     )).all()
     card_created = {cid: created.date() for cid, created in card_rows}
 

@@ -217,6 +217,8 @@ async def _items_started_today(
 
 # How many winner steps a card's tactic has in its line (one find/spot card per step).
 # A re-tag can shorten a line, leaving cards past its end: those are never served.
+# It correlates on the literal `review_cards` table name, so it only works in queries
+# over ReviewCard itself: never use it with aliased(ReviewCard).
 _TACTIC_STEPS = literal_column(
     "(SELECT count(*) FROM tactics AS t, json_each(t.line, '$.plies') AS p"
     " WHERE t.id = review_cards.tactic_id"
@@ -231,6 +233,13 @@ def _live_card():
                ReviewCard.step < _TACTIC_STEPS)
 
 
+def _not_tactics(exclude: frozenset[int]) -> list:
+    """WHERE clauses leaving out the cards of these tactics (none: nothing left out)."""
+    if not exclude:
+        return []
+    return [or_(ReviewCard.tactic_id.is_(None), ReviewCard.tactic_id.not_in(exclude))]
+
+
 def _served_filter(kinds: list[str] | None) -> list:
     """WHERE clauses limiting cards to the served ones of some kinds (none: every kind).
     Blunder cards are never served (03-tactics D6: they became tactic cards, or R5.2
@@ -242,7 +251,8 @@ def _served_filter(kinds: list[str] | None) -> list:
 
 
 async def _fresh_item_keys(
-    db: AsyncSession, user_id: int, now: datetime, quota: int, kinds: list[str] | None = None
+    db: AsyncSession, user_id: int, now: datetime, quota: int, kinds: list[str] | None = None,
+    exclude_tactics: frozenset[int] = frozenset(),
 ) -> list[ItemKey]:
     """
     Training items eligible for the never-reviewed ("fresh") bucket right now:
@@ -273,6 +283,7 @@ async def _fresh_item_keys(
                 ReviewCard.due_at <= now,
                 ReviewCard.last_reviewed_at.is_(None),
                 *_served_filter(kinds),
+                *_not_tactics(exclude_tactics),
             )
             .group_by(ReviewCard.kind, source_id)
             .order_by(func.min(ReviewCard.id))
@@ -306,9 +317,11 @@ def _fresh_cards_stmt(user_id: int, now: datetime, item_keys: list[ItemKey]):
 
 async def _due_card_list(
     db: AsyncSession, user: User, limit: int, kind: list[str] | None, extra_new: int,
+    exclude_tactics: frozenset[int] = frozenset(),
 ) -> list[ReviewCard]:
     """The due queue (see due_cards): seen cards first, then new items within
-    today's allowance."""
+    today's allowance. `exclude_tactics` leaves those tactics out (ones that failed to
+    build), without them taking a new-item slot."""
     now = _utcnow_naive()
 
     seen = (await db.scalars(
@@ -318,6 +331,7 @@ async def _due_card_list(
             ReviewCard.due_at <= now,
             ReviewCard.last_reviewed_at.is_not(None),
             *_served_filter(kind),
+            *_not_tactics(exclude_tactics),
         )
         .options(*CARD_LOADS)
         .order_by(ReviewCard.due_at)
@@ -331,7 +345,7 @@ async def _due_card_list(
         # extra_new raises today's allowance; items reviewed under it count
         # against it like any other, so it doesn't reopen on every refresh
         quota = max(0, user.max_new_per_day + extra_new - started_today)
-        item_keys = await _fresh_item_keys(db, user.id, now, quota, kind)
+        item_keys = await _fresh_item_keys(db, user.id, now, quota, kind, exclude_tactics)
         if item_keys:
             fresh = (await db.scalars(
                 _fresh_cards_stmt(user.id, now, item_keys)
@@ -530,6 +544,15 @@ async def next_line(
 # --- Practising tactics (specs/features/03-tactics, D7) ----------------------
 
 
+def _push_legal(board: chess.Board, uci: str) -> None:
+    """Play a stored move, raising ValueError when it isn't legal there (push alone
+    would silently play an illegal one)."""
+    move = chess.Move.from_uci(uci)
+    if move not in board.legal_moves:
+        raise ValueError(f"{uci} is not legal in {board.fen()}")
+    board.push(move)
+
+
 def _tactic_moves(
     tactic: Tactic, card_type: str, cards: dict[int, ReviewCard], due_ids: set[int],
 ) -> tuple[chess.Board, list[TacticMove]]:
@@ -539,6 +562,7 @@ def _tactic_moves(
     board = chess.Board(tactic.fen_before)
     if card_type == "avoid":
         card = cards.get(0)
+        _push_legal(board.copy(), tactic.best_uci)
         accepted = json.loads(tactic.avoid_moves) if tactic.avoid_moves else [tactic.best_uci]
         return board, [TacticMove(
             uci=tactic.best_uci, san=tactic.best_san, by="trainee", fen_before=board.fen(),
@@ -546,7 +570,7 @@ def _tactic_moves(
             accepted=accepted,
         )]
     if card_type == "spot":
-        board.push(chess.Move.from_uci(tactic.played_uci))
+        _push_legal(board, tactic.played_uci)
     start = board.copy()
     out: list[TacticMove] = []
     step = 0
@@ -565,8 +589,12 @@ def _tactic_moves(
             out.append(TacticMove(uci=ply["uci"], san=ply["san"], by="other",
                                   fen_before=fen_before, card_id=None, graded=False,
                                   accepted=None))
-        board.push(chess.Move.from_uci(ply["uci"]))
+        _push_legal(board, ply["uci"])
     return start, out
+
+
+# Tactics skipped in one request because their stored line or FEN can't be replayed
+TACTIC_MAX_BAD = 3
 
 
 @router.get("/tactic", response_model=TacticPractice | None)
@@ -579,12 +607,26 @@ async def next_tactic(
     The tactic and card type holding the most urgent due tactic card (new tactics within
     today's allowance, one item per tactic, as `/due`), played as a line: every one of the
     trainee's moves, the due ones graded, the other side's replies played for them. None
-    when no tactic card is due.
+    when no tactic card is due. A tactic whose stored line or FEN can't be replayed is
+    logged and skipped (a few at most), so it doesn't block the queue.
     """
-    first = await _due_card_list(db, user, 1, ["tactic"], extra_new)
-    if not first or first[0].tactic is None:
-        return None
-    tactic, card_type = first[0].tactic, first[0].card_type
+    bad: frozenset[int] = frozenset()
+    for _ in range(TACTIC_MAX_BAD + 1):
+        first = await _due_card_list(db, user, 1, ["tactic"], extra_new, bad)
+        if not first or first[0].tactic is None:
+            return None
+        tactic, card_type = first[0].tactic, first[0].card_type
+        try:
+            return await _tactic_practice(db, tactic, card_type)
+        except (ValueError, AssertionError, KeyError) as exc:
+            logger.warning(f"Tactic {tactic.id} can't be replayed, skipped: {exc!r}")
+            bad = bad | {tactic.id}
+    return None
+
+
+async def _tactic_practice(db: AsyncSession, tactic: Tactic, card_type: str) -> TacticPractice:
+    """One (tactic, card type)'s practice. Raises ValueError, AssertionError or KeyError when the
+    stored FEN or line can't be replayed."""
     now = _utcnow_naive()
     # The picked item is allowed (seen, leftover or within the quota), so all of this card
     # type's due cards on live steps are graded
