@@ -302,6 +302,12 @@ async def create_course(
                 raise
         await db.refresh(course)
 
+    if conflicts:
+        # The replaced moves are this course's now
+        for _ply, key, _move, _san in conflicts:
+            by_key[key].course_id = course.id
+        await db.commit()
+
     # Every move the course will teach, explained ahead by the batch worker
     builder_prefetch.schedule_course_explanations(request.app, user.id, course.id)
     repertoire = {
@@ -462,7 +468,8 @@ async def play_move(
         if row is None:
             row = RepertoireMove(
                 user_id=user.id, color=color, position_key=key, move_uci=uci, move_san=san,
-                source="course", cards=[],  # loaded (empty), so no async lazy load
+                source="course", course_id=course.id,
+                cards=[],  # loaded (empty), so no async lazy load
             )
             db.add(row)
             rows.append(row)
@@ -470,6 +477,7 @@ async def play_move(
             # A different move to learn: the old card's history doesn't apply
             await _delete_cards(db, row)
             row.move_uci, row.move_san, row.source = uci, san, "course"
+            row.course_id = course.id
         await _add_card(db, row)
         course_service.introduce(row.cards[0], await course_service.first_due_day(user.id, db))
         course_service.start_drill_pending(course)
@@ -480,6 +488,8 @@ async def play_move(
         _kick_explanations(request)
     elif row.cards and row.cards[0].last_reviewed_at is None:
         # Already the repertoire move (say, replaced at course start) but not yet shown
+        if row.course_id is None:
+            row.course_id = course.id
         course_service.introduce(row.cards[0], await course_service.first_due_day(user.id, db))
         course_service.start_drill_pending(course)
         await db.commit()
