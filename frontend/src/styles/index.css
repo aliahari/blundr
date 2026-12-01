@@ -350,6 +350,15 @@ body {
   gap: 0.25rem;
 }
 
+.stat-tile-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.stat-tile-link:hover {
+  border-color: var(--primary);
+}
+
 .stat-value {
   font-family: var(--font-display);
   font-size: 2rem;
@@ -700,6 +709,11 @@ body {
   color: var(--text);
 }
 
+.tab {
+  text-decoration: none; /* NavLink tabs are <a> */
+  white-space: nowrap;
+}
+
 .tab-active {
   color: var(--primary-light);
   border-bottom-color: var(--primary);
@@ -976,14 +990,21 @@ body {
 
   .topnav-tabs {
     order: 3;
-    width: 100%;
+    flex: 1 0 100%; /* its own row under the brand and profile */
+    gap: 0;
+    overflow-x: auto; /* five sections: scroll the nav, never the page */
+    scrollbar-width: none;
   }
 
   .topnav-tabs .tab {
-    flex: 1;
+    flex: 1 0 auto;
     justify-content: center;
-    padding: 0.75rem 0.5rem;
-    min-width: 0;
+    padding: 0.6rem 0.3rem;
+    font-size: 0.9rem;
+  }
+
+  .topnav-user {
+    margin-left: auto;
   }
 
   .topnav-name {
@@ -1422,6 +1443,16 @@ body {
   .learn-tabs .tab {
     width: auto;
   }
+
+  .learn-tabs {
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .learn-tabs .tab {
+    padding: 0.75rem 0.75rem;
+  }
 }
 
 /* Sign in with Lichess */
@@ -1602,7 +1633,7 @@ body {
   .results-bar { width: 72px; }
 }
 
-/* A colour's page in the Repertoire tab */
+/* A colour's page under Openings */
 .colour-home {
   display: grid;
   gap: 1.5rem;
@@ -1746,3 +1777,25 @@ body {
 .tactic-explanation { color: var(--text); }
 .tactic-game { font-size: 0.85rem; }
 .tactic-game a { color: var(--primary-light); }
+
+/* Strategy and Endgames before their phases ship */
+.coming-soon {
+  max-width: 34rem;
+  margin: 2rem auto;
+}
+
+.coming-soon h2 {
+  font-family: var(--font-display);
+  color: var(--text);
+  margin-bottom: 0.25rem;
+}
+
+.coming-soon-tag {
+  color: var(--primary-light);
+  font-weight: 600;
+  margin-bottom: 1rem;
+}
+
+a.link-button {
+  display: inline-block;
+}

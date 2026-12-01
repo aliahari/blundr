@@ -88,8 +88,9 @@ export type SettingsUpdate = Partial<Omit<SettingsInfo, 'username' | 'lichess_us
 
 export interface StatsOverview {
   games_analyzed: number;
-  total_blunders: number;
-  blunders_mastered: number;
+  tactics_missed: number;
+  tactics_allowed: number;
+  tactics_mastered: number; // tactics whose cards all have 3+ right answers in a row
   due_now: number;
   reviews_done: number;
 }
@@ -97,19 +98,19 @@ export interface StatsOverview {
 export interface TimelinePoint {
   date: string;
   games: number;
-  blunders: number;
+  tactics: number; // plies where you missed or allowed a tactic, in games played that day
   reviews: number;
   mastered_pct: number | null;
 }
 
 export type RatePhase = 'all' | 'opening' | 'middlegame' | 'endgame';
 
-/** One week of the blunder rate (blunders per 100 of the user's moves). */
-export interface BlunderRatePoint {
+/** One week of tactical mistakes (missed or allowed) per 100 of the user's moves. */
+export interface TacticRatePoint {
   week: string; // Monday the week starts on, YYYY-MM-DD
   games: number; // games with move data that week
   user_moves: number;
-  blunders: number;
+  tactics: number;
   rate: number | null; // null when there were no moves to count
 }
 
@@ -126,7 +127,6 @@ export interface AnalysisStatus {
   state: 'idle' | 'running' | 'done' | 'error' | 'skipped';
   games_total: number;
   games_done: number;
-  blunders_found: number;
   error: string | null;
   last_synced_at?: string | null;
   // The sync's background task (analysis, then the move backfill) still runs
@@ -421,7 +421,6 @@ export interface ReviewStats {
   due_now: number;
   new_remaining_today: number;
   total_cards: number;
-  total_blunders: number;
 }
 
 // --- Opening courses ---

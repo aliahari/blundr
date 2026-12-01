@@ -14,8 +14,8 @@ const FEATURES = [
   },
   {
     Icon: IconEye,
-    title: 'Engine-verified blunders',
-    body: "Every position is checked by Stockfish. A move that drops your win chance by 25%+ gets flagged, with the punish shown right on the board.",
+    title: 'Engine-verified tactics',
+    body: "Every position is checked by Stockfish. The tactics you missed, and the ones you let your opponent have, are tagged by theme and shown on the board.",
   },
   {
     Icon: IconLearn,
@@ -34,12 +34,12 @@ function LandingPage({ signInError }: LandingPageProps) {
       <section className="landing-hero">
         <h1 className="landing-hero-brand">Blund<span>r</span></h1>
         <p className="landing-hero-tagline">
-          Learn from every blunder you make on Lichess.
+          Learn from every mistake you make on Lichess.
         </p>
         <p className="landing-hero-sub">
           Blundr syncs your games, uses Stockfish to find the moves that cost
-          you the game, and drills them back into your training queue until
-          you stop making them.
+          you the game, and trains your openings and tactics from them until
+          you stop making those mistakes.
         </p>
         {signInError && <p className="error-message" role="alert">{signInError}</p>}
         <div className="landing-cta">
