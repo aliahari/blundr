@@ -22,7 +22,21 @@ jobs:
         uses: astral-sh/setup-uv@v9.0.0
 
       - name: Install Stockfish
-        run: sudo apt-get update && sudo apt-get install -y stockfish
+        # The same pinned, checksum-verified build as the Dockerfile (keep the
+        # three values in sync). Ubuntu's apt package is older: its search
+        # differs from production's and it crashes on some multipv positions,
+        # which the tactics engine tests catch.
+        env:
+          STOCKFISH_VERSION: sf_18
+          STOCKFISH_VARIANT: avx2
+          STOCKFISH_SHA256: 536c0c2c0cf06450df0bfb5e876ef0d3119950703a8f143627f990c7b5417964
+        run: |
+          curl -fsSL -o /tmp/stockfish.tar \
+            "https://github.com/official-stockfish/Stockfish/releases/download/${STOCKFISH_VERSION}/stockfish-ubuntu-x86-64-${STOCKFISH_VARIANT}.tar"
+          echo "${STOCKFISH_SHA256}  /tmp/stockfish.tar" | sha256sum -c -
+          tar -xf /tmp/stockfish.tar -C /tmp "stockfish/stockfish-ubuntu-x86-64-${STOCKFISH_VARIANT}"
+          sudo install -m 755 "/tmp/stockfish/stockfish-ubuntu-x86-64-${STOCKFISH_VARIANT}" /usr/local/bin/stockfish
+          printf "quit\n" | stockfish
 
       - name: Run backend tests
         run: uv run --extra dev pytest
