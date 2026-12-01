@@ -11,7 +11,7 @@ import pytest
 from app.config import settings
 from app.models.db_models import ReviewCard
 from app.services.analysis_service import _build_pv_line, detect_blunders, win_prob
-from app.services.srs_service import MIN_EASE, apply_grade
+from app.services.srs_service import apply_answer
 from tests.conftest import client
 from tests.helpers import insert_tactic, make_user
 
@@ -69,64 +69,30 @@ class TestAuth:
 
 
 class TestSM2:
-    """Spaced-repetition scheduling math."""
+    """Spaced-repetition scheduling math (the ladder and reset: test_srs_answers.py)."""
 
     def _card(self) -> ReviewCard:
         return ReviewCard(user_id=1, blunder_id=1, ease=2.5, interval_days=0.0,
                           repetitions=0, lapses=0, due_at=datetime(2026, 1, 1))
 
-    def test_good_progression(self):
+    def test_right_answer_never_changes_ease(self):
+        card = self._card()
+        card.ease = 1.7  # a card whose ease an old "again" grade lowered
+        now = datetime(2026, 1, 1)
+        for _ in range(5):
+            apply_answer(card, True, now=now)
+        assert card.ease == pytest.approx(1.7)
+
+    def test_wrong_after_right_starts_over(self):
         card = self._card()
         now = datetime(2026, 1, 1, 12, 0)
-
-        apply_grade(card, "good", now=now)
+        apply_answer(card, True, now=now)
+        apply_answer(card, True, now=now)
+        apply_answer(card, False, now=now)
+        apply_answer(card, True, now=now)
         assert card.repetitions == 1
         assert card.interval_days == 1.0
-        assert card.due_at == now + timedelta(days=1)
-
-        apply_grade(card, "good", now=now)
-        assert card.repetitions == 2
-        assert card.interval_days == 6.0
-
-        ease_before = card.ease
-        apply_grade(card, "good", now=now)
-        assert card.repetitions == 3
-        assert card.interval_days == round(6.0 * ease_before, 1)
-
-    def test_again_resets_and_lapses(self):
-        card = self._card()
-        now = datetime(2026, 1, 1, 12, 0)
-        apply_grade(card, "good", now=now)
-        apply_grade(card, "good", now=now)
-
-        apply_grade(card, "again", now=now)
-        assert card.repetitions == 0
         assert card.lapses == 1
-        assert card.due_at == now + timedelta(minutes=10)
-
-    def test_easy_raises_ease_good_keeps_it(self):
-        card = self._card()
-        now = datetime(2026, 1, 1)
-        apply_grade(card, "easy", now=now)
-        assert card.ease > 2.5
-
-        card2 = self._card()
-        apply_grade(card2, "good", now=now)
-        assert card2.ease == pytest.approx(2.5)
-
-    def test_ease_never_below_minimum(self):
-        card = self._card()
-        card.ease = MIN_EASE
-        now = datetime(2026, 1, 1)
-        # "good" applies a delta of 0 in classic SM-2; repeated grading
-        # must never push ease below the floor
-        for _ in range(5):
-            apply_grade(card, "good", now=now)
-        assert card.ease >= MIN_EASE
-
-    def test_unknown_grade_raises(self):
-        with pytest.raises(ValueError):
-            apply_grade(self._card(), "meh")
 
 
 class TestWinProb:
@@ -304,7 +270,7 @@ class TestNewCardDailyLimit:
         assert stats["total_cards"] == 5
 
         # Starting one card consumes a slot...
-        client.post(f"/api/reviews/{due[0]['card_id']}", headers=h, json={"grade": "good"})
+        client.post(f"/api/reviews/{due[0]['card_id']}", headers=h, json={"correct": True})
         stats = client.get("/api/reviews/stats", headers=h).json()
         assert stats["new_remaining_today"] == 1
         due = client.get("/api/reviews/due", headers=h).json()
@@ -312,7 +278,7 @@ class TestNewCardDailyLimit:
 
         # ...and so does the second, even when graded "again" (it's now a
         # seen card, due in 10 min, no longer new)
-        client.post(f"/api/reviews/{due[0]['card_id']}", headers=h, json={"grade": "again"})
+        client.post(f"/api/reviews/{due[0]['card_id']}", headers=h, json={"correct": False})
         stats = client.get("/api/reviews/stats", headers=h).json()
         assert stats["new_remaining_today"] == 0
         assert client.get("/api/reviews/due", headers=h).json() == []
@@ -367,7 +333,7 @@ class TestNewCardDailyLimit:
         assert stats["new_remaining_today"] == 1  # pair still costs one slot, not two
 
         # Grading the avoid card spends the pair's one slot...
-        client.post(f"/api/reviews/{avoid_id}", headers=headers, json={"grade": "good"})
+        client.post(f"/api/reviews/{avoid_id}", headers=headers, json={"correct": True})
         stats = client.get("/api/reviews/stats", headers=headers).json()
         assert stats["new_remaining_today"] == 0
         # ...but its spot sibling is still free to review (already paid for)
@@ -376,7 +342,7 @@ class TestNewCardDailyLimit:
         assert due[0]["card_type"] == "spot"
 
         # Grading the spot card too must not double-charge the quota
-        client.post(f"/api/reviews/{due[0]['card_id']}", headers=headers, json={"grade": "good"})
+        client.post(f"/api/reviews/{due[0]['card_id']}", headers=headers, json={"correct": True})
         stats = client.get("/api/reviews/stats", headers=headers).json()
         assert stats["new_remaining_today"] == 0
         assert client.get("/api/reviews/due", headers=headers).json() == []
@@ -637,7 +603,7 @@ class TestCardSteps:
             step_ids.append(cur.lastrowid)
         con.commit()
 
-        client.post(f"/api/reviews/{step_ids[1]}", headers=headers, json={"grade": "again"})
+        client.post(f"/api/reviews/{step_ids[1]}", headers=headers, json={"correct": False})
 
         rows = {
             cid: (reps, lapses, due)
@@ -745,7 +711,7 @@ class TestMixedKindQueue:
         assert stats["due_now"] == 6
 
         # Grading one step of X spends X's slot; its other step stays free.
-        client.post(f"/api/reviews/{ids['X'][0]}", headers=h, json={"grade": "good"})
+        client.post(f"/api/reviews/{ids['X'][0]}", headers=h, json={"correct": True})
         stats = client.get("/api/reviews/stats", headers=h).json()
         assert stats["new_remaining_today"] == 2
         served = [c["card_id"] for c in client.get("/api/reviews/due", headers=h).json()]

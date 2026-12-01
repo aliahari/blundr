@@ -135,7 +135,7 @@ def test_course_card_first_review_uses_no_new_quota():
     _run(intro)
 
     assert client.get("/api/reviews/stats", headers=h).json()["new_remaining_today"] == 1
-    r = client.post(f"/api/reviews/{ids[0]}", headers=h, json={"grade": "good"})
+    r = client.post(f"/api/reviews/{ids[0]}", headers=h, json={"correct": True})
     assert r.status_code == 200, r.text
     # The course card's first real review is not a new item started today
     assert client.get("/api/reviews/stats", headers=h).json()["new_remaining_today"] == 1

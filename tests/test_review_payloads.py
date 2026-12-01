@@ -74,7 +74,7 @@ class TestOpeningCards:
         _accept_all(h)
         card = next(c for c in _due(h) if c["kind"] == "opening")
 
-        resp = client.post(f"/api/reviews/{card['card_id']}", headers=h, json={"grade": "good"})
+        resp = client.post(f"/api/reviews/{card['card_id']}", headers=h, json={"correct": True})
 
         assert resp.status_code == 200
         assert resp.json()["opening"]["answer_san"] == card["opening"]["answer_san"]

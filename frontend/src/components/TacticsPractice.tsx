@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
 import { answerCard, getReviewStats, getTacticPractice, REVIEW_MORE_STEP } from '../services/api';
-import type { ReviewGrade, ReviewStats, TacticCardType, TacticMove, TacticPractice } from '../types';
+import type { ReviewStats, TacticCardType, TacticMove, TacticPractice } from '../types';
 import BoardWithPanel from './BoardWithPanel';
 import WeakThemes from './WeakThemes';
-import { IconArrowRight, IconCheck, IconStar } from './icons';
+import { IconArrowRight } from './icons';
 import { useClickToMove } from '../utils/clickToMove';
 import { promotionFor } from '../utils/promotion';
 import { NO_CLEAR_THEME, themeLabel } from '../utils/tacticThemes';
@@ -14,10 +14,10 @@ import { NO_CLEAR_THEME, themeLabel } from '../utils/tacticThemes';
  * Practising tactics from your games (specs/features/03-tactics, D7, R3):
  * the line-practice flow of OpeningPractice, on a tactic. The other side's
  * moves, and your moves that aren't due, play themselves; on a due move any
- * accepted move is right, anything else is graded Again, the answer is shown
- * and the line goes on once you play it. The theme and the explanation only
- * show after the last move (showing the theme first is a hint, R3.5); then
- * the moves you found are graded with Again / Good / Easy.
+ * accepted move is right, anything else is wrong. Each answer is sent as soon
+ * as the move is played (no grade buttons); after a wrong move the answer is
+ * shown and the line goes on once you play it. The theme and the explanation
+ * only show after the last move (showing the theme first is a hint, R3.5).
  */
 
 const BOARD_LIGHT = '#e9dcc3';
@@ -77,9 +77,7 @@ export default function TacticsPractice() {
   const [fen, setFen] = useState(new Chess().fen());
   const [played, setPlayed] = useState<string | null>(null); // the wrong move just tried
   const [note, setNote] = useState<string | null>(null); // another accepted move was played
-  const [solved, setSolved] = useState<number[]>([]); // due cards found first time, graded at the end
-  const [missed, setMissed] = useState<number[]>([]); // due cards graded Again
-  const [grading, setGrading] = useState(false);
+  const [missed, setMissed] = useState<number[]>([]); // due cards answered wrong
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [stats, setStats] = useState<ReviewStats | null>(null);
@@ -102,7 +100,6 @@ export default function TacticsPractice() {
       setPhase('auto');
       setPlayed(null);
       setNote(null);
-      setSolved([]);
       setMissed([]);
       setFen(next ? next.start_fen : new Chess().fen());
       if (!next) {
@@ -138,6 +135,11 @@ export default function TacticsPractice() {
     setPhase('ask');
   }, [tactic, index]);
 
+  /** Sends a due move's answer as soon as it is played. */
+  const save = (cardId: number, correct: boolean) => {
+    answerCard(cardId, correct).catch(() => setError("Couldn't save that result. Check your connection."));
+  };
+
   const onPieceDrop = (from: string, to: string, piece: string): boolean => {
     if (!tactic || (phase !== 'ask' && phase !== 'wrong')) return false;
     const move = tactic.moves[index];
@@ -151,10 +153,7 @@ export default function TacticsPractice() {
     }
     const uci = tried.from + tried.to + (tried.promotion ?? '');
     if (right.includes(uci)) {
-      if (phase === 'ask' && move.card_id !== null) {
-        const id = move.card_id;
-        setSolved((s) => [...s, id]);
-      }
+      if (phase === 'ask' && move.card_id !== null) save(move.card_id, true);
       if (uci !== move.uci) {
         setNote(tactic.card_type === 'avoid'
           ? `${tried.san} is safe too. The engine's choice was ${move.san}.`
@@ -168,32 +167,14 @@ export default function TacticsPractice() {
     if (phase === 'ask' && move.card_id !== null) {
       const id = move.card_id;
       setMissed((m) => [...m, id]);
-      answerCard(id, 'again').catch(() => setError("Couldn't save that result. Check your connection."));
+      save(id, false);
     }
     setPlayed(tried.san);
     setPhase('wrong');
     return false;
   };
 
-  const finish = async (g: ReviewGrade | null) => {
-    if (g && solved.length > 0) {
-      // One at a time, each dropped once saved, so a retry never grades a card twice
-      setGrading(true);
-      setError(null);
-      let left = solved;
-      try {
-        for (const id of solved) {
-          await answerCard(id, g);
-          left = left.filter((x) => x !== id);
-          setSolved(left);
-        }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Couldn't save that result. Check your connection.");
-        setGrading(false);
-        return;
-      }
-      setGrading(false);
-    }
+  const next = () => {
     setTacticsDone((n) => n + 1);
     load(extraNew);
   };
@@ -326,25 +307,11 @@ export default function TacticsPractice() {
                       Your game vs {t.opponent}, move {t.move_number}
                     </a>
                   </p>
-                  {solved.length > 0 ? (
-                    <div className="review-grades">
-                      <button type="button" className="btn btn-secondary" disabled={grading} onClick={() => finish('again')}>
-                        Again
-                      </button>
-                      <button type="button" className="btn btn-primary" disabled={grading} onClick={() => finish('good')}>
-                        <IconCheck size={16} /> Good
-                      </button>
-                      <button type="button" className="btn btn-secondary" disabled={grading} onClick={() => finish('easy')}>
-                        <IconStar size={16} /> Easy
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="review-grades">
-                      <button type="button" className="btn btn-primary" onClick={() => finish(null)}>
-                        <IconArrowRight size={16} /> Next
-                      </button>
-                    </div>
-                  )}
+                  <div className="review-grades">
+                    <button type="button" className="btn btn-primary" onClick={next}>
+                      <IconArrowRight size={16} /> Next
+                    </button>
+                  </div>
                 </>
               )}
             </div>

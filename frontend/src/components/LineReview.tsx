@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
 import { getDueCards, answerCard, reportExplanation, REVIEW_MORE_STEP } from '../services/api';
-import { ExplanationInfo, LineReviewCard, ReviewGrade, isLineCard } from '../types';
+import { ExplanationInfo, LineReviewCard, isLineCard } from '../types';
 import ExplanationPanel, { ExplanationParts } from './ExplanationPanel';
 import { useClickToMove } from '../utils/clickToMove';
 import { promotionFor } from '../utils/promotion';
@@ -15,9 +15,10 @@ import { promotionFor } from '../utils/promotion';
  *
  * Flow per card: the line replays onto the board; on an opening card seen
  * for the first time the move is taught first (shown with its
- * explanation), then practised; you play the move on the board. A right
- * move is graded Good or Easy; a wrong move (or Show answer) records
- * "again" and the card comes back later this session.
+ * explanation), then practised; you play the move on the board. The answer
+ * is sent as soon as the move is played (no grade buttons): a right move
+ * counts as right; a wrong move (or Show answer) counts as wrong, starts the
+ * card over, and it comes back later this session.
  */
 
 type Phase = 'replay' | 'learn' | 'ask' | 'right' | 'wrong';
@@ -226,14 +227,19 @@ function LineReview({ isOwner = false, kinds = LINE_KINDS }: { isOwner?: boolean
     setPhase('ask');
   };
 
-  /** A wrong move or Show answer: record "again", retry later this session. */
+  /** A wrong move or Show answer: record it as wrong, retry later this session. */
   const miss = (attemptSan: string | null) => {
     if (!card || !view) return;
     setPlayed(attemptSan);
     setBoardFen(view.fen);
     setPhase('wrong');
     setMissed(prev => new Set(prev).add(card.card_id));
-    answerCard(card.card_id, 'again').catch(() => setError('Couldn\'t save that result. Check your connection.'));
+    save(card.card_id, false);
+  };
+
+  /** Sends the answer as soon as the move is played. */
+  const save = (cardId: number, correct: boolean) => {
+    answerCard(cardId, correct).catch(() => setError('Couldn\'t save that result. Check your connection.'));
   };
 
   const onPieceDrop = (from: string, to: string, piece: string): boolean => {
@@ -250,20 +256,16 @@ function LineReview({ isOwner = false, kinds = LINE_KINDS }: { isOwner?: boolean
     if (uci === view.answerUci) {
       setBoardFen(game.fen());
       setPhase('right');
+      save(card.card_id, true);
       return true;
     }
     miss(move.san);
     return false;
   };
 
-  const grade = async (g: ReviewGrade) => {
-    if (!card) return;
-    try {
-      await answerCard(card.card_id, g);
-      present(queue.slice(1), missed);
-    } catch {
-      setError('Couldn\'t save that grade. Check your connection and try again.');
-    }
+  /** After a right move: on to the next card. */
+  const nextAfterRight = () => {
+    present(queue.slice(1), missed);
   };
 
   /** After a miss: the card goes to the back of the queue for another try. */
@@ -368,8 +370,7 @@ function LineReview({ isOwner = false, kinds = LINE_KINDS }: { isOwner?: boolean
               <OwnerEdit key={`${view.fen}|${view.answerUci}`} fen={view.fen} moveUci={view.answerUci} moveSan={view.answerSan} />
             )}
             <div className="review-grades">
-              <button type="button" className="btn btn-secondary" onClick={() => grade('good')}>Good</button>
-              <button type="button" className="btn btn-primary" onClick={() => grade('easy')}>Easy</button>
+              <button type="button" className="btn btn-primary" onClick={nextAfterRight}>Next</button>
             </div>
           </>
         )}

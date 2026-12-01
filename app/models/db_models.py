@@ -322,7 +322,7 @@ class ReviewLog(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     card_id: Mapped[int] = mapped_column(ForeignKey("review_cards.id"), index=True)
-    grade: Mapped[str] = mapped_column(String(8))  # "again" | "good" | "easy"
+    grade: Mapped[str] = mapped_column(String(8))  # "again" (wrong) | "good" (right); older rows may say "easy"
     reviewed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 

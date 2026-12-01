@@ -86,10 +86,10 @@ export default function OpeningPractice({ isOwner }: { isOwner: boolean }) {
     setPhase(firstTime ? 'learn' : 'ask');
   }, [line, index]);
 
-  const grade = (cardId: number | null, g: 'good' | 'again') => {
+  const grade = (cardId: number | null, correct: boolean) => {
     if (cardId === null || graded.current.has(cardId)) return;
     graded.current.add(cardId);
-    answerCard(cardId, g).catch(() => setError("Couldn't save that result. Check your connection."));
+    answerCard(cardId, correct).catch(() => setError("Couldn't save that result. Check your connection."));
   };
 
   const advance = () => {
@@ -110,14 +110,14 @@ export default function OpeningPractice({ isOwner }: { isOwner: boolean }) {
     }
     const uci = tried.from + tried.to + (tried.promotion ?? '');
     if (uci === move.uci) {
-      // Right: graded Good if due (a move missed earlier this line was already graded Again)
-      if (move.graded && phase !== 'wrong') grade(move.card_id, 'good');
+      // Right: counts as right if due (a move missed earlier this line was already sent as wrong)
+      if (move.graded && phase !== 'wrong') grade(move.card_id, true);
       setFen(game.fen());
       window.setTimeout(advance, 250);
       return true;
     }
     if (phase === 'learn') return false; // learning: just play the move shown
-    if (move.graded) grade(move.card_id, 'again');
+    if (move.graded) grade(move.card_id, false);
     setPlayed(tried.san);
     setPhase('wrong');
     return false;

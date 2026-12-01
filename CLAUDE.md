@@ -148,9 +148,11 @@ first touches it. Don't add a second module-level `TestClient`.
     fallback tactics (no engine), and is checked properly once the move backfill fills it.
   - `routes/tactics.py` (`GET /tactics/themes`: per-theme miss rate and weakest themes) and
     `GET /reviews/tactic` in `routes/reviews.py`.
-- `services/srs_service.py` — SM-2 scheduling. `apply_grade()` mutates a `ReviewCard` in place:
-  again/good/easy map to SM-2 quality 2/4/5; a fail resets the streak and comes back in 10 minutes;
-  a pass follows 1 day → 6 days → `interval × ease`.
+- `services/srs_service.py` — SM-2 scheduling, right or wrong (no grade buttons).
+  `apply_answer(card, correct)` mutates a `ReviewCard` in place: right is SM-2 quality 4 (1 day →
+  6 days → `interval × ease`, ease unchanged); wrong starts the card over (repetitions 0,
+  interval 0, ease back to `DEFAULT_EASE` 2.5, lapses + 1, due in 10 minutes). `POST
+  /reviews/{id}` takes `{"correct": bool}` and logs `ReviewLog.grade` as "good" / "again".
 - `services/lichess_auth.py` + `routes/auth.py` — Sign in with Lichess, the only way in
   (specs/features/lichess-sign-in/design.md): OAuth 2 with PKCE, run by the server
   (`/auth/lichess/start` and `/callback`); the user's Lichess token is stored Fernet-encrypted
@@ -282,6 +284,11 @@ of a week-long session's usage was re-reading its own history). So:
 ## Project log
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
+
+- **2026-12-01 · Right/wrong answers (W1 of specs/features/app-structure).** No grade buttons:
+  the answer is sent as soon as the move is played; wrong resets the card, ease included, so every
+  card climbs 1, 6, 15, 37.5… days. Old `ReviewLog` rows may still say "easy"; cards keep the ease
+  they had until their next wrong answer.
 
 - **2026-12-01 · Tactics trainer (#57).** Learn → Tactics replaces Blunders: missed and allowed
   tactics from the user's games, tagged by theme, drilled as `find` / `spot` / `avoid` cards;

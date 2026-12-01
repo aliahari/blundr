@@ -23,7 +23,6 @@ import {
   LinePractice,
   RepertoireSummary,
   ReviewCardInfo,
-  ReviewGrade,
   ReviewStats,
   SettingsInfo,
   SettingsUpdate,
@@ -307,10 +306,11 @@ export const getTacticPractice = async (extraNew: number = 0): Promise<TacticPra
 export const getThemeStats = async (): Promise<ThemeStat[]> =>
   authFetch<ThemeStat[]>('/tactics/themes');
 
-export const answerCard = async (cardId: number, grade: ReviewGrade): Promise<ReviewCardInfo> =>
+/** A right or wrong answer; a wrong one starts the card over. */
+export const answerCard = async (cardId: number, correct: boolean): Promise<ReviewCardInfo> =>
   authFetch<ReviewCardInfo>(`/reviews/${cardId}`, {
     method: 'POST',
-    body: JSON.stringify({ grade }),
+    body: JSON.stringify({ correct }),
   });
 
 /** Review queue counts; with `kinds`, only those kinds and their own daily limit. */

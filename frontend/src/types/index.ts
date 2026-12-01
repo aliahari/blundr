@@ -417,8 +417,6 @@ export interface DeviationInfo {
   played_was_theory: boolean;
 }
 
-export type ReviewGrade = 'again' | 'good' | 'easy';
-
 export interface ReviewStats {
   due_now: number;
   new_remaining_today: number;
