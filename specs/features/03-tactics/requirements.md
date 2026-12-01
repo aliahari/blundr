@@ -71,7 +71,8 @@ their design when they're next (as Phase 2's sub-features did).
 - **R3.3** Any move the engine rates as good as the solution is accepted (design D5), not only the
   engine's first choice.
 - **R3.4** A review plays the line from the start and grades only the due steps (same as line
-  practice); a wrong move shows the right one and the line continues.
+  practice); a wrong move shows the right one and the line continues. *From 2026-12-01, grading is
+  right/wrong with no buttons ([app structure](../app-structure/pass-fail-grading.md)).*
 - **R3.5** The theme is shown **after** the position is solved (showing it first is a hint).
 
 **R4 — Your weak themes.**
@@ -87,6 +88,8 @@ their design when they're next (as Phase 2's sub-features did).
   their history stays.
 - **R5.3** The Dashboard's blunder-rate chart keeps working, unchanged, so Phase 1's history stays
   comparable.
+  *Superseded 2026-12-01 ([app structure](../app-structure/requirements.md)): Home shows tactical
+  mistakes per 100 moves instead, and "blunder" leaves the UI.*
 
 **Acceptance (F1)**
 - On a fixture game with a missed fork while at +3, a "missed / fork" moment exists with a find

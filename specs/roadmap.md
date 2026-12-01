@@ -88,6 +88,9 @@ theory past the point where your games leave the book.
 - Depth: up to where the player's games stop repeating (3+ games), at most move 15.
 - One card per **position**, so transpositions are learned once.
 - SM-2 stays for now; **FSRS** is still an open question for a later phase.
+- *Changed 2026-12-01 ([app structure](features/app-structure/requirements.md)):* openings train
+  course variations only; the step-by-step builder is retired and its lines are no longer
+  trained. Reviews are right/wrong with no grade buttons.
 
 **Done when:** players' games stay in their repertoire for more moves, and they leave it less often,
 over a month of use.
@@ -146,6 +149,32 @@ mates") and train the player's weakest themes.
   independent, and the review history still shows the practice.
 
 **Done when:** a player's miss rate goes down for the themes they trained.
+
+---
+
+## App structure (2026-12-01)
+
+**Spec:** [features/app-structure](features/app-structure/requirements.md)
+
+**Goal:** organise the app by the four parts of the game, show progress at a glance, and make the
+daily habit visible. Runs between Phase 3's tactics trainer and its practice-by-theme feature.
+
+**In scope** (owner, 2026-12-01)
+- **Home + four sections:** Home (stats and rings), Openings, Tactics, Strategy, Endgames.
+  Strategy and Endgames say "coming soon" until their phases ship. One URL per page
+  (react-router).
+- **No "blunder" in the app:** stats count tactics missed and allowed per 100 moves.
+- **Openings are course variations only:** the step-by-step builder goes, and its lines and the
+  moves accepted from games are no longer trained (hidden, not deleted). The repertoire overview
+  stays, showing course lines. A course page separates variations to review from learning new
+  ones, and a course line forgotten in a real game is reset and reviewed again.
+- **Right or wrong, no grade buttons:** a right answer moves the card up the ladder; a wrong one
+  starts it over.
+- **Daily rings:** one per area that has training, filled by items trained today against a goal
+  the player sets (defaults: 10 tactics, 5 opening variations).
+
+**Done when:** every page has a URL, no screen says "blunder", course pages show what's due apart
+from what's new, and the rings fill and close at the player's goals.
 
 ---
 
