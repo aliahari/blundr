@@ -37,6 +37,7 @@ from ..services.lichess_auth import (
     refresh_lichess_ratings,
     user_lichess_token,
 )
+from ..services.tactics_backfill import TacticsJob, start_tactics_backfill
 from ..utils.exceptions import LichessAuthError
 from .deps import get_current_user
 from .games import get_game_service
@@ -111,7 +112,10 @@ async def start_analysis(
     """
     jobs: dict = http_request.app.state.analysis_jobs
     existing = jobs.get(user.id)
-    if existing is not None and existing.state == "running":
+    # Not only a running analysis: a sync's move backfill (its tail) may still
+    # be talking to Lichess, which allows one request at a time per caller,
+    # and starting here would replace the job it reports progress to.
+    if _sync_in_progress(existing):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="An analysis job is already running for this account",
@@ -163,7 +167,14 @@ async def start_analysis(
     )
 
 
-def _status(job: AnalysisJob) -> AnalysisStatusResponse:
+def _tactics_fields(tactics: TacticsJob | None) -> dict:
+    if tactics is None:
+        return {}
+    return {"tactics_total": tactics.total, "tactics_done": tactics.done,
+            "tactics_running": tactics.running}
+
+
+def _status(job: AnalysisJob, tactics: TacticsJob | None = None) -> AnalysisStatusResponse:
     return AnalysisStatusResponse(
         state=job.state,
         games_total=job.games_total,
@@ -172,6 +183,8 @@ def _status(job: AnalysisJob) -> AnalysisStatusResponse:
         error=job.error,
         backfill_total=job.backfill_total,
         backfill_done=job.backfill_done,
+        sync_running=_sync_in_progress(job),
+        **_tactics_fields(tactics),
     )
 
 
@@ -180,7 +193,8 @@ def _sync_in_progress(job: AnalysisJob | None) -> bool:
     A sync is in progress while its analysis runs, and also while the move
     backfill at the tail of the same task runs (job.state is already "done"
     then). Either way it may still be talking to Lichess, which allows one
-    request at a time per caller.
+    request at a time per caller. The tactics backfill started after it is
+    its own job and doesn't count.
     """
     if job is None:
         return False
@@ -210,11 +224,14 @@ def _start_sync_task(
     username: str,
     to_analyze: list,
     lichess,
+    tactics_jobs: dict,
 ) -> None:
     """
     The sync's background work: analyze the new games (if any), then give
     games analyzed before Phase 1 their moves (backfill_service). The
-    backfill never fails the sync; it's retried on the next one.
+    backfill never fails the sync; it's retried on the next one. Then the
+    tactics backfill (which also moves old blunder cards) is started as its
+    own background job, not awaited: the sync is over by then.
     """
     async def _run() -> None:
         if to_analyze:
@@ -226,6 +243,7 @@ def _start_sync_task(
                 await backfill_moves(job, user_id, lichess)
             except Exception:
                 logger.exception(f"Move backfill failed for user {user_id}; will retry next sync")
+            start_tactics_backfill(tactics_jobs, user_id)
 
     job.task = asyncio.create_task(_run())
 
@@ -237,9 +255,10 @@ async def analysis_status(
 ) -> AnalysisStatusResponse:
     """Progress of this user's most recent analysis job."""
     job: AnalysisJob | None = http_request.app.state.analysis_jobs.get(user.id)
+    tactics: TacticsJob | None = http_request.app.state.tactics_jobs.get(user.id)
     if job is None:
-        return AnalysisStatusResponse(state="idle")
-    return _status(job)
+        return AnalysisStatusResponse(state="idle", **_tactics_fields(tactics))
+    return _status(job, tactics)
 
 
 @router.post("/sync", response_model=AnalysisStatusResponse, status_code=status.HTTP_202_ACCEPTED)
@@ -274,14 +293,19 @@ async def sync_games(
     if _sync_in_progress(existing):
         # Sync is idempotent from the client's perspective: an in-flight job
         # IS the sync, so report it instead of erroring
-        return _status(existing)
+        return _status(existing, http_request.app.state.tactics_jobs.get(user.id))
 
     now = _datetime.now(UTC).replace(tzinfo=None)
     if not force and user.last_synced_at is not None:
         if now - user.last_synced_at < _timedelta(hours=24):
+            # The tactics backfill still starts: after a restart (a deploy) the
+            # last sync is recent but old blunder cards may not be moved yet.
+            # Cheap when nothing is pending (one query, no engine).
+            tactics = start_tactics_backfill(http_request.app.state.tactics_jobs, user.id)
             return AnalysisStatusResponse(
                 state="skipped",
                 last_synced_at=user.last_synced_at.isoformat(),
+                **_tactics_fields(tactics),
             )
 
     game_types = _json.loads(user.sync_game_types)
@@ -334,7 +358,8 @@ async def sync_games(
         job = AnalysisJob(state="done")
         jobs[user.id] = job
         await _mark_synced(user.id)
-        _start_sync_task(job, user.id, user.lichess_username, [], _with_token(lichess, token))
+        _start_sync_task(job, user.id, user.lichess_username, [], _with_token(lichess, token),
+                         http_request.app.state.tactics_jobs)
         return AnalysisStatusResponse(state="done", last_synced_at=now.isoformat())
     except Exception:
         jobs.pop(user.id, None)  # release the slot so a retry isn't stuck
@@ -347,7 +372,8 @@ async def sync_games(
     if not to_analyze:
         job.state = "done"
         await _mark_synced(user.id)
-    _start_sync_task(job, user.id, user.lichess_username, to_analyze, _with_token(lichess, token))
+    _start_sync_task(job, user.id, user.lichess_username, to_analyze, _with_token(lichess, token),
+                         http_request.app.state.tactics_jobs)
     jobs[user.id] = job
 
     logger.info(

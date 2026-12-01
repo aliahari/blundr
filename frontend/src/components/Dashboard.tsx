@@ -45,6 +45,12 @@ const relativeTime = (iso: string | null | undefined): string => {
  * that keeps them fresh. Sync starts automatically on mount (using the
  * user's saved preferences) and stats refresh as it progresses.
  */
+// Anything still working in the background: the analysis, the sync's move
+// backfill after it (state is already "done" then), or the tactics backfill
+// that starts once the sync is over. Polling goes on until all are done.
+const busy = (s: AnalysisStatus) =>
+  s.state === 'running' || !!s.sync_running || !!s.tactics_running;
+
 function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
   const [overview, setOverview] = useState<StatsOverview | null>(null);
   const [timeline, setTimeline] = useState<TimelinePoint[]>([]);
@@ -101,15 +107,18 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
 
   const beginPolling = useCallback(() => {
     stopPolling();
+    let tacticsWasRunning = false;
     pollRef.current = setInterval(async () => {
       try {
         const s = await getAnalysisStatus();
         setSync(s);
-        if (s.state !== 'running') {
+        const tacticsEnded = tacticsWasRunning && !s.tactics_running;
+        tacticsWasRunning = !!s.tactics_running;
+        if (!busy(s)) {
           stopPolling();
           refreshStats();
-        } else if (s.games_done > 0) {
-          refreshStats(); // stats grow while the sync runs
+        } else if (tacticsEnded || (s.state === 'running' && s.games_done > 0)) {
+          refreshStats(); // stats grow while the sync runs; tactics cards just moved
         }
       } catch {
         stopPolling();
@@ -126,8 +135,9 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
     try {
       const s = await startSync(force);
       setSync(s);
-      if (s.state === 'running') beginPolling();
-      else if (s.state !== 'skipped') refreshStats();
+      // A skipped sync may still have started the tactics backfill
+      if (busy(s)) beginPolling();
+      if (s.state !== 'running' && s.state !== 'skipped') refreshStats();
     } catch (err) {
       if (err instanceof ApiError && err.status === 400) {
         setError(err.message); // no lichess account configured
@@ -179,6 +189,11 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
                       ? `Sync failed: ${sync.error}`
                       : ''}
             </span>
+            {sync?.tactics_running && (
+              <span className="sync-status-text">
+                Finding tactics in your games: {sync.tactics_done ?? 0} / {sync.tactics_total ?? 0}
+              </span>
+            )}
             {hasLichessAccount && (
               <button
                 type="button"
@@ -218,7 +233,7 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
           </div>
           <div className="stat-tile">
             <span className="stat-value">{overview.blunders_mastered}</span>
-            <span className="stat-label">Mastered</span>
+            <span className="stat-label">Tactics mastered</span>
           </div>
           <div className="stat-tile">
             <span className="stat-value">{overview.due_now}</span>
@@ -254,7 +269,7 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
             bar: p.reviews,
             line: p.mastered_pct,
           }))}
-          barLabel="Blunders reviewed"
+          barLabel="Reviews"
           lineLabel="Mastered"
           barColor="#4aa893"
           lineColor="#6f9bd6"

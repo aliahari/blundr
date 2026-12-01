@@ -218,6 +218,13 @@ class AnalysisStatusResponse(BaseModel):
     # Moves being fetched for games analyzed before Phase 1 (runs after analysis)
     backfill_total: int = 0
     backfill_done: int = 0
+    # The sync's background task (analysis, then the move backfill) still runs
+    sync_running: bool = False
+    # Tactics found in games not yet checked (its own background job after a
+    # sync, not part of it: a sync can start while it runs)
+    tactics_total: int = 0
+    tactics_done: int = 0
+    tactics_running: bool = False
 
 
 class PvPlyResponse(BaseModel):
@@ -271,9 +278,13 @@ class BestReplyResponse(BaseModel):
 class ReviewCardResponse(BaseModel):
     """A due review card with the payload for its kind of training item."""
     card_id: int
-    kind: str  # "blunder" | "opening" | "deviation"
-    card_type: str  # blunder: "avoid" | "punish"; opening: "play"; deviation: "punish"
-    step: int  # which move of the item's line; 0 for every kind so far
+    # "tactic" | "opening" | "deviation"; "blunder": old cards no tactic has taken.
+    # A tactic card carries no payload here: GET /reviews/tactic serves it.
+    kind: str
+    # tactic: "find" | "spot" | "avoid"; opening: "play"; deviation: "punish";
+    # blunder: "avoid" | "punish"
+    card_type: str
+    step: int  # which move of the item's line (tactic find/spot cards: one per winner move)
     due_at: str
     repetitions: int
     lapses: int
@@ -482,6 +493,42 @@ class LinePractice(BaseModel):
     color: str
     title: str | None  # the opening the line ends in
     moves: list[LineMove]
+
+
+class TacticMove(BaseModel):
+    """One ply of a tactic being practised (specs/features/03-tactics, D7)."""
+    uci: str
+    san: str
+    by: Literal["trainee", "other"]  # other: played automatically
+    fen_before: str
+    card_id: int | None  # the trainee's card for this step (None for the other side)
+    graded: bool  # due now: the answer is graded; otherwise played for context
+    accepted: list[str] | None  # UCIs accepted on a trainee move (None for the other side)
+
+
+class TacticPractice(BaseModel):
+    """One tactic and card type to practise: find / spot as the whole line, avoid as one move."""
+    tactic_id: int
+    card_type: Literal["find", "spot", "avoid"]
+    trainee_color: Literal["white", "black"]
+    start_fen: str
+    moves: list[TacticMove]
+    themes: list[str]  # shown after solving, like the explanation
+    explanation: str
+    played_san: str  # the user's move in the game (what an avoid card avoids, what spot answers)
+    lichess_game_id: str
+    move_number: int  # full-move number of the user's move in the game
+    opponent: str
+    played_at: str
+
+
+class ThemeStat(BaseModel):
+    """How often a theme came up in the user's games (R4)."""
+    theme: str | None  # None = "no clear theme"
+    missed: int
+    allowed: int
+    found: int
+    miss_rate: float | None  # missed / (missed + found), None when both are 0
 
 
 class DeviationCardPayload(BaseModel):

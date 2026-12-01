@@ -4,9 +4,10 @@ with Stockfish, and flag the user's moves that sharply dropped their win
 probability.
 
 Runs as a background asyncio task per user; progress is reported through an
-in-memory AnalysisJob that the status endpoint reads. Blunders and their
-review cards are persisted as each game finishes, so a crash mid-job keeps
-completed work.
+in-memory AnalysisJob that the status endpoint reads. Blunders are persisted
+as each game finishes, so a crash mid-job keeps completed work; they feed the
+blunder-rate chart but no longer get review cards: training comes from the
+game's tactics (tactics_service.process_game, run right after, Phase 3 D5).
 """
 import asyncio
 import json
@@ -20,8 +21,9 @@ from sqlalchemy import select
 
 from ..config import settings
 from ..db import async_session
-from ..models.db_models import AnalyzedGame, Blunder, new_review_card
+from ..models.db_models import AnalyzedGame, Blunder
 from ..models.game import LichessGame
+from .tactics_service import process_game
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +48,20 @@ async def _open_engine() -> chess.engine.Protocol:
     transport, engine = await chess.engine.popen_uci(settings.STOCKFISH_PATH)
     await engine.configure(ENGINE_OPTIONS)
     return engine
+
+
+async def _quit_engine(engine: chess.engine.Protocol) -> None:
+    """Shut an engine down; one that already died is just dropped."""
+    try:
+        await asyncio.wait_for(engine.quit(), 5)
+    except Exception:
+        logger.debug("Engine quit failed (already gone?)", exc_info=True)
+
+
+async def _reopen_engine(engine: chess.engine.Protocol) -> chess.engine.Protocol:
+    """Replace an engine that died or errored with a fresh process."""
+    await _quit_engine(engine)
+    return await _open_engine()
 
 
 def win_prob(cp: int) -> float:
@@ -324,6 +340,25 @@ async def _check_against_repertoire(user_id: int, game_id: int) -> None:
         logger.exception(f"Repertoire check failed for game {game_id}, continuing")
 
 
+async def _find_tactics(engine: chess.engine.Protocol, game_id: int) -> bool:
+    """Find a newly saved game's tactics with the worker's engine (Phase 3, D5).
+    Returns False when the engine failed, so the caller replaces it."""
+    # On any failure the game and its blunders are saved and tactics_version
+    # stays NULL, so the tactics backfill picks the game up after a sync.
+    try:
+        async with async_session() as db:
+            game = await db.get(AnalyzedGame, game_id)
+            if game is not None:
+                await process_game(db, engine, game)
+                await db.commit()
+    except chess.engine.EngineError:
+        logger.exception(f"Engine failed in the tactics check of game {game_id}; restarting it")
+        return False
+    except Exception:
+        logger.exception(f"Tactics check failed for game {game_id}, continuing")
+    return True
+
+
 async def run_analysis_job(
     job: AnalysisJob,
     user_id: int,
@@ -343,10 +378,11 @@ async def run_analysis_job(
     for game in games:
         queue.put_nowait(game)
 
-    async def analyze_one(engine: chess.engine.Protocol, game: LichessGame) -> None:
+    async def analyze_one(engine: chess.engine.Protocol, game: LichessGame) -> bool:
+        """Analyze and save one game; False when the engine must be replaced."""
         if game.initial_fen != STANDARD_FEN:
             logger.info(f"Skipping non-standard game {game.id}")
-            return
+            return True
 
         if game.white.id.lower() == lichess_id:
             user_color = chess.WHITE
@@ -354,7 +390,7 @@ async def run_analysis_job(
             user_color = chess.BLACK
         else:
             logger.info(f"Skipping game {game.id}: user not a player")
-            return
+            return True
 
         analysis = await analyze_game(engine, game, user_color)
         found = analysis.blunders
@@ -395,21 +431,16 @@ async def run_analysis_job(
                     eval_after_cp=b.eval_after_cp,
                     win_prob_drop=b.win_prob_drop,
                 )
+                # No review cards: the game's tactics are trained instead (below).
                 db.add(blunder)
-                await db.flush()
-                db.add(new_review_card(
-                    user_id=user_id, kind="blunder", card_type="avoid", blunder_id=blunder.id
-                ))
-                if b.refutation_uci is not None:
-                    db.add(new_review_card(
-                        user_id=user_id, kind="blunder", card_type="punish", blunder_id=blunder.id
-                    ))
 
             await db.commit()
             analyzed_id = analyzed.id
 
         job.blunders_found += len(found)
+        engine_ok = await _find_tactics(engine, analyzed_id)
         await _check_against_repertoire(user_id, analyzed_id)
+        return engine_ok
 
     async def worker() -> None:
         engine = await _open_engine()
@@ -420,13 +451,16 @@ async def run_analysis_job(
                 except asyncio.QueueEmpty:
                     return
                 try:
-                    await analyze_one(engine, game)
+                    engine_ok = await analyze_one(engine, game)
                 except Exception:
                     logger.exception(f"Failed to analyze game {game.id}, continuing")
+                    engine_ok = True
                 finally:
                     job.games_done += 1
+                if not engine_ok:
+                    engine = await _reopen_engine(engine)
         finally:
-            await engine.quit()
+            await _quit_engine(engine)
 
     try:
         n_workers = max(1, min(settings.ANALYSIS_CONCURRENCY, len(games)))

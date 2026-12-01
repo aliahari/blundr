@@ -546,21 +546,7 @@ body {
   color: var(--error);
 }
 
-.new-card-badge {
-  color: var(--primary-light);
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  margin-left: 0.4rem;
-}
 
-.retry-card-badge {
-  color: var(--warning);
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  margin-left: 0.4rem;
-}
 
 .link-button {
   background: none;
@@ -788,11 +774,6 @@ body {
   background: rgba(212, 163, 74, 0.15);
 }
 
-.review-board-row {
-  display: flex;
-  align-items: stretch;
-  gap: 0.6rem;
-}
 
 .review-board {
   flex: 1;
@@ -802,51 +783,12 @@ body {
   box-shadow: var(--shadow);
 }
 
-/* Win-probability bar: two segments, colored like the pieces themselves,
-   oriented to match the board (bottom = the side facing the player). */
-.win-prob-bar {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 34px;
-  flex-shrink: 0;
-}
 
-.win-prob-label {
-  font-size: 0.68rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-  padding: 3px 0;
-  line-height: 1;
-}
 
-.win-prob-track {
-  flex: 1;
-  width: 16px;
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  background: var(--border);
-  box-shadow: var(--shadow);
-}
 
-.win-prob-seg {
-  transition: flex-basis 0.4s ease;
-}
 
-.win-prob-seg + .win-prob-seg {
-  margin-top: 2px;
-}
 
-.win-prob-seg-white {
-  background: #efe9db;
-}
 
-.win-prob-seg-black {
-  background: #100e0a;
-}
 
 .review-prompt {
   margin-top: 1rem;
@@ -867,9 +809,6 @@ body {
   font-weight: 700;
 }
 
-.move-bad {
-  color: var(--error);
-}
 
 .move-good {
   color: var(--success);
@@ -895,17 +834,7 @@ body {
   margin-top: 1rem;
 }
 
-.why-blunder {
-  color: var(--text-secondary);
-  font-size: 0.9rem;
-  margin-top: 0.5rem;
-}
 
-.reply-pending {
-  color: var(--text-secondary);
-  font-style: italic;
-  font-size: 0.9rem;
-}
 
 .auto-again-note {
   color: var(--text-secondary);
@@ -1801,3 +1730,19 @@ body {
 .modal { margin: 0 1rem; }
 .opening-list li > span:first-child { min-width: 0; }
 .opening-moves { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Tactics (specs/features/03-tactics, D7) */
+.weak-themes { max-width: 900px; margin: 0 auto 1.25rem; }
+.weak-themes h3 { font-size: 0.95rem; margin: 0 0 0.4rem; }
+.theme-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.6rem 0; }
+.theme-chip {
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  color: var(--primary-light);
+  background: rgba(212, 163, 74, 0.15);
+}
+.tactic-explanation { color: var(--text); }
+.tactic-game { font-size: 0.85rem; }
+.tactic-game a { color: var(--primary-light); }

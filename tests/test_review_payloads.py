@@ -11,7 +11,7 @@ import sqlite3
 import chess
 
 from tests.conftest import client
-from tests.helpers import set_line
+from tests.helpers import insert_tactic, set_line
 from tests.test_blundr_features import _TEST_DB_PATH
 from tests.test_repertoire_api import RUY, _key, _user_with_games
 
@@ -98,25 +98,23 @@ class TestOpeningCards:
 
 class TestMixedQueue:
 
-    def test_blunder_and_opening_cards_together(self):
+    def test_tactic_and_opening_cards_together(self):
         h = _user_with_games("rp_mixed", [(RUY, "white", "1-0")] * 3)
         uid = _uid(h)
         client.put("/api/settings", headers=h, json={"max_new_per_day": 10})
         game_id = sqlite3.connect(str(_TEST_DB_PATH)).execute(
             "SELECT id FROM analyzed_games WHERE user_id = ? LIMIT 1", (uid,)).fetchone()[0]
-        blunder = _sql(
-            "INSERT INTO blunders (user_id, game_id, ply, fen_before, move_played_uci, move_played_san,"
-            " best_move_uci, best_move_san, eval_before_cp, eval_after_cp, win_prob_drop, created_at)"
-            " VALUES (?, ?, 5, ?, 'a2a3', 'a3', 'f1b5', 'Bb5', 30, -300, 30.0, '2026-11-24')",
-            (uid, game_id, chess.Board().fen()),
-        )
-        _sql("INSERT INTO review_cards (user_id, kind, blunder_id, card_type, step, ease, interval_days,"
-             " repetitions, lapses, due_at) VALUES (?, 'blunder', ?, 'avoid', 0, 2.5, 0, 0, 0, '2026-01-01')",
-             (uid, blunder))
+        con = sqlite3.connect(str(_TEST_DB_PATH))
+        tactic = insert_tactic(con.cursor(), uid, game_id, 5)
+        con.commit()
+        con.close()
+        _sql("INSERT INTO review_cards (user_id, kind, tactic_id, card_type, step, ease, interval_days,"
+             " repetitions, lapses, due_at) VALUES (?, 'tactic', ?, 'avoid', 0, 2.5, 0, 0, 0, '2026-01-01')",
+             (uid, tactic))
         _accept_all(h)
 
         kinds = [c["kind"] for c in _due(h)]
-        assert kinds.count("blunder") == 1 and kinds.count("opening") == 3
+        assert kinds.count("tactic") == 1 and kinds.count("opening") == 3
 
 
 class TestPunishCards:

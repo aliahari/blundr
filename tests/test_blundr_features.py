@@ -13,7 +13,7 @@ from app.models.db_models import ReviewCard
 from app.services.analysis_service import _build_pv_line, detect_blunders, win_prob
 from app.services.srs_service import MIN_EASE, apply_grade
 from tests.conftest import client
-from tests.helpers import make_user
+from tests.helpers import insert_tactic, make_user
 
 _TEST_DB_PATH = pathlib.Path(__file__).parent / "test_blundr.db"
 
@@ -260,7 +260,7 @@ class TestStats:
 
 
 class TestNewCardDailyLimit:
-    """max_new_per_day gates how many never-reviewed blunders enter the queue."""
+    """max_new_per_day gates how many never-reviewed tactics enter the queue."""
 
     def _setup_user_with_cards(self, name: str, n_cards: int, max_new: int) -> dict:
         """Register a user and seed n never-reviewed due cards directly in the DB."""
@@ -281,18 +281,12 @@ class TestNewCardDailyLimit:
         )
         game_id = cur.lastrowid
         for i in range(n_cards):
+            tactic_id = insert_tactic(cur, uid, game_id, i + 1)
             cur.execute(
-                "INSERT INTO blunders (user_id, game_id, ply, fen_before,"
-                " move_played_uci, move_played_san, best_move_uci, best_move_san,"
-                " eval_before_cp, eval_after_cp, win_prob_drop, created_at)"
-                " VALUES (?, ?, ?, 'fen', 'e2e4', 'e4', 'd2d4', 'd4', 0, -300, 30.0, '2026-01-01')",
-                (uid, game_id, i + 1),
-            )
-            cur.execute(
-                "INSERT INTO review_cards (user_id, blunder_id, card_type, ease, interval_days,"
+                "INSERT INTO review_cards (user_id, kind, tactic_id, card_type, ease, interval_days,"
                 " repetitions, lapses, due_at)"
-                " VALUES (?, ?, 'avoid', 2.5, 0.0, 0, 0, '2026-01-01')",
-                (uid, cur.lastrowid),
+                " VALUES (?, 'tactic', ?, 'avoid', 2.5, 0.0, 0, 0, '2026-01-01')",
+                (uid, tactic_id),
             )
         con.commit()
         con.close()
@@ -330,9 +324,9 @@ class TestNewCardDailyLimit:
         assert stats["due_now"] == 0
         assert stats["total_cards"] == 3
 
-    def test_avoid_punish_pair_counts_as_one_slot(self):
-        """An avoid+punish pair from the same blunder must spend exactly one
-        daily-intake slot, and the punish card must stay free to review even
+    def test_avoid_spot_pair_counts_as_one_slot(self):
+        """An avoid+spot pair from the same tactic must spend exactly one
+        daily-intake slot, and the spot card must stay free to review even
         after the day's quota is exhausted."""
         import sqlite3
         headers = make_user("pairuser")
@@ -348,35 +342,26 @@ class TestNewCardDailyLimit:
             (uid,),
         )
         game_id = cur.lastrowid
+        tactic_id = insert_tactic(cur, uid, game_id, 1)
         cur.execute(
-            "INSERT INTO blunders (user_id, game_id, ply, fen_before,"
-            " move_played_uci, move_played_san, best_move_uci, best_move_san,"
-            " refutation_uci, refutation_san,"
-            " eval_before_cp, eval_after_cp, win_prob_drop, created_at)"
-            " VALUES (?, ?, 1, 'fen', 'e2e4', 'e4', 'd2d4', 'd4', 'd8h4', 'Qh4',"
-            " 0, -300, 30.0, '2026-01-01')",
-            (uid, game_id),
-        )
-        blunder_id = cur.lastrowid
-        cur.execute(
-            "INSERT INTO review_cards (user_id, blunder_id, card_type, ease, interval_days,"
+            "INSERT INTO review_cards (user_id, kind, tactic_id, card_type, ease, interval_days,"
             " repetitions, lapses, due_at)"
-            " VALUES (?, ?, 'avoid', 2.5, 0.0, 0, 0, '2026-01-01')",
-            (uid, blunder_id),
+            " VALUES (?, 'tactic', ?, 'avoid', 2.5, 0.0, 0, 0, '2026-01-01')",
+            (uid, tactic_id),
         )
         avoid_id = cur.lastrowid
         cur.execute(
-            "INSERT INTO review_cards (user_id, blunder_id, card_type, ease, interval_days,"
+            "INSERT INTO review_cards (user_id, kind, tactic_id, card_type, ease, interval_days,"
             " repetitions, lapses, due_at)"
-            " VALUES (?, ?, 'punish', 2.5, 0.0, 0, 0, '2026-01-01')",
-            (uid, blunder_id),
+            " VALUES (?, 'tactic', ?, 'spot', 2.5, 0.0, 0, 0, '2026-01-01')",
+            (uid, tactic_id),
         )
         con.commit()
         con.close()
 
         due = client.get("/api/reviews/due", headers=headers).json()
         assert len(due) == 2
-        assert [c["card_type"] for c in due] == ["avoid", "punish"]  # avoid first
+        assert [c["card_type"] for c in due] == ["avoid", "spot"]  # avoid first
 
         stats = client.get("/api/reviews/stats", headers=headers).json()
         assert stats["new_remaining_today"] == 1  # pair still costs one slot, not two
@@ -385,12 +370,12 @@ class TestNewCardDailyLimit:
         client.post(f"/api/reviews/{avoid_id}", headers=headers, json={"grade": "good"})
         stats = client.get("/api/reviews/stats", headers=headers).json()
         assert stats["new_remaining_today"] == 0
-        # ...but its punish sibling is still free to review (already paid for)
+        # ...but its spot sibling is still free to review (already paid for)
         due = client.get("/api/reviews/due", headers=headers).json()
         assert len(due) == 1
-        assert due[0]["card_type"] == "punish"
+        assert due[0]["card_type"] == "spot"
 
-        # Grading the punish card too must not double-charge the quota
+        # Grading the spot card too must not double-charge the quota
         client.post(f"/api/reviews/{due[0]['card_id']}", headers=headers, json={"grade": "good"})
         stats = client.get("/api/reviews/stats", headers=headers).json()
         assert stats["new_remaining_today"] == 0
@@ -713,35 +698,24 @@ class TestMixedKindQueue:
         game_id = cur.lastrowid
 
         def add_card(kind, source_id, card_type, step=0):
+            column = "tactic_id" if kind == "tactic" else "blunder_id"
             cur.execute(
-                "INSERT INTO review_cards (user_id, kind, blunder_id, card_type, step, ease,"
+                f"INSERT INTO review_cards (user_id, kind, {column}, card_type, step, ease,"
                 " interval_days, repetitions, lapses, due_at)"
                 " VALUES (?, ?, ?, ?, ?, 2.5, 0.0, 0, 0, '2026-01-01')",
                 (uid, kind, source_id, card_type, step),
             )
             return cur.lastrowid
 
-        def add_blunder(ply):
-            cur.execute(
-                "INSERT INTO blunders (user_id, game_id, ply, fen_before,"
-                " move_played_uci, move_played_san, best_move_uci, best_move_san,"
-                " refutation_uci, refutation_san,"
-                " eval_before_cp, eval_after_cp, win_prob_drop, created_at)"
-                " VALUES (?, ?, ?, 'fen', 'e2e4', 'e4', 'd2d4', 'd4', 'd8h4', 'Qh4',"
-                " 0, -300, 30.0, '2026-01-01')",
-                (uid, game_id, ply),
-            )
-            return cur.lastrowid
-
-        # Creation order: blunder A, test item X, blunder B, test item Y.
+        # Creation order: tactic A, test item X, tactic B, test item Y.
         # Each item has two cards; the test items' cards are steps 0 and 1.
         ids = {}
-        a = add_blunder(1)
-        ids["A"] = [add_card("blunder", a, "avoid"), add_card("blunder", a, "punish")]
+        a = insert_tactic(cur, uid, game_id, 1)
+        ids["A"] = [add_card("tactic", a, "avoid"), add_card("tactic", a, "spot")]
         x = 900000 + uid * 10  # fake source ids, unique per user
         ids["X"] = [add_card("test", x, "line", 0), add_card("test", x, "line", 1)]
-        b = add_blunder(2)
-        ids["B"] = [add_card("blunder", b, "avoid"), add_card("blunder", b, "punish")]
+        b = insert_tactic(cur, uid, game_id, 2)
+        ids["B"] = [add_card("tactic", b, "avoid"), add_card("tactic", b, "spot")]
         ids["Y"] = [add_card("test", x + 1, "line", 0), add_card("test", x + 1, "line", 1)]
         con.commit()
         con.close()
@@ -761,11 +735,10 @@ class TestMixedKindQueue:
             assert served[i:i + 2] == ids[item]
         kinds = {c["card_id"]: c["kind"] for c in due}
         assert {kinds[i] for i in ids["X"]} == {"test"}
-        assert {kinds[i] for i in ids["A"]} == {"blunder"}
+        assert {kinds[i] for i in ids["A"]} == {"tactic"}
         test_cards = [c for c in due if c["kind"] == "test"]
         assert [c["step"] for c in test_cards] == [0, 1]
         assert all(c["blunder"] is None for c in test_cards)
-        assert all(c["blunder"] is not None for c in due if c["kind"] == "blunder")
 
         stats = client.get("/api/reviews/stats", headers=h).json()
         assert stats["new_remaining_today"] == 3
@@ -802,20 +775,14 @@ class TestStatsAcrossKinds:
             " VALUES (?, 'game_statskinds', 'someone', 'white', 'W', 'B', '1-0', ?, ?)",
             (uid, created, created),
         )
-        cur.execute(
-            "INSERT INTO blunders (user_id, game_id, ply, fen_before,"
-            " move_played_uci, move_played_san, best_move_uci, best_move_san,"
-            " eval_before_cp, eval_after_cp, win_prob_drop, created_at)"
-            " VALUES (?, ?, 1, 'fen', 'e2e4', 'e4', 'd2d4', 'd4', 0, -300, 30.0, ?)",
-            (uid, cur.lastrowid, created),
-        )
-        blunder_id = cur.lastrowid
+        tactic_id = insert_tactic(cur, uid, cur.lastrowid, 1)
         # Both cards mastered (3 passes), neither due. The 'test' card points
-        # at a source id with no blunder row, as a future kind's card would.
+        # at a source id with no source row, as a future kind's card would.
         card_ids = []
-        for kind, source in (("blunder", blunder_id), ("test", 990000 + uid)):
+        for kind, column, source in (("tactic", "tactic_id", tactic_id),
+                                     ("test", "blunder_id", 990000 + uid)):
             cur.execute(
-                "INSERT INTO review_cards (user_id, kind, blunder_id, card_type, step, ease,"
+                f"INSERT INTO review_cards (user_id, kind, {column}, card_type, step, ease,"
                 " interval_days, repetitions, lapses, due_at, last_reviewed_at, created_at)"
                 " VALUES (?, ?, ?, 'avoid', 0, 2.6, 15.0, 3, 0, '2099-01-01', ?, ?)",
                 (uid, kind, source, reviewed.strftime("%Y-%m-%d %H:%M:%S"), created),
@@ -831,7 +798,7 @@ class TestStatsAcrossKinds:
         con.close()
 
         overview = client.get("/api/stats/overview", headers=h).json()
-        assert overview["blunders_mastered"] == 1  # the 'test' item isn't a blunder
+        assert overview["blunders_mastered"] == 1  # the 'test' item isn't a tactic
 
         # The timeline must count the 'test' card (it has no blunder row to
         # join to): 1 of 2 cards mastered by replayed history = 50%.

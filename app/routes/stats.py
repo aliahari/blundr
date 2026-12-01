@@ -34,7 +34,13 @@ from ..services.progress_service import (
 )
 from ..services.srs_service import MASTERED_REPETITIONS, mastered_percentage_by_day
 from .deps import get_current_user
-from .reviews import _fresh_cards_stmt, _fresh_item_keys, _items_started_today, _source_id_expr
+from .reviews import (
+    _fresh_cards_stmt,
+    _fresh_item_keys,
+    _items_started_today,
+    _served_filter,
+    _source_id_expr,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -57,15 +63,15 @@ async def stats_overview(
     total_blunders = await db.scalar(
         select(func.count(Blunder.id)).where(Blunder.user_id == user.id)
     )
-    # An item counts as mastered only once ALL of its cards (a blunder has
-    # 1 or 2, depending on whether it has a punish card; a line has one per
-    # move) hit the mastery threshold. The tile is still "blunders
-    # mastered", so only blunder items are counted.
+    # An item counts as mastered only once ALL of its cards (a tactic has
+    # one per step of its line, plus avoid when allowed) hit the mastery
+    # threshold. The tile counts the tactics trainer's
+    # items (which replaced the blunder cards, 03-tactics D6), so only tactics.
     source_id = _source_id_expr()
     mastered = await db.scalar(
         select(func.count()).select_from(
             select(ReviewCard.kind, source_id)
-            .where(ReviewCard.user_id == user.id, ReviewCard.kind == "blunder")
+            .where(ReviewCard.user_id == user.id, *_served_filter(["tactic"]))
             .group_by(ReviewCard.kind, source_id)
             .having(func.min(ReviewCard.repetitions) >= MASTERED_REPETITIONS)
             .subquery()
@@ -79,6 +85,7 @@ async def stats_overview(
             ReviewCard.user_id == user.id,
             ReviewCard.due_at <= now,
             ReviewCard.last_reviewed_at.is_not(None),
+            *_served_filter(None),
         )
     )
     started_today = await _items_started_today(db, user.id)
@@ -142,10 +149,12 @@ async def stats_timeline(
     reviews_by_day = {str(d): n for d, n in review_rows}
 
     # Mastered % per day, replayed from the FULL review history (state on
-    # day 1 of the window depends on everything before it)
+    # day 1 of the window depends on everything before it). Only cards that
+    # are still served count (no blunder cards, no tactic steps past a line's
+    # end); the replay ignores the other cards' logs.
     card_rows = (await db.execute(
         select(ReviewCard.id, ReviewCard.created_at)
-        .where(ReviewCard.user_id == user.id)
+        .where(ReviewCard.user_id == user.id, *_served_filter(None))
     )).all()
     card_created = {cid: created.date() for cid, created in card_rows}
 

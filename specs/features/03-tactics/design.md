@@ -113,8 +113,11 @@ function per theme reading the line with python-chess (attacks, pins, `is_attack
 - **discovered attack / double check**, **back-rank mate**, **mate** (≤ 5 winner moves),
   **promotion**, **trapped piece**, **removing the defender** — same pattern, each with its own
   definition written in the function's docstring.
+- **deflection, attraction, clearance, interference, intermezzo, x-ray attack, quiet move**
+  (added 2026-11-30) — likewise, each defined in its docstring from the motif's meaning. These
+  are the hardest to tag precisely; any that miss the gate stay in `DISABLED_THEMES`.
 
-**Precision gate (R2.2).** `tests/fixtures/lichess_puzzles_sample.csv`: ~2,000 puzzles from the
+**Precision gate (R2.2).** `tests/fixtures/lichess_puzzles_sample.csv`: ~3,000 puzzles from the
 CC0 Lichess puzzle DB, stratified by theme, committed (with source and licence noted in the file
 header). `tests/test_tactic_themes.py` runs every rule on them and asserts per-theme precision ≥
 0.90 against Lichess's labels. A theme below that is listed in `DISABLED_THEMES` and never
@@ -132,6 +135,10 @@ themes → the first in list order. No theme → "Best was Nf7, winning a rook" 
   (new nullable int column) equals `DETECTOR_VERSION`. Games whose `positions` have null evals are
   re-analysed first with the normal `analyze_game` path (positions + evals only; their `Blunder`
   rows are left as they are).
+  Games with no `positions` at all (Lichess no longer has them) can't be checked, but their
+  blunder cards still move (R5): each blunder with cards becomes the no-theme fallback tactic
+  (D6), without an engine, and the game is marked checked; the move backfill clears the mark
+  when it fills a game's moves. A skipped sync (last sync < 24 h ago) starts the job too.
 - Bumping `DETECTOR_VERSION` re-tags: rows are updated in place (themes, explanation, line),
   never deleted while they have cards with reviews.
 

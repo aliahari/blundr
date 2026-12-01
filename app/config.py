@@ -108,6 +108,14 @@ class Settings(BaseSettings):
     # of a user in an opening course; past it they wait for a batch.
     COURSE_EXPLANATIONS_PER_DAY: int = 200
 
+    # Tactics detection (specs/features/03-tactics, D3)
+    TACTICS_DEPTH: int = 18
+    TACTICS_MAX_PLIES: int = 12
+    TACTICS_GAP_CP: int = 200
+    TACTICS_NO_THEME_GAP_CP: int = 300
+    TACTICS_LOST_FLOOR_CP: int = -300
+    TACTICS_ACCEPT_CP: int = 100
+
     # Master move statistics built from the 40H database (repertoire graph).
     # Empty = masters.sqlite beside the main database file.
     MASTERS_DB_PATH: str = ""

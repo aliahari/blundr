@@ -125,6 +125,29 @@ first touches it. Don't add a second module-level `TestClient`.
   (a course's whole tree, when it starts and on "go deeper"). A background worker
   started in `main.py`'s lifespan, off when `ANTHROPIC_API_KEY` is empty. Every API call goes
   through the `AnthropicClaude` adapter; tests use a fake and never call the API.
+- Tactics (specs/features/03-tactics/):
+  - `services/tactic_themes.py` — `tag(board, line)`: 18 theme keys, rules written from the
+    definitions (never from lichess-puzzler, AGPL), gated at ≥ 0.90 precision on
+    `tests/fixtures/lichess_puzzles_sample.csv` (3,000 CC0 Lichess puzzles; regenerate with
+    `scripts/sample_lichess_puzzles.py` from a downloaded `lichess_db_puzzle.csv.zst`, never fetched
+    by code). `quiet_move` (0.84) is in `DISABLED_THEMES`, so 17 ship; `hanging_piece` has the thinnest
+    margin (0.909). `tag()` reads `board.move_stack` (intermezzo), so pass a board replayed from the game start.
+  - `services/tactics_engine.py` — the line-finding engine work at `TACTICS_DEPTH`, up to `TACTICS_MAX_PLIES`:
+    keeps trailing loser plies (an exchange isn't a win), never settles while the winner isn't
+    ahead, never cuts mating steps, stalemate is never a tactic.
+  - `services/tactics_service.py` — candidates from the stored positions, then the engine: "missed"
+    (the user could have won material: gap ≥ `TACTICS_GAP_CP`, or `TACTICS_NO_THEME_GAP_CP` when no theme),
+    "allowed" (the opponent's reply wins; position not already lost, `TACTICS_LOST_FLOOR_CP`), "found"
+    (user played it). A no-theme "allowed" finding is one step (the opponent's best move). Moves within
+    `TACTICS_ACCEPT_CP` of the best count as right. Creates the cards.
+  - `services/tactics_backfill.py` — its own per-user job (`app.state.tactics_jobs`), started after a
+    sync's move backfill (and by a skipped sync) and not part of the sync; progress is
+    `tactics_total/done/running` in `/analysis/status` (`sync_running` covers the sync itself);
+    restarts a dead engine. The first run after deploy re-analyses pre-Phase-1 games and re-points
+    old blunder cards (below); a game without moves only gets its blunder cards moved onto
+    fallback tactics (no engine), and is checked properly once the move backfill fills it.
+  - `routes/tactics.py` (`GET /tactics/themes`: per-theme miss rate and weakest themes) and
+    `GET /reviews/tactic` in `routes/reviews.py`.
 - `services/srs_service.py` — SM-2 scheduling. `apply_grade()` mutates a `ReviewCard` in place:
   again/good/easy map to SM-2 quality 2/4/5; a fail resets the streak and comes back in 10 minutes;
   a pass follows 1 day → 6 days → `interval × ease`.
@@ -139,9 +162,16 @@ first touches it. Don't add a second module-level `TestClient`.
   `deps.get_current_user`, decoding the Bearer token and loading the `User` row.
 
 **Data model** (`app/models/db_models.py`): `User` → `AnalyzedGame` → `Blunder` → `ReviewCard`
-(1:many at each level). Each `Blunder` can have up to two `ReviewCard`s: `"avoid"` (play the
-blunderer's side, find the best move — always created) and `"punish"` (play the opponent, find the
-refutation — only created when `refutation_uci` is non-null, i.e. the blunder didn't end the game).
+(1:many at each level). `Blunder` rows are still written, but feed only the blunder-rate chart
+(`/stats/blunder-rate`); no new blunder cards are made, and `kind="blunder"` cards are never served
+or counted.
+
+`Tactic` (`tactics`, Phase 3) is a tactic in a game: `outcome` is `"missed"` (the user could have
+played it), `"allowed"` (the opponent found one) or `"found"` (the user played it; no cards, kept so
+a theme's miss rate has its denominator), with the theme, the winning line and the position. Cards
+(`kind="tactic"`, source `tactic_id`): `find` for missed, `spot` + `avoid` for allowed; `step` is the
+index among the winner's plies. The tactics backfill re-points old blunder cards in place (SM-2
+state and `ReviewLog` kept); punish cards of missed tactics stay `kind="blunder"`, unserved.
 Opening cards are practised as whole lines (`GET /reviews/line`, `OpeningPractice.tsx`): from the
 start to the end of the branch holding the most urgent due opening card; the user plays every one of
 their moves, only due ones are graded (one card each, once per session), a new move is shown with
@@ -158,7 +188,8 @@ count against `max_new_per_day`.
 `ReviewLog` is an append-only history of grades, separate from `ReviewCard`'s current scheduling
 state, so future analytics don't require a schema change.
 
-`ReviewCard` is generic over the kind of training item it drills: `kind` (only `"blunder"` so far)
+`ReviewCard` is generic over the kind of training item it drills: `kind` (`"blunder"` retired,
+`"tactic"`, plus the opening kinds)
 plus one nullable source column per kind (`blunder_id`; later kinds add their own column and an
 entry in `CARD_SOURCE_COLUMNS`), and `step` = which move of the item's line the card drills, so a
 line is scheduled move by move (blunder cards are always step 0). Create cards with
@@ -192,8 +223,9 @@ table aside, or SQLite rewrites other tables' foreign keys to follow it) and
 top-level view state (`'dashboard' | 'learn' | 'settings'`) in `useState`, not a router — the one
 exception is reading the `#auth=` / `#auth_error=` fragment once on mount after signing in with
 Lichess, which it then strips from the URL. `services/api.ts` is the sole fetch layer (JWT from storage, attached
-as `Authorization: Bearer`). Chessboard UI (`ReviewPanel.tsx`) uses `react-chessboard` +
-`chess.js`, distinct from the backend's `python-chess`.
+as `Authorization: Bearer`). Chessboard UI (`TacticsPractice.tsx`, `OpeningPractice.tsx`) uses `react-chessboard` +
+`chess.js`, distinct from the backend's `python-chess`. Learn → Tactics is `TacticsPractice` +
+`WeakThemes`; every board's promotions go through `utils/promotion.ts` (modal dialog).
 
 **Config** (`app/config.py`): a single pydantic-settings `Settings` object read from `.env`.
 `CORS_ORIGINS` and `DEFAULT_GAME_TYPES` are comma-separated strings (not JSON arrays) via a custom
@@ -251,6 +283,16 @@ of a week-long session's usage was re-reading its own history). So:
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
 
+- **2026-12-01 · Tactics trainer (#57).** Learn → Tactics replaces Blunders: missed and allowed
+  tactics from the user's games, tagged by theme, drilled as `find` / `spot` / `avoid` cards;
+  Weak themes shows miss rate per theme (`found` rows are the denominator). Thresholds are
+  `TACTICS_*` settings (also in docker-compose). 17 of 18 themes ship (`quiet_move` fails the 0.90
+  gate). The deploy migrates review cards: the first tactics backfill re-points old blunder
+  cards (~8 min for 49 games locally), so back up the production DB first. `/stats/overview`'s
+  `blunders_mastered` now counts tactic items; Settings says "New cards per day". Follow-ups:
+  `/analysis/best-reply` is unused; F2 (practice by theme) and F3 (Woodpecker) not started; a
+  `quiet_move` rule that passes the gate.
+
 - **2026-11-30 · Open items fixed (#55).** `make lint` is clean, with ruff pinned to 0.15; keep it
   at 0 errors. The blunder tab's stats use `/reviews/stats?kind=blunder`. Production logs at INFO
   (httpx at WARNING). Course options include the user's own game moves. Shutdown waits up to 5 s
@@ -301,5 +343,5 @@ Newest first. What a fresh session needs to know that the code and specs don't a
 - **2026-11-27 · Sign in with Lichess (#35).** Only way in; tokens Fernet-encrypted
   (`LICHESS_TOKEN_KEY` in the VPS `.env`). The old password accounts were deleted on deploy; backup
   `blundr.db.backup-pre-lichess-signin` on the VPS and locally.
-- **Open follow-ups:** Phase 2's "done when" needs about a month of games on the new chart (#52)
+- **Open follow-ups:** Phase 3's "done when" (miss rate per theme falling) needs about a month of games. Phase 2's "done when" needs about a month of games on the new chart (#52)
   before it's judged.

@@ -129,43 +129,12 @@ export interface AnalysisStatus {
   blunders_found: number;
   error: string | null;
   last_synced_at?: string | null;
-}
-
-export interface RefutationLinePly {
-  move_uci: string;
-  move_san: string;
-  win_prob: number;
-}
-
-export interface BlunderInfo {
-  id: number;
-  game_lichess_id: string;
-  played_at: string;
-  user_color: 'white' | 'black';
-  opponent: string;
-  ply: number;
-  fen_before: string;
-  move_played_san: string;
-  move_played_uci: string;
-  best_move_san: string;
-  best_move_uci: string;
-  refutation_san: string | null;
-  refutation_uci: string | null;
-  eval_before_cp: number;
-  eval_after_cp: number;
-  win_prob_before: number;
-  win_prob_after: number;
-  win_prob_drop: number;
-  refutation_line: RefutationLinePly[]; // follows move_played
-  best_line: RefutationLinePly[]; // follows best_move; empty on pre-existing blunders
-}
-
-export interface BestReply {
-  move_san: string;
-  reply_uci: string | null;
-  reply_san: string | null;
-  eval_after_cp: number;
-  game_over: boolean;
+  // The sync's background task (analysis, then the move backfill) still runs
+  sync_running?: boolean;
+  // Tactics found in games not yet checked: its own job after a sync (03-tactics)
+  tactics_total?: number;
+  tactics_done?: number;
+  tactics_running?: boolean;
 }
 
 // --- Reviews ---
@@ -180,17 +149,8 @@ export interface ReviewCardInfo {
   due_at: string;
   repetitions: number;
   lapses: number;
-  blunder?: BlunderInfo | null;
   opening?: OpeningCardPayload | null;
   deviation?: DeviationCardPayload | null;
-}
-
-/** A blunder card: one move, trained from the blunderer's side ("avoid")
- * or the opponent's ("punish"). */
-export interface BlunderReviewCard extends ReviewCardInfo {
-  kind: 'blunder';
-  card_type: 'avoid' | 'punish';
-  blunder: BlunderInfo;
 }
 
 // --- Openings (Phase 2) ---
@@ -457,9 +417,6 @@ export interface DeviationInfo {
   played_was_theory: boolean;
 }
 
-export const isBlunderCard = (card: ReviewCardInfo): card is BlunderReviewCard =>
-  card.kind === 'blunder' && card.blunder != null;
-
 export type ReviewGrade = 'again' | 'good' | 'easy';
 
 export interface ReviewStats {
@@ -529,4 +486,44 @@ export interface CourseStep {
   finished: boolean;
   drill: Drill | null; // while a variation is being replayed
   opening: OpeningLabel | null; // the deepest named opening reached by `fen`
+}
+
+// --- Tactics (specs/features/03-tactics, D7) ---
+
+export type TacticCardType = 'find' | 'spot' | 'avoid';
+
+/** One ply of a tactic being practised. */
+export interface TacticMove {
+  uci: string;
+  san: string;
+  by: 'trainee' | 'other'; // other: played automatically
+  fen_before: string;
+  card_id: number | null; // the trainee's card for this step (null for the other side)
+  graded: boolean; // due now: the answer is graded; otherwise played for context
+  accepted: string[] | null; // UCIs accepted on a trainee move (null for the other side)
+}
+
+/** One tactic and card type to practise: find / spot as the whole line, avoid as one move. */
+export interface TacticPractice {
+  tactic_id: number;
+  card_type: TacticCardType;
+  trainee_color: Color;
+  start_fen: string;
+  moves: TacticMove[];
+  themes: string[]; // shown after solving
+  explanation: string;
+  played_san: string; // the user's move in the game
+  lichess_game_id: string;
+  move_number: number; // full-move number of the user's move in the game
+  opponent: string;
+  played_at: string;
+}
+
+/** How often a theme came up in the user's games (R4). */
+export interface ThemeStat {
+  theme: string | null; // null = "no clear theme"
+  missed: number;
+  allowed: number;
+  found: number;
+  miss_rate: number | null; // 0..1, missed / (missed + found)
 }

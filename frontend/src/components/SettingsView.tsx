@@ -163,7 +163,7 @@ function SettingsView({ onSaved }: SettingsViewProps) {
         <h2 className="form-title settings-section">Learning</h2>
 
         <div className="form-group">
-          <label htmlFor="set-max-new">New blunders per day</label>
+          <label htmlFor="set-max-new">New cards per day</label>
           <input
             type="number" id="set-max-new" className="input input-narrow"
             min={0} max={100}
@@ -174,8 +174,8 @@ function SettingsView({ onSaved }: SettingsViewProps) {
             }}
           />
           <p className="field-hint">
-            How many never-seen blunders enter your Learn queue each day.
-            Cards you've already started always come back regardless. 0 pauses new blunders.
+            How many never-seen tactics, and separately opening moves, enter your Learn queue
+            each day. Cards you've already started always come back regardless. 0 pauses new ones.
           </p>
         </div>
 

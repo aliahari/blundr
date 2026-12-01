@@ -71,3 +71,25 @@ def wait_until(check, timeout: float = 5.0):
         if result or time.monotonic() > deadline:
             return result
         time.sleep(0.05)
+
+
+def insert_tactic(cur, uid: int, game_id: int, ply: int, winner_steps: int = 1,
+                  outcome: str = "allowed") -> int:
+    """Insert a bare tactic row through a sqlite3 cursor, with a line of `winner_steps`
+    trainee moves (placeholder moves: enough for the review queue, not for a payload)."""
+    import json
+
+    plies = []
+    for i in range(winner_steps):
+        if i:
+            plies.append({"uci": "a7a6", "san": "a6", "accepted": None})
+        plies.append({"uci": "e2e4", "san": "e4", "accepted": ["e2e4"]})
+    cur.execute(
+        "INSERT INTO tactics (user_id, game_id, ply, outcome, fen_before, played_uci, played_san,"
+        " best_uci, best_san, eval_best_cp, eval_played_cp, line, avoid_moves, themes,"
+        " explanation, detector_version, created_at)"
+        " VALUES (?, ?, ?, ?, 'fen', 'e2e4', 'e4', 'd2d4', 'd4', 300, 0, ?, '[\"d2d4\"]', '[]',"
+        " 'x', 1, '2026-01-01')",
+        (uid, game_id, ply, outcome, json.dumps({"winner": "user", "plies": plies})),
+    )
+    return cur.lastrowid

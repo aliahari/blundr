@@ -723,3 +723,164 @@ async def test_batch_prompt_version_column_added(temp_engine, tmp_path):
                 == await _describe(fresh, "explanation_batches"))
     finally:
         await fresh.dispose()
+
+
+@pytest.mark.asyncio
+async def test_migration_adds_tactic_columns(temp_engine, tmp_path):
+    """Phase 3: tactic_id, tactics_version and ux_review_cards_tactic reach old databases."""
+    seeded = await _build_old_schema_db(temp_engine)
+    # The harness builds the other tables from the current model; take the
+    # Phase 3 additions back off (review_cards already has the old DDL).
+    async with temp_engine.begin() as conn:
+        await conn.exec_driver_sql("DROP TABLE tactics")
+        await conn.exec_driver_sql("ALTER TABLE analyzed_games DROP COLUMN tactics_version")
+        counts_before = (
+            (await conn.exec_driver_sql("SELECT COUNT(*) FROM review_cards")).scalar(),
+            (await conn.exec_driver_sql("SELECT COUNT(*) FROM analyzed_games")).scalar(),
+        )
+    assert counts_before[0] == seeded["card_count"]
+
+    await app_db.create_tables()
+    await app_db.create_tables()  # idempotent
+
+    async with temp_engine.connect() as conn:
+        card_cols = {r[1] for r in (await conn.exec_driver_sql(
+            "PRAGMA table_info(review_cards)")).fetchall()}
+        game_cols = {r[1] for r in (await conn.exec_driver_sql(
+            "PRAGMA table_info(analyzed_games)")).fetchall()}
+        indexes = {r[1] for r in (await conn.exec_driver_sql(
+            "PRAGMA index_list(review_cards)")).fetchall()}
+        counts_after = (
+            (await conn.exec_driver_sql("SELECT COUNT(*) FROM review_cards")).scalar(),
+            (await conn.exec_driver_sql("SELECT COUNT(*) FROM analyzed_games")).scalar(),
+        )
+        tactics = (await conn.exec_driver_sql("SELECT COUNT(*) FROM tactics")).scalar()
+        versions = (await conn.exec_driver_sql(
+            "SELECT tactics_version FROM analyzed_games")).fetchall()
+    assert "tactic_id" in card_cols and "tactics_version" in game_cols
+    assert "ux_review_cards_tactic" in indexes
+    assert counts_after == counts_before
+    assert tactics == 0
+    assert all(v == (None,) for v in versions)
+
+    fresh = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'fresh5.db'}")
+    async with fresh.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    try:
+        for table in ("review_cards", "analyzed_games", "tactics"):
+            assert await _describe(temp_engine, table) == await _describe(fresh, table), table
+    finally:
+        await fresh.dispose()
+
+
+# review_cards as it is after Phase 2 (kind, step and the repertoire columns,
+# no tactic_id yet): the shape production has when Phase 3 deploys.
+PHASE2_REVIEW_CARDS_DDL = [
+    """
+    CREATE TABLE review_cards (
+        id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        kind VARCHAR(20) DEFAULT 'blunder' NOT NULL,
+        blunder_id INTEGER,
+        card_type VARCHAR(20) NOT NULL,
+        step INTEGER DEFAULT '0' NOT NULL,
+        ease FLOAT NOT NULL,
+        interval_days FLOAT NOT NULL,
+        repetitions INTEGER NOT NULL,
+        lapses INTEGER NOT NULL,
+        due_at DATETIME NOT NULL,
+        last_reviewed_at DATETIME,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+        repertoire_move_id INTEGER,
+        repertoire_deviation_id INTEGER,
+        PRIMARY KEY (id),
+        UNIQUE (blunder_id, card_type, step),
+        FOREIGN KEY(user_id) REFERENCES users (id),
+        FOREIGN KEY(blunder_id) REFERENCES blunders (id),
+        FOREIGN KEY(repertoire_move_id) REFERENCES repertoire_moves (id),
+        FOREIGN KEY(repertoire_deviation_id) REFERENCES repertoire_deviations (id)
+    )
+    """,
+    "CREATE UNIQUE INDEX ux_review_cards_repertoire_deviation"
+    " ON review_cards (repertoire_deviation_id, card_type, step)",
+    "CREATE UNIQUE INDEX ux_review_cards_repertoire_move"
+    " ON review_cards (repertoire_move_id, card_type, step)",
+    "CREATE INDEX ix_review_cards_due_at ON review_cards (due_at)",
+    "CREATE INDEX ix_review_cards_user_id ON review_cards (user_id)",
+]
+
+
+@pytest.mark.asyncio
+async def test_phase2_database_gets_tactic_columns(temp_engine, tmp_path):
+    """A post-Phase-2 database (review_cards with kind/step/repertoire columns but no
+    tactic_id, analyzed_games without tactics_version) gets both columns and
+    ux_review_cards_tactic, every existing row unchanged."""
+    keep = [t for name, t in Base.metadata.tables.items() if name not in ("review_cards", "tactics")]
+    async with temp_engine.begin() as conn:
+        await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=keep))
+        await conn.exec_driver_sql("ALTER TABLE analyzed_games DROP COLUMN tactics_version")
+        for stmt in PHASE2_REVIEW_CARDS_DDL:
+            await conn.exec_driver_sql(stmt)
+        await conn.exec_driver_sql(
+            "INSERT INTO users (id, username, auth_provider, provider_user_id, sync_game_types,"
+            " sync_days_back, max_new_per_day, created_at, is_owner)"
+            " VALUES (1, 'Ana', 'lichess', 'ana', '[]', 7, 10, '2026-11-01', 0)")
+        await conn.exec_driver_sql(
+            "INSERT INTO analyzed_games (id, user_id, lichess_game_id, lichess_username,"
+            " user_color, white_name, black_name, result, played_at, analyzed_at, positions)"
+            " VALUES (1, 1, 'abc', 'ana', 'white', 'Ana', 'Bo', '1-0', '2026-11-01',"
+            " '2026-11-01', '[]')")
+        await conn.exec_driver_sql(
+            "INSERT INTO blunders (id, user_id, game_id, ply, fen_before, move_played_uci,"
+            " move_played_san, best_move_uci, best_move_san, eval_before_cp, eval_after_cp,"
+            " win_prob_drop, created_at) VALUES (1, 1, 1, 7, 'fen', 'e2e3', 'e3', 'b5c7',"
+            " 'Nc7+', 450, -300, 40.0, '2026-11-01')")
+        for card in (
+            "(1, 1, 'blunder', 1, NULL, 'avoid', 0, 2.2, 6.0, 2, 1, '2026-12-05', '2026-11-29', '2026-11-02')",
+            "(2, 1, 'blunder', 1, NULL, 'punish', 0, 2.6, 1.0, 1, 0, '2026-12-01', '2026-11-30', '2026-11-02')",
+            "(3, 1, 'opening', NULL, 4, 'play', 0, 2.5, 0.0, 0, 0, '2026-11-30', NULL, '2026-11-03')",
+        ):
+            await conn.exec_driver_sql(
+                "INSERT INTO review_cards (id, user_id, kind, blunder_id, repertoire_move_id,"
+                " card_type, step, ease, interval_days, repetitions, lapses, due_at,"
+                " last_reviewed_at, created_at) VALUES " + card)
+        await conn.exec_driver_sql(
+            "INSERT INTO review_logs (user_id, card_id, grade, reviewed_at)"
+            " VALUES (1, 1, 'good', '2026-11-23'), (1, 1, 'good', '2026-11-29')")
+
+    async def rows():
+        async with temp_engine.connect() as conn:
+            return [
+                (await conn.exec_driver_sql(f"SELECT {cols} FROM {table} ORDER BY id")).fetchall()
+                for table, cols in (
+                    ("review_cards", "id, user_id, kind, blunder_id, repertoire_move_id,"
+                     " repertoire_deviation_id, card_type, step, ease, interval_days,"
+                     " repetitions, lapses, due_at, last_reviewed_at, created_at"),
+                    ("review_logs", "*"),
+                    ("analyzed_games", "id, user_id, lichess_game_id, positions"),
+                    ("blunders", "*"),
+                )
+            ]
+
+    before = await rows()
+    await app_db.create_tables()
+    await app_db.create_tables()  # idempotent
+    assert await rows() == before
+
+    async with temp_engine.connect() as conn:
+        tactic_ids = (await conn.exec_driver_sql(
+            "SELECT tactic_id FROM review_cards")).fetchall()
+        versions = (await conn.exec_driver_sql(
+            "SELECT tactics_version FROM analyzed_games")).fetchall()
+    assert tactic_ids == [(None,)] * 3 and versions == [(None,)]
+    _, indexes, _ = await _describe(temp_engine, "review_cards")
+    assert indexes["ux_review_cards_tactic"] == (1, ["tactic_id", "card_type", "step"])
+
+    fresh = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'fresh6.db'}")
+    async with fresh.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    try:
+        for table in ("review_cards", "analyzed_games", "tactics"):
+            assert await _describe(temp_engine, table) == await _describe(fresh, table), table
+    finally:
+        await fresh.dispose()

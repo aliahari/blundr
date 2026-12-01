@@ -118,10 +118,12 @@ async def create_tables() -> None:
             ("repertoire_exit_ply", "INTEGER"),
             ("repertoire_checked_at", "DATETIME"),
             ("repertoire_plies", "INTEGER"),
+            ("tactics_version", "INTEGER"),
         ])
         await _add_missing_columns(conn, "review_cards", [
             ("repertoire_move_id", "INTEGER REFERENCES repertoire_moves (id)"),
             ("repertoire_deviation_id", "INTEGER REFERENCES repertoire_deviations (id)"),
+            ("tactic_id", "INTEGER REFERENCES tactics (id)"),
         ])
         # Opening courses' drill (specs/features/02-openings/opening-course.md,
         # "Two clean runs before the next variation")

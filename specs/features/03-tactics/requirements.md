@@ -53,7 +53,10 @@ their design when they're next (as Phase 2's sub-features did).
 **R2 — Name the theme.**
 - **R2.1** Each moment gets zero or more themes from the v1 list: hanging piece, fork, pin,
   skewer, discovered attack (incl. discovered check), double check, back-rank mate, mate (other
-  short mates), promotion, trapped piece, removing the defender.
+  short mates), promotion, trapped piece, removing the defender; and, added by the owner on
+  2026-11-30, the remaining Lichess motifs: deflection, attraction, clearance, interference,
+  intermezzo (zwischenzug), x-ray attack, quiet move. Every theme on the list is held to R2.2;
+  the ones that miss it are disabled, not shipped.
 - **R2.2** A theme ships only if its rule reaches **≥ 90% precision** on a labelled sample of the
   Lichess puzzle database. Better untagged than mislabelled ("honest analysis").
 - **R2.3** Moments with no theme are kept as **"No clear theme"** and train as today.
@@ -111,8 +114,8 @@ their design when they're next (as Phase 2's sub-features did).
 ## Out of scope
 
 - An endless puzzle feed, or a puzzle rating.
-- Themes beyond the v1 list (deflection, attraction, overload, interference, zwischenzug, clearance,
-  quiet move…) — added later, each only once its rule passes R2.2.
+- Themes beyond the v1 list (overload, sacrifice, zugzwang, named mate patterns…) — added later,
+  each only once its rule passes R2.2.
 - Tactics in opponents' moves that had nothing to do with the user's play.
 - Claude-written tactic explanations (R2.4's rule text covers v1).
 

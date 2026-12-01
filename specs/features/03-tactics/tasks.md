@@ -28,7 +28,9 @@ TypeScript, react-chessboard, chess.js.
 - A theme ships only at ≥ 0.90 precision on the puzzle sample; otherwise it is in
   `DISABLED_THEMES`.
 - Theme keys (exact): `hanging_piece, fork, pin, skewer, discovered_attack, double_check,
-  back_rank_mate, mate, promotion, trapped_piece, removing_defender`.
+  back_rank_mate, mate, promotion, trapped_piece, removing_defender, deflection, attraction,
+  clearance, interference, intermezzo, x_ray_attack, quiet_move` (the last seven added by the
+  owner on 2026-11-30, Task 5b).
 - Card types (exact): `find` (missed), `spot`, `avoid` (allowed). Outcomes: `missed`, `allowed`,
   `found`.
 - `make lint` stays at 0 errors; run the touched test files while iterating, the full suite before
@@ -90,7 +92,9 @@ TypeScript, react-chessboard, chess.js.
   downloads it; the script never fetches) and a seed, and writes ~2,000 rows: up to 150 per theme
   key mapped from Lichess names (`hangingPiece→hanging_piece, fork, pin, skewer,
   discoveredAttack→discovered_attack, doubleCheck→double_check, backRankMate→back_rank_mate,
-  mateIn1..mateIn5→mate, promotion, trappedPiece→trapped_piece, capturingDefender→removing_defender`)
+  mateIn1..mateIn5→mate, promotion, trappedPiece→trapped_piece, capturingDefender→removing_defender,
+  deflection, attraction, clearance, interference, intermezzo, xRayAttack→x_ray_attack,
+  quietMove→quiet_move`)
   plus 300 rows carrying none of them (negatives).
 - [ ] **Step 2:** Ask the user to download the file; run the script; check the CSV is < 1 MB and
   has every theme with ≥ 50 rows.
@@ -142,7 +146,7 @@ TypeScript, react-chessboard, chess.js.
 - Consumes: `tests/fixtures/lichess_puzzles_sample.csv` (Task 2).
 - Produces:
   ```python
-  THEMES: tuple[str, ...]          # the 11 keys, in explanation priority order
+  THEMES: tuple[str, ...]          # the 18 keys, in explanation priority order
   DISABLED_THEMES: frozenset[str]
   @dataclass(frozen=True)
   class ThemeHit: theme: str; explanation: str
@@ -181,6 +185,24 @@ trapped_piece, removing_defender`.
   extend `test_precision` to the six new themes.
 - [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run** → PASS (same disable rule).
 - [ ] **Step 5: Commit** `feat(tactics): theme rules for pins, skewers, discoveries and more`.
+
+### Task 5b: Theme rules — motif themes (added 2026-11-30)
+
+**Files:**
+- Modify: `app/services/tactic_themes.py`
+- Test: `tests/test_tactic_themes.py`
+
+**Interfaces:** same as Task 4; adds `deflection, attraction, clearance, interference,
+intermezzo, x_ray_attack, quiet_move`. They come after the Task 4–5 themes in `THEMES` (so the
+explanation names the concrete motif first), and `hanging_piece`'s "no other theme applies"
+covers them too.
+
+- [ ] **Step 1: Write failing tests:** one hand-built example per theme with its explanation
+  string; extend `test_precision` to the seven new themes.
+- [ ] **Step 2: Run** → FAIL. **Step 3: Implement** (definitions in docstrings, from the motif's
+  meaning, never from `lichess-puzzler`). **Step 4: Run** → PASS; themes below 0.90 go in
+  `DISABLED_THEMES` (expected for some of these; say which, with the precision reached).
+- [ ] **Step 5: Commit** `feat(tactics): theme rules for deflection, attraction and other motifs`.
 
 ### Task 6: Engine deep check
 
