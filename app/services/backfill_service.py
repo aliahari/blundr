@@ -100,6 +100,9 @@ async def backfill_moves(job: AnalysisJob, user_id: int, lichess: _GameExporter)
                 row.positions = json.dumps(positions)
                 row.user_moves = user_moves
                 row.speed = row.speed or game.speed or None
+                # Checked for tactics without moves (only its blunder cards moved):
+                # now it can be checked properly.
+                row.tactics_version = None
                 filled += 1
                 filled_ids.append(row.id)
             await db.flush()

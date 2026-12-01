@@ -10,6 +10,8 @@ moves the game's old blunder cards onto its tactics, D6), oldest first, committe
 game so an interruption keeps what was done. A game whose moves have no evaluations (analyzed
 before Phase 1, moves fetched from Lichess later) is first re-analysed with the normal
 ``analyze_game`` path; only its ``positions`` and ``initial_eval_cp`` change, its blunders stay.
+A game with no moves at all (``positions`` NULL) only has its blunder cards moved onto fallback
+tactics, without an engine (``migrate_game_without_moves``), before the engine work starts.
 Games are spread over ANALYSIS_CONCURRENCY Stockfish processes, as in the analysis job.
 """
 import asyncio
@@ -27,7 +29,7 @@ from ..models.db_models import AnalyzedGame
 from ..models.game import LichessGame, Player
 from . import analysis_service
 from .analysis_service import analyze_game
-from .tactics_service import DETECTOR_VERSION, process_game
+from .tactics_service import DETECTOR_VERSION, migrate_game_without_moves, process_game
 
 logger = logging.getLogger(__name__)
 
@@ -73,29 +75,45 @@ async def _process_one(engine, game_id: int) -> bool:
 
 async def tactics_backfill(job: TacticsJob, user_id: int) -> int:
     """Check every one of the user's games that needs it; returns how many were processed.
-    Progress goes to job.total / job.done. Opens no engine when nothing is pending. A game
+    Progress goes to job.total / job.done. Opens no engine when no game with moves is pending. A game
     whose check breaks the engine stays pending; the worker restarts its engine and goes on."""
     async with async_session() as db:
-        pending = (await db.scalars(
-            select(AnalyzedGame.id)
+        rows = (await db.execute(
+            select(AnalyzedGame.id, AnalyzedGame.positions.is_(None))
             .where(
                 AnalyzedGame.user_id == user_id,
-                AnalyzedGame.positions.is_not(None),
                 or_(AnalyzedGame.tactics_version.is_(None),
                     AnalyzedGame.tactics_version < DETECTOR_VERSION),
             )
             .order_by(AnalyzedGame.played_at, AnalyzedGame.id)
         )).all()
+    no_moves = [game_id for game_id, missing in rows if missing]
+    pending = [game_id for game_id, missing in rows if not missing]
 
-    job.total = len(pending)
+    job.total = len(rows)
     job.done = 0
+    processed = 0
+
+    # Games without moves: their blunder cards only, no engine.
+    for game_id in no_moves:
+        try:
+            async with async_session() as db:
+                game = await db.get(AnalyzedGame, game_id)
+                if game is not None and game.positions is None:
+                    await migrate_game_without_moves(db, game)
+                    await db.commit()
+                    processed += 1
+        except Exception:
+            logger.exception(f"Tactics backfill failed for game {game_id}, continuing")
+        finally:
+            job.done += 1
+
     if not pending:
-        return 0
+        return processed
 
     queue: asyncio.Queue = asyncio.Queue()
     for game_id in pending:
         queue.put_nowait(game_id)
-    processed = 0
 
     async def worker() -> None:
         nonlocal processed
@@ -125,7 +143,7 @@ async def tactics_backfill(job: TacticsJob, user_id: int) -> int:
 
     n_workers = max(1, min(settings.ANALYSIS_CONCURRENCY, len(pending)))
     await asyncio.gather(*(worker() for _ in range(n_workers)))
-    logger.info(f"Tactics backfill for user {user_id}: {processed} of {len(pending)} games")
+    logger.info(f"Tactics backfill for user {user_id}: {processed} of {len(rows)} games")
     return processed
 
 

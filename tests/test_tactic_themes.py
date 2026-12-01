@@ -21,6 +21,9 @@ from app.services.tactic_themes import (
 
 SAMPLE = Path(__file__).parent / "fixtures" / "lichess_puzzles_sample.csv"
 PRECISION_BAR = 0.90
+# An enabled theme must fire at least this often on the sample, so its precision means
+# something (one lucky hit would pass at 1.0); below it the theme goes in DISABLED_THEMES.
+MIN_SUPPORT = 15
 
 # Lichess theme name -> our theme key. Only the themes we tag; the rest are ignored.
 LICHESS_TO_KEY = {
@@ -415,9 +418,11 @@ def test_precision(theme):
     if theme in DISABLED_THEMES:
         assert hits == []
         return
-    assert hits, f"{theme} never fires on the sample"
     correct = sum(1 for labels in hits if theme in labels)
-    precision = correct / len(hits)
+    precision = correct / len(hits) if hits else 0.0
     recall = correct / labelled if labelled else 0.0
-    print(f"{theme}: precision {precision:.3f} ({correct}/{len(hits)}), recall {recall:.3f}")
+    print(f"{theme}: {len(hits)} hits, precision {precision:.3f} ({correct}/{len(hits)}), "
+          f"recall {recall:.3f}")
+    assert len(hits) >= MIN_SUPPORT, (
+        f"{theme} fires {len(hits)} times on the sample (< {MIN_SUPPORT}): disable it")
     assert precision >= PRECISION_BAR

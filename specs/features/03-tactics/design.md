@@ -135,6 +135,10 @@ themes → the first in list order. No theme → "Best was Nf7, winning a rook" 
   (new nullable int column) equals `DETECTOR_VERSION`. Games whose `positions` have null evals are
   re-analysed first with the normal `analyze_game` path (positions + evals only; their `Blunder`
   rows are left as they are).
+  Games with no `positions` at all (Lichess no longer has them) can't be checked, but their
+  blunder cards still move (R5): each blunder with cards becomes the no-theme fallback tactic
+  (D6), without an engine, and the game is marked checked; the move backfill clears the mark
+  when it fills a game's moves. A skipped sync (last sync < 24 h ago) starts the job too.
 - Bumping `DETECTOR_VERSION` re-tags: rows are updated in place (themes, explanation, line),
   never deleted while they have cards with reviews.
 

@@ -183,6 +183,7 @@ def _status(job: AnalysisJob, tactics: TacticsJob | None = None) -> AnalysisStat
         error=job.error,
         backfill_total=job.backfill_total,
         backfill_done=job.backfill_done,
+        sync_running=_sync_in_progress(job),
         **_tactics_fields(tactics),
     )
 
@@ -292,14 +293,19 @@ async def sync_games(
     if _sync_in_progress(existing):
         # Sync is idempotent from the client's perspective: an in-flight job
         # IS the sync, so report it instead of erroring
-        return _status(existing)
+        return _status(existing, http_request.app.state.tactics_jobs.get(user.id))
 
     now = _datetime.now(UTC).replace(tzinfo=None)
     if not force and user.last_synced_at is not None:
         if now - user.last_synced_at < _timedelta(hours=24):
+            # The tactics backfill still starts: after a restart (a deploy) the
+            # last sync is recent but old blunder cards may not be moved yet.
+            # Cheap when nothing is pending (one query, no engine).
+            tactics = start_tactics_backfill(http_request.app.state.tactics_jobs, user.id)
             return AnalysisStatusResponse(
                 state="skipped",
                 last_synced_at=user.last_synced_at.isoformat(),
+                **_tactics_fields(tactics),
             )
 
     game_types = _json.loads(user.sync_game_types)

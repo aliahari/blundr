@@ -129,6 +129,8 @@ export interface AnalysisStatus {
   blunders_found: number;
   error: string | null;
   last_synced_at?: string | null;
+  // The sync's background task (analysis, then the move backfill) still runs
+  sync_running?: boolean;
   // Tactics found in games not yet checked: its own job after a sync (03-tactics)
   tactics_total?: number;
   tactics_done?: number;

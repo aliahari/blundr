@@ -218,6 +218,8 @@ class AnalysisStatusResponse(BaseModel):
     # Moves being fetched for games analyzed before Phase 1 (runs after analysis)
     backfill_total: int = 0
     backfill_done: int = 0
+    # The sync's background task (analysis, then the move backfill) still runs
+    sync_running: bool = False
     # Tactics found in games not yet checked (its own background job after a
     # sync, not part of it: a sync can start while it runs)
     tactics_total: int = 0
@@ -276,9 +278,13 @@ class BestReplyResponse(BaseModel):
 class ReviewCardResponse(BaseModel):
     """A due review card with the payload for its kind of training item."""
     card_id: int
-    kind: str  # "blunder" | "opening" | "deviation"
-    card_type: str  # blunder: "avoid" | "punish"; opening: "play"; deviation: "punish"
-    step: int  # which move of the item's line; 0 for every kind so far
+    # "tactic" | "opening" | "deviation"; "blunder": old cards no tactic has taken.
+    # A tactic card carries no payload here: GET /reviews/tactic serves it.
+    kind: str
+    # tactic: "find" | "spot" | "avoid"; opening: "play"; deviation: "punish";
+    # blunder: "avoid" | "punish"
+    card_type: str
+    step: int  # which move of the item's line (tactic find/spot cards: one per winner move)
     due_at: str
     repetitions: int
     lapses: int

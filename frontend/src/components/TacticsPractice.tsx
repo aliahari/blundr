@@ -41,6 +41,13 @@ const BADGE: Record<TacticCardType, { label: string; className: string }> = {
 };
 
 /** "23. Nf5 Qd7 24. Nxg7": moves numbered from their own positions. */
+/** An explanation as its own sentence: every form (a theme's, "Your move allowed …",
+ * "Best was …") starts with a capital or a move and has no final stop. */
+function asSentence(text: string): string {
+  const trimmed = text.trim();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
 function numberedMoves(moves: TacticMove[]): string {
   return moves.map((m, i) => {
     const fields = m.fen_before.split(' ');
@@ -312,7 +319,7 @@ export default function TacticsPractice() {
                     {themes.map((label) => <span key={label} className="theme-chip">{label}</span>)}
                   </div>
                   {t.card_type === 'avoid'
-                    ? <p className="tactic-explanation">In the game you played {t.played_san}{t.explanation ? `; then ${t.explanation}` : '.'}</p>
+                    ? <p className="tactic-explanation">In the game you played {t.played_san}.{t.explanation ? ` ${asSentence(t.explanation)}` : ''}</p>
                     : t.explanation && <p className="tactic-explanation">{t.explanation}</p>}
                   <p className="tactic-game">
                     <a href={`https://lichess.org/${t.lichess_game_id}`} target="_blank" rel="noopener noreferrer">

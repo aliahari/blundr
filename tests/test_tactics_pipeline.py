@@ -603,12 +603,12 @@ async def test_backfill_resumes(factory, monkeypatch):
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert job.total == 3
+    assert job.total == 4  # the game without moves counts too (handled first, no engine)
     assert len(opened) == len(quits) == 1  # the engine was shut down on cancel
 
     async with factory() as s:
         versions = {g.id: g.tactics_version for g in (await s.scalars(select(AnalyzedGame))).all()}
-    assert versions[old.id] == DETECTOR_VERSION
+    assert versions[old.id] == versions[gone.id] == DETECTOR_VERSION
     assert [versions[g] for g in game_ids[1:]] == [None, None]
 
     monkeypatch.setattr(tactics_backfill, "process_game", real_process)
@@ -624,7 +624,7 @@ async def test_backfill_resumes(factory, monkeypatch):
     async with factory() as s:
         games = {g.id: g for g in (await s.scalars(select(AnalyzedGame))).all()}
         assert all(games[g].tactics_version == DETECTOR_VERSION for g in game_ids)
-        assert games[gone.id].tactics_version is None
+        assert games[gone.id].tactics_version == DETECTOR_VERSION  # nothing to move, checked
         # The re-analysed game got evals and its starting eval, nothing else changed
         positions = json.loads(games[old.id].positions)
         assert [p["san"] for p in positions] == ["e4", "e5", "Nf3"]
@@ -642,6 +642,61 @@ async def test_backfill_resumes(factory, monkeypatch):
                 "tactic", kept.id, card_type, 0, None)
             assert _sm2(card) == cards_before[card_id]
             assert await _logs(s, card_id) == logs_before[card_id]
+
+
+@pytest.mark.asyncio
+async def test_game_without_moves_still_migrates_its_blunder_cards(factory, monkeypatch):
+    # positions NULL (Lichess lost the game): no engine, every blunder with cards becomes the
+    # no-theme fallback tactic, its cards keep their SM-2 state and logs (R5).
+    async def no_engine():
+        raise AssertionError("no engine for a game without moves")
+    monkeypatch.setattr(analysis_service, "_open_engine", no_engine)
+    async with factory() as s:
+        user = await _user(s)
+        game = await _game(s, user, None, initial=None)
+        blunder, avoid, punish = await _fork_blunder(s, game)
+        await s.commit()
+        before = {c.id: (_sm2(c), await _logs(s, c.id)) for c in (avoid, punish)}
+
+    job = TacticsJob()
+    assert await tactics_backfill.tactics_backfill(job, user.id) == 1
+    assert (job.total, job.done) == (1, 1)
+
+    async with factory() as s:
+        t = await s.scalar(select(Tactic))
+        assert (t.game_id, t.ply, t.outcome, t.blunder_id, json.loads(t.themes)) == (
+            game.id, FORK_PLY, "allowed", blunder.id, [])
+        assert t.explanation == "Best was Nc7+"
+        for card_id, card_type in ((avoid.id, "avoid"), (punish.id, "spot")):
+            card = await s.get(ReviewCard, card_id)
+            assert (card.kind, card.tactic_id, card.card_type, card.step, card.blunder_id) == (
+                "tactic", t.id, card_type, 0, None)
+            assert (_sm2(card), await _logs(s, card_id)) == before[card_id]
+        assert await _cards(s, kind="blunder") == []
+        # The fallback line has two winner steps: spot 1 is a new card
+        assert [(c.card_type, c.step) for c in await _cards(s, tactic_id=t.id)] == [
+            ("avoid", 0), ("spot", 0), ("spot", 1)]
+        assert (await s.get(AnalyzedGame, game.id)).tactics_version == DETECTOR_VERSION
+    # Checked: not picked again
+    assert await tactics_backfill.tactics_backfill(TacticsJob(), user.id) == 0
+
+
+@pytest.mark.asyncio
+async def test_moves_arriving_later_clear_the_tactics_mark(factory, monkeypatch):
+    from app.services import backfill_service
+    from tests.test_move_backfill import _FakeLichess, _lichess_game
+
+    monkeypatch.setattr(backfill_service, "async_session", factory)
+    async with factory() as s:
+        user = await _user(s)
+        game = await _game(s, user, None, lichess_id="late0001", initial=None)
+        game.tactics_version = DETECTOR_VERSION  # checked without moves
+        await s.commit()
+    fake = _FakeLichess({"late0001": _lichess_game("late0001", ["e4", "e5", "Nf3"])})
+    assert await backfill_service.backfill_moves(AnalysisJob(), user.id, fake) == 1
+    async with factory() as s:
+        row = await s.get(AnalyzedGame, game.id)
+        assert row.positions is not None and row.tactics_version is None
 
 
 # --- failures, engine restarts, one job per user (fix round 1) ----------------------
@@ -860,5 +915,79 @@ def test_start_refused_while_a_sync_tail_runs():
         resp = client.post("/api/analysis/start", headers=h, json={
             "lichess_username": "x", "start_date": "2026-11-01", "end_date": "2026-11-30"})
         assert resp.status_code == 409
+    finally:
+        app.state.analysis_jobs.pop(uid, None)
+
+
+def test_skipped_sync_starts_the_tactics_backfill(monkeypatch):
+    """After a restart the last sync is recent, so the sync is skipped: the tactics backfill
+    must start anyway (once: a second skipped sync while it runs starts nothing)."""
+    import sqlite3
+    import threading
+    import time
+    from datetime import UTC, timedelta
+
+    from app.main import app
+    from tests.conftest import _TEST_DB, client
+    from tests.helpers import make_user
+
+    release = threading.Event()
+    runs = []
+
+    async def stalling(job, user_id):
+        runs.append(user_id)
+        job.total = 5
+        while not release.is_set():
+            await asyncio.sleep(0.01)
+        return 0
+    monkeypatch.setattr(tactics_backfill, "tactics_backfill", stalling)
+
+    h = make_user("tacskipuser")
+    uid = client.get("/api/auth/me", headers=h).json()["id"]
+    recent = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=2)
+    con = sqlite3.connect(str(_TEST_DB))
+    con.execute("UPDATE users SET last_synced_at = ? WHERE id = ?", (recent.isoformat(" "), uid))
+    con.commit()
+    con.close()
+    try:
+        body = client.post("/api/analysis/sync", headers=h).json()
+        assert body["state"] == "skipped" and body["tactics_running"] is True
+        job = app.state.tactics_jobs[uid]
+        for _ in range(100):
+            if runs:
+                break
+            time.sleep(0.01)
+        assert runs == [uid]
+
+        body = client.post("/api/analysis/sync", headers=h).json()
+        assert body["state"] == "skipped" and body["tactics_running"] is True
+        assert body["tactics_total"] == 5
+        assert app.state.tactics_jobs[uid] is job and runs == [uid]  # no second job
+    finally:
+        release.set()
+        for _ in range(100):
+            if not app.state.tactics_jobs[uid].running:
+                break
+            time.sleep(0.01)
+        app.state.tactics_jobs.pop(uid, None)
+
+
+def test_status_reports_a_running_sync():
+    from app.main import app
+    from tests.conftest import client
+    from tests.helpers import make_user
+
+    h = make_user("tacsyncflag")
+    uid = client.get("/api/auth/me", headers=h).json()["id"]
+    try:
+        assert client.get("/api/analysis/status", headers=h).json()["sync_running"] is False
+        # Analysis done, the sync's move backfill still running
+        app.state.analysis_jobs[uid] = AnalysisJob(state="done", task=_PendingTask())
+        status = client.get("/api/analysis/status", headers=h).json()
+        assert (status["state"], status["sync_running"]) == ("done", True)
+        app.state.analysis_jobs[uid] = AnalysisJob(state="running")
+        assert client.get("/api/analysis/status", headers=h).json()["sync_running"] is True
+        app.state.analysis_jobs[uid] = AnalysisJob(state="done")
+        assert client.get("/api/analysis/status", headers=h).json()["sync_running"] is False
     finally:
         app.state.analysis_jobs.pop(uid, None)

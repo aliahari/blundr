@@ -141,9 +141,11 @@ first touches it. Don't add a second module-level `TestClient`.
     (user played it). A no-theme "allowed" finding is one step (the opponent's best move). Moves within
     `TACTICS_ACCEPT_CP` of the best count as right. Creates the cards.
   - `services/tactics_backfill.py` — its own per-user job (`app.state.tactics_jobs`), started after a
-    sync's move backfill and not part of the sync; progress is `tactics_total/done/running` in
-    `/analysis/status`; restarts a dead engine. The first run after deploy re-analyses pre-Phase-1
-    games and re-points old blunder cards (below).
+    sync's move backfill (and by a skipped sync) and not part of the sync; progress is
+    `tactics_total/done/running` in `/analysis/status` (`sync_running` covers the sync itself);
+    restarts a dead engine. The first run after deploy re-analyses pre-Phase-1 games and re-points
+    old blunder cards (below); a game without moves only gets its blunder cards moved onto
+    fallback tactics (no engine), and is checked properly once the move backfill fills it.
   - `routes/tactics.py` (`GET /tactics/themes`: per-theme miss rate and weakest themes) and
     `GET /reviews/tactic` in `routes/reviews.py`.
 - `services/srs_service.py` — SM-2 scheduling. `apply_grade()` mutates a `ReviewCard` in place:

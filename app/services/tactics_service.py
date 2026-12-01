@@ -298,16 +298,38 @@ async def _create_cards(db: AsyncSession, user_id: int, tactics: list[Tactic]) -
     await db.flush()
 
 
+async def migrate_game_without_moves(db: AsyncSession, game: AnalyzedGame) -> None:
+    """A game without moves (``positions`` NULL: Lichess no longer has it, or its moves
+    aren't fetched yet) can't be checked, but its blunder cards still move (R5: no card is
+    lost): every blunder with cards becomes the no-theme fallback tactic, no engine. The game
+    is marked checked; when its moves arrive later the move backfill clears the mark, so it
+    is then checked properly. The caller commits."""
+    if game.tactics_version == DETECTOR_VERSION:
+        return
+    rows: dict[tuple[int, str], Tactic] = {
+        (t.ply, t.outcome): t
+        for t in (await db.scalars(select(Tactic).where(Tactic.game_id == game.id))).all()
+    }
+    created = await _migrate_blunder_cards(db, game, rows)
+    await _create_cards(db, game.user_id, created)
+    game.tactics_version = DETECTOR_VERSION
+    await db.flush()
+
+
 async def process_game(db: AsyncSession, engine, game: AnalyzedGame) -> int:
     """Find, store and card one game's tactics; returns how many tactics were written.
 
-    Skips a game already checked with DETECTOR_VERSION or without moves. The engine work runs
+    Skips a game already checked with DETECTOR_VERSION. A game without moves only gets its
+    blunder cards moved (``migrate_game_without_moves``, no engine). The engine work runs
     before anything is written. Rows are upserted on (game_id, ply, outcome), so an older
     version's rows are re-tagged in place; a row the rules no longer find is left as it is.
     The game's blunder cards are moved onto the tactics before new cards are made, so a slot
     a migrated card fills never gets a second card. The caller commits.
     """
-    if game.tactics_version == DETECTOR_VERSION or not game.positions:
+    if game.tactics_version == DETECTOR_VERSION:
+        return 0
+    if not game.positions:
+        await migrate_game_without_moves(db, game)
         return 0
     positions = json.loads(game.positions)
     found = await _findings(engine, positions, game.user_color, game.initial_eval_cp)
