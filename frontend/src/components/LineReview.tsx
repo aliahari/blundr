@@ -5,6 +5,7 @@ import { getDueCards, answerCard, reportExplanation, REVIEW_MORE_STEP } from '..
 import { ExplanationInfo, LineReviewCard, ReviewGrade, isLineCard } from '../types';
 import ExplanationPanel, { ExplanationParts } from './ExplanationPanel';
 import { useClickToMove } from '../utils/clickToMove';
+import { promotionFor } from '../utils/promotion';
 
 /**
  * Review for opening cards and punish cards (Phase 2). Both are "replay
@@ -240,7 +241,7 @@ function LineReview({ isOwner = false, kinds = LINE_KINDS }: { isOwner?: boolean
     const game = new Chess(view.fen);
     let move;
     try {
-      const promotion = piece[1]?.toLowerCase() === 'p' && (to[1] === '8' || to[1] === '1') ? 'q' : undefined;
+      const promotion = promotionFor(game, from, to, piece);
       move = game.move({ from, to, promotion });
     } catch {
       return false; // illegal: the piece snaps back
@@ -307,6 +308,7 @@ function LineReview({ isOwner = false, kinds = LINE_KINDS }: { isOwner?: boolean
 
       <div className="review-board">
         <Chessboard
+          promotionDialogVariant="modal"
           position={boardFen}
           onPieceDrop={onPieceDrop}
           {...clickToMove({ fen: view.fen, side: view.color, enabled: phase === 'ask', tryMove: onPieceDrop })}

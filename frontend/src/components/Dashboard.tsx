@@ -259,7 +259,7 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
             bar: p.reviews,
             line: p.mastered_pct,
           }))}
-          barLabel="Blunders reviewed"
+          barLabel="Reviews"
           lineLabel="Mastered"
           barColor="#4aa893"
           lineColor="#6f9bd6"

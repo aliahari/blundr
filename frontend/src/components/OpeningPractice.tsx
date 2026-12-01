@@ -7,6 +7,7 @@ import BoardWithPanel from './BoardWithPanel';
 import LineReview, { ExplanationBox, OwnerEdit } from './LineReview';
 import { TheirMove } from './ExplanationPanel';
 import { useClickToMove } from '../utils/clickToMove';
+import { promotionFor } from '../utils/promotion';
 
 /**
  * Practising whole lines (specs/features/02-openings/repertoire-builder.md,
@@ -102,7 +103,7 @@ export default function OpeningPractice({ isOwner }: { isOwner: boolean }) {
     const game = new Chess(move.fen_before);
     let tried;
     try {
-      const promotion = piece[1]?.toLowerCase() === 'p' && (to[1] === '8' || to[1] === '1') ? 'q' : undefined;
+      const promotion = promotionFor(game, from, to, piece, [move.uci]);
       tried = game.move({ from, to, promotion });
     } catch {
       return false;
@@ -166,6 +167,7 @@ export default function OpeningPractice({ isOwner }: { isOwner: boolean }) {
         <>
           <div className="review-board">
             <Chessboard
+              promotionDialogVariant="modal"
               position={fen}
               onPieceDrop={onPieceDrop}
               {...clickToMove({

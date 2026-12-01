@@ -135,35 +135,6 @@ export interface AnalysisStatus {
   tactics_running?: boolean;
 }
 
-export interface RefutationLinePly {
-  move_uci: string;
-  move_san: string;
-  win_prob: number;
-}
-
-export interface BlunderInfo {
-  id: number;
-  game_lichess_id: string;
-  played_at: string;
-  user_color: 'white' | 'black';
-  opponent: string;
-  ply: number;
-  fen_before: string;
-  move_played_san: string;
-  move_played_uci: string;
-  best_move_san: string;
-  best_move_uci: string;
-  refutation_san: string | null;
-  refutation_uci: string | null;
-  eval_before_cp: number;
-  eval_after_cp: number;
-  win_prob_before: number;
-  win_prob_after: number;
-  win_prob_drop: number;
-  refutation_line: RefutationLinePly[]; // follows move_played
-  best_line: RefutationLinePly[]; // follows best_move; empty on pre-existing blunders
-}
-
 // --- Reviews ---
 
 /** A review card as the API sends it. `kind` says what training item it
@@ -176,7 +147,6 @@ export interface ReviewCardInfo {
   due_at: string;
   repetitions: number;
   lapses: number;
-  blunder?: BlunderInfo | null;
   opening?: OpeningCardPayload | null;
   deviation?: DeviationCardPayload | null;
 }
@@ -540,6 +510,7 @@ export interface TacticPractice {
   moves: TacticMove[];
   themes: string[]; // shown after solving
   explanation: string;
+  played_san: string; // the user's move in the game
   lichess_game_id: string;
   move_number: number; // full-move number of the user's move in the game
   opponent: string;

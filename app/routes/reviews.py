@@ -646,7 +646,8 @@ async def _tactic_practice(db: AsyncSession, tactic: Tactic, card_type: str) -> 
     return TacticPractice(
         tactic_id=tactic.id, card_type=card_type, trainee_color=trainee,
         start_fen=start.fen(), moves=moves, themes=json.loads(tactic.themes),
-        explanation=tactic.explanation, lichess_game_id=game.lichess_game_id,
+        explanation=tactic.explanation, played_san=tactic.played_san,
+        lichess_game_id=game.lichess_game_id,
         move_number=(tactic.ply + 1) // 2,
         opponent=game.black_name if user_color == "white" else game.white_name,
         played_at=game.played_at.isoformat(),

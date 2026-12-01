@@ -9,6 +9,7 @@ import { TheirMove } from '../ExplanationPanel';
 import ConflictDialog from './ConflictDialog';
 import { pct } from './cells';
 import { useClickToMove } from '../../utils/clickToMove';
+import { promotionFor } from '../../utils/promotion';
 
 /**
  * Playing a course (specs/features/02-openings/opening-course.md): the server
@@ -232,7 +233,7 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
     const game = new Chess(step.fen);
     let tried;
     try {
-      const promotion = piece[1]?.toLowerCase() === 'p' && (to[1] === '8' || to[1] === '1') ? 'q' : undefined;
+      const promotion = promotionFor(game, from, to, piece, [step.move_uci]);
       tried = game.move({ from, to, promotion });
     } catch {
       return false;
@@ -285,6 +286,7 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
     <>
       <div className="review-board">
         <Chessboard
+          promotionDialogVariant="modal"
           position={viewed ? viewed.fen : fen}
           onPieceDrop={onPieceDrop}
           {...clickToMove({ fen: step?.fen ?? fen, side: course.color, enabled: yourTurn, tryMove: onPieceDrop })}

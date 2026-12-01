@@ -4,7 +4,6 @@ import {
   GameType,
   UserInfo,
   AnalysisStatus,
-  BlunderInfo,
   BlunderRatePoint,
   RepertoireDepthPoint,
   Color,
@@ -240,9 +239,6 @@ export const startAnalysis = async (
 
 export const getAnalysisStatus = async (): Promise<AnalysisStatus> =>
   authFetch<AnalysisStatus>('/analysis/status');
-
-export const getBlunders = async (limit: number = 100): Promise<BlunderInfo[]> =>
-  authFetch<BlunderInfo[]>(`/analysis/blunders?limit=${limit}`);
 
 /**
  * Sync games + analysis from the user's saved preferences.

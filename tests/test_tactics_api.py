@@ -127,6 +127,7 @@ def test_tactic_line_payload():
                                                 "Kd8")
     assert body["themes"] == ["fork"]
     assert body["explanation"] == "Nc7+ forks king and rook"
+    assert body["played_san"] == "e3"
     assert body["lichess_game_id"] == "tacline1"
     assert body["move_number"] == 4
     assert body["opponent"] == "bob"
@@ -163,6 +164,7 @@ def test_avoid_payload():
     assert (move["card_id"], move["graded"]) == (avoid, True)
     assert move["accepted"] == ["b5c7", "d2d4"]
     assert move["fen_before"] == FEN
+    assert body["played_san"] == "e3"
 
 
 def test_avoid_only_tactic_with_an_empty_line_is_served():

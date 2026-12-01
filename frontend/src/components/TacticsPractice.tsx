@@ -7,6 +7,7 @@ import BoardWithPanel from './BoardWithPanel';
 import WeakThemes from './WeakThemes';
 import { IconArrowRight, IconCheck, IconStar } from './icons';
 import { useClickToMove } from '../utils/clickToMove';
+import { promotionFor } from '../utils/promotion';
 import { NO_CLEAR_THEME, themeLabel } from '../utils/tacticThemes';
 
 /**
@@ -26,11 +27,12 @@ const AUTO_MS = 400;
 // auto: a move plays itself (or the board is locked between moves)
 type Phase = 'auto' | 'ask' | 'wrong' | 'done';
 
-const FIRST_PROMPT: Record<TacticCardType, string> = {
-  find: 'Your move: find the tactic.',
-  spot: "You play your opponent's side: find their best move.",
-  avoid: 'Your move: find a safe move.',
-};
+/** What to do on the first move; the theme stays hidden until the end (R3.5). */
+function firstPrompt(t: TacticPractice): string {
+  if (t.card_type === 'find') return 'Your move: find the tactic.';
+  if (t.card_type === 'spot') return `After your ${t.played_san}, find your opponent's best move.`;
+  return `In the game you played ${t.played_san}. Find a safe move instead.`;
+}
 
 const BADGE: Record<TacticCardType, { label: string; className: string }> = {
   find: { label: 'FIND', className: 'card-type-avoid' },
@@ -78,13 +80,16 @@ export default function TacticsPractice() {
   const [tacticsDone, setTacticsDone] = useState(0);
   const clickToMove = useClickToMove();
   const timer = useRef<number | undefined>(undefined);
+  const request = useRef(0); // only the latest load's response is used
 
   const load = useCallback(async (extra: number) => {
     window.clearTimeout(timer.current);
+    const mine = ++request.current;
     setLoading(true);
     setError(null);
     try {
       const next = await getTacticPractice(extra);
+      if (mine !== request.current) return;
       setTactic(next);
       setIndex(0);
       setPhase('auto');
@@ -93,11 +98,14 @@ export default function TacticsPractice() {
       setSolved([]);
       setMissed([]);
       setFen(next ? next.start_fen : new Chess().fen());
-      if (!next) setStats(await getReviewStats(['tactic']).catch(() => null));
+      if (!next) {
+        const s = await getReviewStats(['tactic']).catch(() => null);
+        if (mine === request.current) setStats(s);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't load a tactic.");
+      if (mine === request.current) setError(err instanceof Error ? err.message : "Couldn't load a tactic.");
     } finally {
-      setLoading(false);
+      if (mine === request.current) setLoading(false);
     }
   }, []);
 
@@ -130,10 +138,7 @@ export default function TacticsPractice() {
     const game = new Chess(move.fen_before);
     let tried;
     try {
-      const promoting = piece[1]?.toLowerCase() === 'p' && (to[1] === '8' || to[1] === '1');
-      // An under-promotion the line asks for is taken as that; any other promotion as a queen
-      const wanted = right.find((u) => u.length === 5 && u.startsWith(from + to));
-      tried = game.move({ from, to, promotion: promoting ? (wanted?.[4] ?? 'q') : undefined });
+      tried = game.move({ from, to, promotion: promotionFor(game, from, to, piece, right) });
     } catch {
       return false;
     }
@@ -165,9 +170,16 @@ export default function TacticsPractice() {
 
   const finish = async (g: ReviewGrade | null) => {
     if (g && solved.length > 0) {
+      // One at a time, each dropped once saved, so a retry never grades a card twice
       setGrading(true);
+      setError(null);
+      let left = solved;
       try {
-        await Promise.all(solved.map((id) => answerCard(id, g)));
+        for (const id of solved) {
+          await answerCard(id, g);
+          left = left.filter((x) => x !== id);
+          setSolved(left);
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Couldn't save that result. Check your connection.");
         setGrading(false);
@@ -237,6 +249,7 @@ export default function TacticsPractice() {
           <>
             <div className="review-board">
               <Chessboard
+                promotionDialogVariant="modal"
                 position={fen}
                 onPieceDrop={onPieceDrop}
                 {...clickToMove({ fen: move.fen_before, side: t.trainee_color, enabled: canMove, tryMove: onPieceDrop })}
@@ -268,12 +281,12 @@ export default function TacticsPractice() {
             <div className="review-prompt">
               {error && <div className="error-message">{error}</div>}
 
-              {phase === 'auto' && move.by === 'other' && <p className="muted">They reply {move.san}…</p>}
+              {phase === 'auto' && move.by === 'other' && <p className="muted">Then {move.san}…</p>}
               {phase === 'auto' && move.by === 'trainee' && !move.graded && (
                 <p className="muted">Played for you: {move.san}…</p>
               )}
 
-              {phase === 'ask' && <p>{firstStep ? FIRST_PROMPT[t.card_type] : 'Keep going: your move.'}</p>}
+              {phase === 'ask' && <p>{firstStep ? firstPrompt(t) : 'Keep going: your move.'}</p>}
 
               {phase === 'wrong' && (
                 <p className="attempt-wrong">
@@ -298,7 +311,9 @@ export default function TacticsPractice() {
                   <div className="theme-chips" aria-label="Themes">
                     {themes.map((label) => <span key={label} className="theme-chip">{label}</span>)}
                   </div>
-                  {t.explanation && <p className="tactic-explanation">{t.explanation}</p>}
+                  {t.card_type === 'avoid'
+                    ? <p className="tactic-explanation">In the game you played {t.played_san}{t.explanation ? `; then ${t.explanation}` : '.'}</p>
+                    : t.explanation && <p className="tactic-explanation">{t.explanation}</p>}
                   <p className="tactic-game">
                     <a href={`https://lichess.org/${t.lichess_game_id}`} target="_blank" rel="noopener noreferrer">
                       Your game vs {t.opponent}, move {t.move_number}

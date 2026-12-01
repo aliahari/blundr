@@ -509,6 +509,7 @@ class TacticPractice(BaseModel):
     moves: list[TacticMove]
     themes: list[str]  # shown after solving, like the explanation
     explanation: str
+    played_san: str  # the user's move in the game (what an avoid card avoids, what spot answers)
     lichess_game_id: str
     move_number: int  # full-move number of the user's move in the game
     opponent: str
