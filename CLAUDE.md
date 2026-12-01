@@ -283,7 +283,7 @@ of a week-long session's usage was re-reading its own history). So:
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
 
-- **2026-12-01 · Tactics trainer (#PR).** Learn → Tactics replaces Blunders: missed and allowed
+- **2026-12-01 · Tactics trainer (#57).** Learn → Tactics replaces Blunders: missed and allowed
   tactics from the user's games, tagged by theme, drilled as `find` / `spot` / `avoid` cards;
   Weak themes shows miss rate per theme (`found` rows are the denominator). Thresholds are
   `TACTICS_*` settings (also in docker-compose). 17 of 18 themes ship (`quiet_move` fails the 0.90
