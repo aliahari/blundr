@@ -1801,3 +1801,19 @@ body {
 .modal { margin: 0 1rem; }
 .opening-list li > span:first-child { min-width: 0; }
 .opening-moves { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Tactics (specs/features/03-tactics, D7) */
+.weak-themes { max-width: 900px; margin: 0 auto 1.25rem; }
+.weak-themes h3 { font-size: 0.95rem; margin: 0 0 0.4rem; }
+.theme-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.6rem 0; }
+.theme-chip {
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  color: var(--primary-light);
+  background: rgba(212, 163, 74, 0.15);
+}
+.tactic-explanation { color: var(--text); }
+.tactic-game { font-size: 0.85rem; }
+.tactic-game a { color: var(--primary-light); }

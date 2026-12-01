@@ -21,7 +21,7 @@ function App() {
   const [sessionChecked, setSessionChecked] = useState(false);
   const [view, setView] = useState<View>('dashboard');
   // Which Learn tab opens ("Continue learning" from the Repertoire tab opens Openings)
-  const [learnTab, setLearnTab] = useState<'blunders' | 'openings'>('blunders');
+  const [learnTab, setLearnTab] = useState<'tactics' | 'openings'>('tactics');
   const [error, setError] = useState<string | null>(null);
   // Why the last sign-in didn't work, from a /#auth_error= redirect
   const [signInError, setSignInError] = useState<string | null>(null);
@@ -91,7 +91,7 @@ function App() {
               <button
                 type="button"
                 className={`tab ${view === 'learn' ? 'tab-active' : ''}`}
-                onClick={() => { setLearnTab('blunders'); setView('learn'); }}
+                onClick={() => { setLearnTab('tactics'); setView('learn'); }}
               >
                 <IconLearn /> Learn
               </button>

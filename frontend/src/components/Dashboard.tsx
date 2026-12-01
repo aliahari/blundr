@@ -105,10 +105,10 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
       try {
         const s = await getAnalysisStatus();
         setSync(s);
-        if (s.state !== 'running') {
+        if (s.state !== 'running' && !s.tactics_running) {
           stopPolling();
           refreshStats();
-        } else if (s.games_done > 0) {
+        } else if (s.state === 'running' && s.games_done > 0) {
           refreshStats(); // stats grow while the sync runs
         }
       } catch {
@@ -126,8 +126,8 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
     try {
       const s = await startSync(force);
       setSync(s);
-      if (s.state === 'running') beginPolling();
-      else if (s.state !== 'skipped') refreshStats();
+      if (s.state === 'running' || s.tactics_running) beginPolling();
+      if (s.state !== 'running' && s.state !== 'skipped') refreshStats();
     } catch (err) {
       if (err instanceof ApiError && err.status === 400) {
         setError(err.message); // no lichess account configured
@@ -179,6 +179,11 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
                       ? `Sync failed: ${sync.error}`
                       : ''}
             </span>
+            {sync?.tactics_running && (
+              <span className="sync-status-text">
+                Finding tactics in your games: {sync.tactics_done ?? 0} / {sync.tactics_total ?? 0}
+              </span>
+            )}
             {hasLichessAccount && (
               <button
                 type="button"
@@ -218,7 +223,7 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
           </div>
           <div className="stat-tile">
             <span className="stat-value">{overview.blunders_mastered}</span>
-            <span className="stat-label">Mastered</span>
+            <span className="stat-label">Tactics mastered</span>
           </div>
           <div className="stat-tile">
             <span className="stat-value">{overview.due_now}</span>

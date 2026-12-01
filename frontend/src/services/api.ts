@@ -4,7 +4,6 @@ import {
   GameType,
   UserInfo,
   AnalysisStatus,
-  BestReply,
   BlunderInfo,
   BlunderRatePoint,
   RepertoireDepthPoint,
@@ -30,6 +29,8 @@ import {
   SettingsInfo,
   SettingsUpdate,
   StatsOverview,
+  TacticPractice,
+  ThemeStat,
   TimelinePoint,
 } from '../types';
 
@@ -243,12 +244,6 @@ export const getAnalysisStatus = async (): Promise<AnalysisStatus> =>
 export const getBlunders = async (limit: number = 100): Promise<BlunderInfo[]> =>
   authFetch<BlunderInfo[]>(`/analysis/blunders?limit=${limit}`);
 
-export const getBestReply = async (fen: string, moveUci: string): Promise<BestReply> =>
-  authFetch<BestReply>('/analysis/best-reply', {
-    method: 'POST',
-    body: JSON.stringify({ fen, move_uci: moveUci }),
-  });
-
 /**
  * Sync games + analysis from the user's saved preferences.
  * Non-forced syncs are skipped server-side within 24h of the last one;
@@ -307,6 +302,14 @@ export const REVIEW_MORE_STEP = 10;
 /** The next whole line to practise, or null when no opening move is due. */
 export const getLine = async (extraNew: number = 0): Promise<LinePractice | null> =>
   authFetch<LinePractice | null>(`/reviews/line${extraNew ? `?extra_new=${extraNew}` : ''}`);
+
+/** The next tactic to practise, or null when none is due (specs/features/03-tactics, D7). */
+export const getTacticPractice = async (extraNew: number = 0): Promise<TacticPractice | null> =>
+  authFetch<TacticPractice | null>(`/reviews/tactic${extraNew ? `?extra_new=${extraNew}` : ''}`);
+
+/** The user's weak themes: themes that came up 3+ times, most missed + allowed first. */
+export const getThemeStats = async (): Promise<ThemeStat[]> =>
+  authFetch<ThemeStat[]>('/tactics/themes');
 
 export const answerCard = async (cardId: number, grade: ReviewGrade): Promise<ReviewCardInfo> =>
   authFetch<ReviewCardInfo>(`/reviews/${cardId}`, {
