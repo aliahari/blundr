@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router-dom';
 import { healthCheck, getMe, getToken, setToken, clearToken, LICHESS_SIGN_IN_URL } from './services/api';
 import { UserInfo } from './types';
 import LandingPage from './components/LandingPage';
-import Dashboard from './components/Dashboard';
-import LearnView from './components/LearnView';
-import RepertoireTab from './components/repertoire/RepertoireTab';
-import SettingsView from './components/SettingsView';
-import { IconHome, IconLearn, IconLichess, IconLogout, IconRepertoire } from './components/icons';
-
-type View = 'dashboard' | 'learn' | 'repertoire' | 'settings';
+import HomePage from './pages/HomePage';
+import {
+  BuilderPage, CoursePage, OpeningsColourPage, OpeningsLayout, PracticePage, RepertoirePage,
+} from './pages/OpeningsPage';
+import TacticsPage from './pages/TacticsPage';
+import ComingSoonPage from './pages/ComingSoonPage';
+import SettingsPage from './pages/SettingsPage';
+import { IconLichess, IconLogout } from './components/icons';
 
 const SIGN_IN_ERRORS: Record<string, string> = {
   denied: 'You cancelled signing in on Lichess.',
@@ -16,12 +18,21 @@ const SIGN_IN_ERRORS: Record<string, string> = {
   lichess: "Lichess didn't answer. Please try again in a minute.",
 };
 
+// The top nav: Home, then the four parts of the game (specs/features/app-structure).
+const SECTIONS: { to: string; label: string; end?: boolean }[] = [
+  { to: '/', label: 'Home', end: true },
+  { to: '/openings', label: 'Openings' },
+  { to: '/tactics', label: 'Tactics' },
+  { to: '/strategy', label: 'Strategy' },
+  { to: '/endgames', label: 'Endgames' },
+];
+
+const tabClass = ({ isActive }: { isActive: boolean }) => `tab ${isActive ? 'tab-active' : ''}`;
+
 function App() {
+  const navigate = useNavigate();
   const [user, setUser] = useState<UserInfo | null>(null);
   const [sessionChecked, setSessionChecked] = useState(false);
-  const [view, setView] = useState<View>('dashboard');
-  // Which Learn tab opens ("Continue learning" from the Repertoire tab opens Openings)
-  const [learnTab, setLearnTab] = useState<'tactics' | 'openings'>('tactics');
   const [error, setError] = useState<string | null>(null);
   // Why the last sign-in didn't work, from a /#auth_error= redirect
   const [signInError, setSignInError] = useState<string | null>(null);
@@ -36,14 +47,14 @@ function App() {
     const init = async () => {
       // Back from signing in with Lichess: the server put our session token
       // (or what went wrong) in the URL fragment. Read it once, then drop it
-      // from the address bar and history.
+      // from the address bar and history, and land on Home.
       const hash = new URLSearchParams(window.location.hash.slice(1));
       const auth = hash.get('auth');
       const authError = hash.get('auth_error');
       if (auth || authError) {
         if (auth) setToken(auth);
         if (authError) setSignInError(SIGN_IN_ERRORS[authError] ?? SIGN_IN_ERRORS.lichess);
-        window.history.replaceState({}, '', window.location.pathname);
+        navigate('/', { replace: true }); // a history.replaceState: the fragment is gone
       }
 
       const isHealthy = await healthCheck();
@@ -60,12 +71,14 @@ function App() {
       setSessionChecked(true);
     };
     init();
+    // Not `navigate`: in BrowserRouter its identity changes on every navigation,
+    // and this must run once, on mount.
   }, [refreshUser]);
 
   const handleLogout = () => {
     clearToken();
     setUser(null);
-    setView('dashboard');
+    navigate('/');
   };
 
   const displayName = user?.display_name || user?.username || '';
@@ -80,35 +93,16 @@ function App() {
 
         {user && (
           <>
-            <nav className="topnav-tabs">
-              <button
-                type="button"
-                className={`tab ${view === 'dashboard' ? 'tab-active' : ''}`}
-                onClick={() => setView('dashboard')}
-              >
-                <IconHome /> Home
-              </button>
-              <button
-                type="button"
-                className={`tab ${view === 'learn' ? 'tab-active' : ''}`}
-                onClick={() => { setLearnTab('tactics'); setView('learn'); }}
-              >
-                <IconLearn /> Learn
-              </button>
-              <button
-                type="button"
-                className={`tab ${view === 'repertoire' ? 'tab-active' : ''}`}
-                onClick={() => setView('repertoire')}
-              >
-                <IconRepertoire /> Repertoire
-              </button>
+            <nav className="topnav-tabs" aria-label="Sections">
+              {SECTIONS.map((s) => (
+                <NavLink key={s.to} to={s.to} end={s.end} className={tabClass}>{s.label}</NavLink>
+              ))}
             </nav>
 
             <div className="topnav-user">
-              <button
-                type="button"
-                className={`topnav-profile ${view === 'settings' ? 'topnav-profile-active' : ''}`}
-                onClick={() => setView('settings')}
+              <NavLink
+                to="/settings"
+                className={({ isActive }) => `topnav-profile ${isActive ? 'topnav-profile-active' : ''}`}
                 title="Settings"
               >
                 <span className="avatar">
@@ -117,7 +111,7 @@ function App() {
                     : <span>{displayName.slice(0, 1).toUpperCase()}</span>}
                 </span>
                 <span className="topnav-name">{displayName}</span>
-              </button>
+              </NavLink>
               <button type="button" className="logout-link" onClick={handleLogout}>
                 <IconLogout size={20} /> Log out
               </button>
@@ -126,7 +120,6 @@ function App() {
         )}
       </header>
 
-      {/* Main Container */}
       {user && !user.lichess_connected && (
         <div className="reconnect-banner" role="status">
           <span>Your Lichess sign-in has ended.</span>
@@ -144,17 +137,23 @@ function App() {
             {error && <div className="error-message">{error}</div>}
             <LandingPage signInError={signInError} />
           </>
-        ) : view === 'settings' ? (
-          <SettingsView onSaved={refreshUser} />
-        ) : view === 'learn' ? (
-          <LearnView key={learnTab} isOwner={user.is_owner} initialTab={learnTab} />
-        ) : view === 'repertoire' ? (
-          <RepertoireTab onOpenLearn={() => { setLearnTab('openings'); setView('learn'); }} />
         ) : (
-          <Dashboard
-            hasLichessAccount={Boolean(user.lichess_username)}
-            onOpenSettings={() => setView('settings')}
-          />
+          <Routes>
+            <Route path="/" element={<HomePage hasLichessAccount={Boolean(user.lichess_username)} />} />
+            <Route path="/openings" element={<Navigate to="/openings/white" replace />} />
+            <Route path="/openings/practice" element={<PracticePage isOwner={user.is_owner} />} />
+            <Route path="/openings/:color" element={<OpeningsLayout />}>
+              <Route index element={<OpeningsColourPage />} />
+              <Route path="courses/:courseId" element={<CoursePage />} />
+              <Route path="repertoire" element={<RepertoirePage />} />
+              <Route path="builder" element={<BuilderPage />} />
+            </Route>
+            <Route path="/tactics" element={<TacticsPage />} />
+            <Route path="/strategy" element={<ComingSoonPage area="strategy" />} />
+            <Route path="/endgames" element={<ComingSoonPage area="endgames" />} />
+            <Route path="/settings" element={<SettingsPage onSaved={refreshUser} />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
         )}
       </main>
     </div>

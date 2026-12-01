@@ -4,7 +4,6 @@ import {
   GameType,
   UserInfo,
   AnalysisStatus,
-  BlunderRatePoint,
   RepertoireDepthPoint,
   Color,
   CourseConflict,
@@ -29,6 +28,7 @@ import {
   StatsOverview,
   TacticPractice,
   ThemeStat,
+  TacticRatePoint,
   TimelinePoint,
 } from '../types';
 
@@ -266,11 +266,12 @@ export const getStatsOverview = async (): Promise<StatsOverview> =>
 export const getTimeline = async (days: number = 30): Promise<TimelinePoint[]> =>
   authFetch<TimelinePoint[]>(`/stats/timeline?days=${days}`);
 
-export const getBlunderRate = async (
+/** Tactical mistakes (missed or allowed) per 100 of your moves, per week. */
+export const getTacticRate = async (
   weeks: number = 12,
   phase: RatePhase = 'all',
-): Promise<BlunderRatePoint[]> =>
-  authFetch<BlunderRatePoint[]>(`/stats/blunder-rate?weeks=${weeks}&phase=${phase}`);
+): Promise<TacticRatePoint[]> =>
+  authFetch<TacticRatePoint[]>(`/stats/tactic-rate?weeks=${weeks}&phase=${phase}`);
 
 export const getRepertoireDepth = async (weeks: number = 12): Promise<RepertoireDepthPoint[]> =>
   authFetch<RepertoireDepthPoint[]>(`/stats/repertoire-depth?weeks=${weeks}`);

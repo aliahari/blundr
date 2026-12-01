@@ -5,7 +5,7 @@ import OpeningPicker from './OpeningPicker';
 
 /**
  * A colour's page: how much of what you'll meet you've prepared (built in
- * the navigator) and how much of it you've learned (opening cards in Learn).
+ * the navigator) and how much of it you've learned (opening cards, practised at /openings/practice).
  */
 
 interface Props {

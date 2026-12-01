@@ -23,7 +23,7 @@ import { promotionFor } from '../utils/promotion';
 
 type Phase = 'replay' | 'learn' | 'ask' | 'right' | 'wrong';
 
-/** This tab's queue: opening cards and punish cards, apart from blunders. */
+/** This queue: opening cards and punish cards, apart from tactics. */
 const LINE_KINDS = ['opening', 'deviation'];
 
 
@@ -281,7 +281,7 @@ function LineReview({ isOwner = false, kinds = LINE_KINDS }: { isOwner?: boolean
       <div className="review-panel line-review-empty">
         <p>{askedForMore ? 'Nothing more to review.' : 'No opening or punish cards are due.'}</p>
         <p className="intro-note">
-          Pick your moves in the Repertoire tab to train them here. Punish cards appear when an opponent
+          Learn an opening on the White or Black page to train its moves here. Punish cards appear when an opponent
           leaves your repertoire with a mistake.
         </p>
         <button type="button" className="btn btn-secondary" onClick={reviewMore}>Review more</button>

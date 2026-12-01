@@ -273,7 +273,7 @@ def test_overview_counts_tactic_items_mastered():
         con.commit()
     finally:
         con.close()
-    assert client.get("/api/stats/overview", headers=h).json()["blunders_mastered"] == 1
+    assert client.get("/api/stats/overview", headers=h).json()["tactics_mastered"] == 1
 
 
 def test_themes_min_three():

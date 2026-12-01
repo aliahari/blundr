@@ -1,21 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
-  getStatsOverview, getTimeline, getBlunderRate, getRepertoireDepth, startSync, getAnalysisStatus, ApiError,
+  getStatsOverview, getTimeline, getTacticRate, getRepertoireDepth, getReviewStats, startSync,
+  getAnalysisStatus, ApiError,
 } from '../services/api';
 import {
-  AnalysisStatus, BlunderRatePoint, RatePhase, RepertoireDepthPoint, StatsOverview, TimelinePoint,
+  AnalysisStatus, RatePhase, RepertoireDepthPoint, StatsOverview, TacticRatePoint, TimelinePoint,
 } from '../types';
-import ComboChart from './ComboChart';
-import { IconRefresh } from './icons';
+import ComboChart from '../components/ComboChart';
+import { IconRefresh } from '../components/icons';
 
-interface DashboardProps {
+interface HomePageProps {
   hasLichessAccount: boolean;
-  onOpenSettings: () => void;
 }
+
+// Card kinds trained under each section, for "due now" per area.
+const OPENING_KINDS = ['opening', 'deviation'];
+const TACTIC_KINDS = ['tactic'];
 
 const POLL_MS = 2500;
 
-// Blunder-rate chart (Phase 1, R4.4). A rate from a handful of games is
+// Tactical-mistake rate chart (Phase 1 R4.4, app-structure W2). A rate from a handful of games is
 // noise, so the line only appears once there are RATE_MIN_WEEKS weeks with
 // at least RATE_MIN_GAMES games each.
 const RATE_WEEKS = 12;
@@ -41,8 +46,9 @@ const relativeTime = (iso: string | null | undefined): string => {
 };
 
 /**
- * Landing view: headline stats, activity charts, and the background sync
- * that keeps them fresh. Sync starts automatically on mount (using the
+ * Home (specs/features/app-structure/navigation-home.md): the daily rings
+ * slot (W4 fills it), headline stats, progress charts, and the background
+ * sync that keeps them fresh. Sync starts automatically on mount (using the
  * user's saved preferences) and stats refresh as it progresses.
  */
 // Anything still working in the background: the analysis, the sync's move
@@ -51,10 +57,11 @@ const relativeTime = (iso: string | null | undefined): string => {
 const busy = (s: AnalysisStatus) =>
   s.state === 'running' || !!s.sync_running || !!s.tactics_running;
 
-function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
+function HomePage({ hasLichessAccount }: HomePageProps) {
   const [overview, setOverview] = useState<StatsOverview | null>(null);
+  const [due, setDue] = useState<{ openings: number; tactics: number } | null>(null);
   const [timeline, setTimeline] = useState<TimelinePoint[]>([]);
-  const [rate, setRate] = useState<BlunderRatePoint[]>([]);
+  const [rate, setRate] = useState<TacticRatePoint[]>([]);
   const [depth, setDepth] = useState<RepertoireDepthPoint[]>([]);
   const [ratePhase, setRatePhase] = useState<RatePhase>('all');
   const ratePhaseRef = useRef<RatePhase>('all');
@@ -65,13 +72,16 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
 
   const refreshStats = useCallback(async () => {
     try {
-      const [o, t, r, d] = await Promise.all([
+      const [o, t, r, d, openingStats, tacticStats] = await Promise.all([
         getStatsOverview(),
         getTimeline(30),
-        getBlunderRate(RATE_WEEKS, ratePhaseRef.current),
+        getTacticRate(RATE_WEEKS, ratePhaseRef.current),
         getRepertoireDepth(RATE_WEEKS),
+        getReviewStats(OPENING_KINDS),
+        getReviewStats(TACTIC_KINDS),
       ]);
       setOverview(o);
+      setDue({ openings: openingStats.due_now, tactics: tacticStats.due_now });
       setTimeline(t);
       setRate(r);
       setDepth(d);
@@ -84,9 +94,9 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
     setRatePhase(phase);
     ratePhaseRef.current = phase; // so a sync-time refresh keeps the chosen phase
     try {
-      setRate(await getBlunderRate(RATE_WEEKS, phase));
+      setRate(await getTacticRate(RATE_WEEKS, phase));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load blunder rate');
+      setError(err instanceof Error ? err.message : 'Failed to load the tactics chart');
     }
   };
 
@@ -165,6 +175,9 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
 
   return (
     <div className="dashboard">
+      {/* Daily rings: empty until W4 (specs/features/app-structure/daily-rings.md) */}
+      <div id="rings" />
+
       {/* Sync status line */}
       <div className="sync-bar">
         {syncing ? (
@@ -173,14 +186,14 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
               <div className="progress-fill" style={{ width: `${pct}%` }} />
             </div>
             <span className="progress-label">
-              Syncing… {sync!.games_done}/{sync!.games_total} games · {sync!.blunders_found} new blunders
+              Syncing… {sync!.games_done}/{sync!.games_total} games
             </span>
           </>
         ) : (
           <>
             <span className="sync-status-text">
               {sync?.state === 'done' && sync.games_total > 0
-                ? `✓ Synced ${sync.games_total} new game${sync.games_total === 1 ? '' : 's'}, found ${sync.blunders_found} blunder${sync.blunders_found === 1 ? '' : 's'}`
+                ? `✓ Synced ${sync.games_total} new game${sync.games_total === 1 ? '' : 's'}`
                 : sync?.state === 'done'
                   ? '✓ Up to date'
                   : sync?.state === 'skipped'
@@ -212,9 +225,7 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
         <div className="status-message">
           <div className="icon">♟️</div>
           <p>Connect your Lichess account to start syncing games.</p>
-          <button type="button" className="btn btn-primary" onClick={onOpenSettings}>
-            Open Settings
-          </button>
+          <Link className="btn btn-primary" to="/settings">Open Settings</Link>
         </div>
       )}
 
@@ -228,17 +239,25 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
             <span className="stat-label">Games analyzed</span>
           </div>
           <div className="stat-tile">
-            <span className="stat-value">{overview.total_blunders}</span>
-            <span className="stat-label">Blunders found</span>
+            <span className="stat-value">{overview.tactics_missed} / {overview.tactics_allowed}</span>
+            <span className="stat-label">Tactics missed / allowed</span>
           </div>
           <div className="stat-tile">
-            <span className="stat-value">{overview.blunders_mastered}</span>
+            <span className="stat-value">{overview.tactics_mastered}</span>
             <span className="stat-label">Tactics mastered</span>
           </div>
-          <div className="stat-tile">
-            <span className="stat-value">{overview.due_now}</span>
-            <span className="stat-label">Due for review</span>
-          </div>
+          {due && (
+            <>
+              <Link className="stat-tile stat-tile-link" to="/openings/practice">
+                <span className="stat-value">{due.openings}</span>
+                <span className="stat-label">Openings due</span>
+              </Link>
+              <Link className="stat-tile stat-tile-link" to="/tactics">
+                <span className="stat-value">{due.tactics}</span>
+                <span className="stat-label">Tactics due</span>
+              </Link>
+            </>
+          )}
           <div className="stat-tile">
             <span className="stat-value">{overview.reviews_done}</span>
             <span className="stat-label">Reviews done</span>
@@ -250,15 +269,15 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
           line (right axis) — the line is the improvement signal */}
       <div className="chart-grid">
         <ComboChart
-          title="Games & blunder rate"
+          title="Games & tactical mistakes"
           points={timeline.map(p => ({
             date: p.date,
             bar: p.games,
             // Rate is undefined on days without games — gap, not zero
-            line: p.games > 0 ? Math.round((p.blunders / p.games) * 100) / 100 : null,
+            line: p.games > 0 ? Math.round((p.tactics / p.games) * 100) / 100 : null,
           }))}
           barLabel="Games analyzed"
-          lineLabel="Blunders per game"
+          lineLabel="Tactical mistakes per game"
           barColor="#d4a34a"
           lineColor="#d96b52"
         />
@@ -278,10 +297,10 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
         />
         {solidWeeks >= RATE_MIN_WEEKS ? (
           <ComboChart
-            title="Blunders per 100 moves, by week"
+            title="Tactical mistakes per 100 moves"
             points={rate.map(p => ({ date: p.week, bar: p.games, line: p.rate }))}
             barLabel="Games"
-            lineLabel="Blunders per 100 moves"
+            lineLabel="Tactics missed or allowed per 100 of your moves"
             barColor="#8a7f6f"
             lineColor="#d96b52"
             labelEvery={3}
@@ -304,7 +323,7 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
         ) : (
           <div className="chart-card">
             <div className="chart-header">
-              <h4 className="chart-title">Blunders per 100 moves, by week</h4>
+              <h4 className="chart-title">Tactical mistakes per 100 moves</h4>
             </div>
             <p className="chart-note">
               Not enough games yet. This chart appears once you have {RATE_MIN_WEEKS} weeks
@@ -344,4 +363,4 @@ function Dashboard({ hasLichessAccount, onOpenSettings }: DashboardProps) {
   );
 }
 
-export default Dashboard;
+export default HomePage;

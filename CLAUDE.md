@@ -112,8 +112,9 @@ first touches it. Don't add a second module-level `TestClient`.
 - `services/repertoire_graph.py` — `build_graph()`, pure: a colour's game tree merged with the
   repertoire, master moves and dataset theory, folded; the one mark is "you left theory". Behind
   `/repertoire/{color}/graph`, now the tab's overview (it also lists the builder's gaps).
-- `services/progress_service.py` — progress measures from stored game data: the weekly blunder
-  rate per 100 user moves (`/stats/blunder-rate`) and how often the user leaves their repertoire
+- `services/progress_service.py` — progress measures from stored game data: the weekly rate of
+  tactical mistakes (plies with a missed or allowed tactic, once each) per 100 user moves
+  (`/stats/tactic-rate`, `rate_by_week()`) and how often the user leaves their repertoire
   (`/stats/repertoire-depth`: of games that reached a prepared position on the user's turn, the %
   where they played another move; opponent exits don't count). The latter is replayed against
   the current repertoire on every request, never from the stored `repertoire_*` columns.
@@ -164,9 +165,9 @@ first touches it. Don't add a second module-level `TestClient`.
   `deps.get_current_user`, decoding the Bearer token and loading the `User` row.
 
 **Data model** (`app/models/db_models.py`): `User` → `AnalyzedGame` → `Blunder` → `ReviewCard`
-(1:many at each level). `Blunder` rows are still written, but feed only the blunder-rate chart
-(`/stats/blunder-rate`); no new blunder cards are made, and `kind="blunder"` cards are never served
-or counted.
+(1:many at each level). `Blunder` rows are still written, but nothing reads them for stats any more (the
+tactics stats replaced them); no new blunder cards are made, and `kind="blunder"` cards are never
+served or counted.
 
 `Tactic` (`tactics`, Phase 3) is a tactic in a game: `outcome` is `"missed"` (the user could have
 played it), `"allowed"` (the opponent found one) or `"found"` (the user played it; no cards, kept so
@@ -221,12 +222,17 @@ for the safe order (create new, copy, check row count, drop old, rename new; nev
 table aside, or SQLite rewrites other tables' foreign keys to follow it) and
 `tests/test_migrations.py` for how to test one against the old schema.
 
-**Frontend** (`frontend/src/`, React 18 + TypeScript + Vite, no router): `App.tsx` holds all
-top-level view state (`'dashboard' | 'learn' | 'settings'`) in `useState`, not a router — the one
-exception is reading the `#auth=` / `#auth_error=` fragment once on mount after signing in with
-Lichess, which it then strips from the URL. `services/api.ts` is the sole fetch layer (JWT from storage, attached
+**Frontend** (`frontend/src/`, React 18 + TypeScript + Vite, react-router-dom 6 pinned,
+`BrowserRouter` in `main.tsx`): the routes are in `App.tsx` (table in
+specs/features/app-structure/navigation-home.md) and each renders a page from `pages/` — Home,
+Openings (`OpeningsPage.tsx`: `/openings/:color`, `…/courses/:courseId`, `…/repertoire`, the
+interim `…/builder` and `/openings/practice`), Tactics, Strategy/Endgames ("coming soon"),
+Settings. Navigate with `Link`/`NavLink`/`useNavigate`, not view state. Signed out, every path
+shows the landing page. `App.tsx` reads the `#auth=` / `#auth_error=` fragment once on mount
+after signing in with Lichess, then replaces the URL with `/`. nginx falls back to `index.html`,
+so deep links work in production. `services/api.ts` is the sole fetch layer (JWT from storage, attached
 as `Authorization: Bearer`). Chessboard UI (`TacticsPractice.tsx`, `OpeningPractice.tsx`) uses `react-chessboard` +
-`chess.js`, distinct from the backend's `python-chess`. Learn → Tactics is `TacticsPractice` +
+`chess.js`, distinct from the backend's `python-chess`. `/tactics` is `TacticsPractice` +
 `WeakThemes`; every board's promotions go through `utils/promotion.ts` (modal dialog).
 
 **Config** (`app/config.py`): a single pydantic-settings `Settings` object read from `.env`.
@@ -284,6 +290,14 @@ of a week-long session's usage was re-reading its own history). So:
 ## Project log
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
+
+- **2026-12-01 · Routed Home and four sections (W2 of specs/features/app-structure).**
+  react-router replaces `App.tsx`'s view state; `LearnView` and `RepertoireTab` are gone. Home
+  (`pages/HomePage.tsx`) has an empty `<div id="rings">` for W4. Stats are tactics now:
+  `/stats/tactic-rate` replaced `/stats/blunder-rate`; overview has `tactics_missed/allowed/
+  mastered`, timeline `tactics`. No "blunder" left in the UI (`/reviews/stats` still returns
+  `total_blunders`, unused). `/openings/:color/builder` is an interim route (only the overview
+  links to it) that W3 removes with the builder.
 
 - **2026-12-01 · Right/wrong answers (W1 of specs/features/app-structure).** No grade buttons:
   the answer is sent as soon as the move is played; wrong resets the card, ease included, so every

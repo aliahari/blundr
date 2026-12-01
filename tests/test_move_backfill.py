@@ -20,7 +20,7 @@ from app.models.game import LichessGame, Player
 from app.services import backfill_service
 from app.services.analysis_service import AnalysisJob
 from app.services.backfill_service import backfill_moves, positions_from_moves
-from app.services.progress_service import GameMoves, blunder_rate_by_week, week_start
+from app.services.progress_service import GameMoves, rate_by_week, week_start
 
 
 class TestPositionsFromMoves:
@@ -163,7 +163,7 @@ class TestBackfillMoves:
         assert [len(c) for c in fake.calls] == [2, 2, 1]
 
     @pytest.mark.asyncio
-    async def test_filled_games_count_in_the_blunder_rate(self, temp_db):
+    async def test_filled_games_count_in_the_rate(self, temp_db):
         user_id = await _seed(temp_db, [("old0001", "white", False)])
         async with temp_db() as s:
             game = (await s.scalars(select(AnalyzedGame))).one()
@@ -178,11 +178,11 @@ class TestBackfillMoves:
         await backfill_moves(AnalysisJob(), user_id, fake)
 
         row = (await _rows(temp_db, user_id))["old0001"]
-        point = blunder_rate_by_week(
+        point = rate_by_week(
             [GameMoves(row.played_at, row.user_color, json.loads(row.positions), {3})],
             first_week=week_start(row.played_at.date()), weeks=1, phase=None,
         )[0]
-        assert (point["user_moves"], point["blunders"]) == (2, 1)
+        assert (point["user_moves"], point["tactics"]) == (2, 1)
 
 
 class _FakeGameService:

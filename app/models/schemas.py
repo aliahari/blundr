@@ -164,8 +164,9 @@ class SettingsUpdateRequest(BaseModel):
 class StatsOverviewResponse(BaseModel):
     """Dashboard headline numbers."""
     games_analyzed: int
-    total_blunders: int
-    blunders_mastered: int  # blunders whose card(s) all have >= 3 consecutive successful reviews
+    tactics_missed: int  # tactics the user could have played
+    tactics_allowed: int  # tactics the user's move let the opponent have
+    tactics_mastered: int  # tactics whose card(s) all have >= 3 consecutive right answers
     due_now: int
     reviews_done: int
 
@@ -174,17 +175,17 @@ class TimelinePoint(BaseModel):
     """One day of activity for the dashboard charts."""
     date: str  # YYYY-MM-DD
     games: int
-    blunders: int
+    tactics: int  # plies where the user missed or allowed a tactic (games played that day)
     reviews: int  # review answers submitted that day
     mastered_pct: float | None = None  # day-end mastered %, None before any cards exist
 
 
-class BlunderRatePoint(BaseModel):
-    """One week of the blunder rate: blunders per 100 of the user's moves."""
+class TacticRatePoint(BaseModel):
+    """One week of tactical mistakes (missed or allowed) per 100 of the user's moves."""
     week: str  # YYYY-MM-DD, the Monday the week starts on
     games: int  # games with move data that week: how much the rate is based on
     user_moves: int  # the user's moves counted (only those in the phase, if filtered)
-    blunders: int
+    tactics: int  # plies with a missed or allowed tactic, counted once each
     rate: float | None = None  # None when there were no moves to count
 
 
