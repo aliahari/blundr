@@ -1,45 +1,33 @@
 """
-Spaced repetition scheduling (SM-2 variant with a 3-grade scale).
+Spaced repetition scheduling (SM-2, right or wrong — no grade buttons).
 
-Grades map to SM-2 quality: again=2 (fail), good=4, easy=5. A failed card
-resets its repetition streak and comes back in 10 minutes; passed cards
-follow the classic 1 day → 6 days → interval*ease progression.
+A right answer is SM-2 quality 4 ("good"): 1 day → 6 days → interval*ease,
+with the ease unchanged. A wrong answer starts the card over from scratch:
+streak and interval to zero, ease back to DEFAULT_EASE, due in 10 minutes.
+Since the ease never moves, every card follows the same ladder: 1, 6, 15,
+37.5, 94… days.
 """
 from datetime import UTC, date, datetime, timedelta
 
 from ..models.db_models import ReviewCard
 
-GRADE_QUALITY = {"again": 2, "good": 4, "easy": 5}
-
-MIN_EASE = 1.3
+DEFAULT_EASE = 2.5
 AGAIN_DELAY = timedelta(minutes=10)
 MASTERED_REPETITIONS = 3  # consecutive successful reviews to count as mastered
 
 
-def apply_grade(card: ReviewCard, grade: str, now: datetime | None = None) -> ReviewCard:
+def apply_answer(card: ReviewCard, correct: bool, now: datetime | None = None) -> ReviewCard:
     """
-    Mutate a ReviewCard's scheduling state for the given grade.
+    Mutate a ReviewCard's scheduling state for a right or wrong answer.
 
     Args:
         card: The card to update (mutated in place and returned)
-        grade: "again" | "good" | "easy"
+        correct: Whether the user played the right move
         now: Injectable clock for tests
-
-    Raises:
-        ValueError: On an unknown grade
     """
-    if grade not in GRADE_QUALITY:
-        raise ValueError(f"Unknown grade: {grade!r}")
-    quality = GRADE_QUALITY[grade]
     now = now or datetime.now(UTC).replace(tzinfo=None)
 
-    if quality < 3:
-        # Failed: reset the streak, retry soon
-        card.repetitions = 0
-        card.lapses += 1
-        card.interval_days = 0.0
-        card.due_at = now + AGAIN_DELAY
-    else:
+    if correct:
         if card.repetitions == 0:
             card.interval_days = 1.0
         elif card.repetitions == 1:
@@ -48,12 +36,12 @@ def apply_grade(card: ReviewCard, grade: str, now: datetime | None = None) -> Re
             card.interval_days = round(card.interval_days * card.ease, 1)
         card.repetitions += 1
         card.due_at = now + timedelta(days=card.interval_days)
-
-        # SM-2 ease update only on successful recall
-        card.ease = max(
-            MIN_EASE,
-            card.ease + (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02)),
-        )
+    else:
+        card.repetitions = 0
+        card.interval_days = 0.0
+        card.ease = DEFAULT_EASE
+        card.lapses += 1
+        card.due_at = now + AGAIN_DELAY
 
     card.last_reviewed_at = now
     return card
@@ -67,7 +55,7 @@ def mastered_percentage_by_day(
     """
     Reconstruct the day-end "mastered %" for each day by replaying the
     review history: a card's repetition streak resets on "again" and grows
-    on good/easy (mirroring apply_grade), and a card counts as mastered
+    on "good" (mirroring apply_answer), and a card counts as mastered
     while its streak is >= MASTERED_REPETITIONS.
 
     Args:

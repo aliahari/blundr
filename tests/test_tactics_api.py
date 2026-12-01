@@ -249,7 +249,7 @@ def test_new_limit_counts_items():
     assert stats["due_now"] == 2
     for move in body["moves"]:
         if move["graded"]:
-            r = client.post(f"/api/reviews/{move['card_id']}", headers=h, json={"grade": "good"})
+            r = client.post(f"/api/reviews/{move['card_id']}", headers=h, json={"correct": True})
             assert r.status_code == 200, r.text
             assert r.json()["kind"] == "tactic"
 

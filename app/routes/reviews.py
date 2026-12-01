@@ -38,7 +38,7 @@ from ..models.schemas import (
 )
 from ..services.explanation_service import preferred_explanation
 from ..services.repertoire_service import line_to, reachable
-from ..services.srs_service import apply_grade
+from ..services.srs_service import apply_answer
 from .analysis import blunder_to_response
 from .deps import get_current_user
 from .openings import explanation_response
@@ -384,7 +384,7 @@ async def answer_card(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ReviewCardResponse:
-    """Grade a card (again/good/easy) and reschedule it."""
+    """Record a right or wrong answer and reschedule the card (wrong starts it over)."""
     card = await db.scalar(
         select(ReviewCard)
         .where(ReviewCard.id == card_id, ReviewCard.user_id == user.id)
@@ -396,8 +396,9 @@ async def answer_card(
             detail=f"Review card {card_id} not found",
         )
 
-    apply_grade(card, answer.grade)
-    db.add(ReviewLog(user_id=user.id, card_id=card.id, grade=answer.grade))
+    apply_answer(card, answer.correct)
+    grade = "good" if answer.correct else "again"
+    db.add(ReviewLog(user_id=user.id, card_id=card.id, grade=grade))
     await db.commit()
 
     return (await cards_to_responses(db, [card]))[0]

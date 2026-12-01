@@ -20,7 +20,7 @@ def test_kind_filter_serves_only_that_kind():
 def test_each_kind_has_its_own_daily_limit():
     h, ids = _seed("queue_quota", max_new=1)
     for card_id in ids["A"]:  # start tactic A today
-        assert client.post(f"/api/reviews/{card_id}", headers=h, json={"grade": "good"}).status_code == 200
+        assert client.post(f"/api/reviews/{card_id}", headers=h, json={"correct": True}).status_code == 200
     # Today's one new tactic is used up, but the other kind still gets its own
     assert _due(h, kind="tactic") == []
     assert sorted(c["card_id"] for c in _due(h, kind="test")) == sorted(ids["X"])
@@ -29,7 +29,7 @@ def test_each_kind_has_its_own_daily_limit():
 def test_stats_kind_counts_only_that_kinds_limit():
     h, ids = _seed("queue_stats", max_new=1)
     for card_id in ids["X"]:  # start one item of the other kind today
-        assert client.post(f"/api/reviews/{card_id}", headers=h, json={"grade": "good"}).status_code == 200
+        assert client.post(f"/api/reviews/{card_id}", headers=h, json={"correct": True}).status_code == 200
     # Every kind together: today's one new item is used up
     assert client.get("/api/reviews/stats", headers=h).json()["new_remaining_today"] == 0
     # Tactics alone (the tactics tab's note): still one left
@@ -64,7 +64,7 @@ def test_review_more_keeps_the_limit_for_the_rest_of_the_session():
 
     def review(cards):
         for c in cards:
-            client.post(f"/api/reviews/{c['card_id']}", headers=h, json={"grade": "good"})
+            client.post(f"/api/reviews/{c['card_id']}", headers=h, json={"correct": True})
 
     review(_due(h, kind="test"))                     # today's 1 new item (X)
     more = _due(h, kind="test", extra_new=1)         # Review more: 1 more item (Y)

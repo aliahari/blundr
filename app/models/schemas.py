@@ -294,8 +294,8 @@ class ReviewCardResponse(BaseModel):
 
 
 class ReviewAnswerRequest(BaseModel):
-    """User's grade for a reviewed card."""
-    grade: str = Field(..., pattern="^(again|good|easy)$")
+    """Whether the user answered the card right."""
+    correct: bool
 
 
 class ReviewStatsResponse(BaseModel):
