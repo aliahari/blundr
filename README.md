@@ -1,13 +1,13 @@
 # Blundr - Chess Blunder Analyzer
 
-A full-stack application for analyzing chess blunders using spaced repetition learning techniques.
+A full-stack application for analyzing chess blunders and tactics using spaced repetition learning techniques.
 
 ## Overview
 
 Blundr helps chess players improve by:
 1. Fetching their games from Lichess
-2. Identifying blunders in those games
-3. Using spaced repetition to review and learn from mistakes
+2. Identifying blunders and the tactics they missed or allowed, by theme
+3. Using spaced repetition to drill those tactics
 4. Tracking progress over time
 
 ## Tech Stack
@@ -215,12 +215,16 @@ blundr/
 - `POST /api/analysis/start` - Fetch + engine-analyze games with explicit params 🔒
 - `GET /api/analysis/status` - Progress of the running/last job 🔒
 - `GET /api/analysis/blunders` - All detected blunders 🔒
-- `POST /api/analysis/best-reply` - Engine's punish of a candidate move 🔒
+- `POST /api/analysis/best-reply` - Engine's punish of a candidate move (unused by the app) 🔒
 
 ### Reviews (spaced repetition)
 - `GET /api/reviews/due` - Cards due for review 🔒
 - `POST /api/reviews/{card_id}` - Grade a card (again/good/easy) 🔒
 - `GET /api/reviews/stats` - Queue summary 🔒
+- `GET /api/reviews/tactic` - Next due tactic card (find / spot / avoid) 🔒
+
+### Tactics
+- `GET /api/tactics/themes` - Per-theme miss rate and weakest themes 🔒
 
 ### Health
 - `GET /api/health` - Health check
@@ -236,9 +240,11 @@ blundr/
 3. Evals are converted to win probability with the same sigmoid Lichess uses;
    a user move that drops win probability ≥ 25 percentage points (configurable)
    and differs from the engine's choice is flagged as a blunder.
-4. Each blunder becomes an SM-2 spaced-repetition card: the review UI shows the
-   position you faced, you find the better move (drag or click-to-move), and
-   grade yourself Again/Good/Easy. Failed cards return in 10 minutes; passed
+4. Blunders feed the blunder-rate chart. Training cards come from tactics: a
+   second pass (Stockfish depth 18) finds winning lines you missed or allowed,
+   tags each with a theme (fork, pin, skewer, ...), and makes SM-2 cards: find
+   the tactic you missed, spot the one your opponent threatens, avoid the move
+   that allowed it. Wrong moves are retried; you grade Again/Good/Easy. Failed cards return in 10 minutes; passed
    cards follow the 1 day → 6 days → interval×ease progression.
 
 ## Current Features
@@ -258,9 +264,9 @@ blundr/
 - [x] Frontend: Login/register, session persistence
 - [x] Frontend: Dashboard with stats (games analyzed, blunders, mastered) and activity charts
 - [x] Frontend: Automatic background sync with progress (from saved preferences)
-- [x] Frontend: Learn tab — blunder review (interactive board, drag or click-to-move)
+- [x] Frontend: Learn tab — tactics review (interactive board, drag or click-to-move) and weak themes
 - [x] Frontend: Settings — profile (name, picture, Lichess account) + sync preferences
-- [x] Learning: daily new-blunder limit (Anki-style new-card intake, default 10/day)
+- [x] Learning: daily new-card limit (Anki-style new-card intake, default 10/day)
 - [x] Frontend: Responsive design
 
 ### 🚧 Coming Soon
