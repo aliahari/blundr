@@ -178,7 +178,7 @@ class TestStats:
         h = self._token("stats_user1")
         body = client.get("/api/stats/overview", headers=h).json()
         assert body == {
-            "games_analyzed": 0, "total_blunders": 0, "blunders_mastered": 0,
+            "games_analyzed": 0, "tactics_missed": 0, "tactics_allowed": 0, "tactics_mastered": 0,
             "due_now": 0, "reviews_done": 0,
         }
 
@@ -186,7 +186,7 @@ class TestStats:
         h = self._token("stats_user2")
         body = client.get("/api/stats/timeline?days=7", headers=h).json()
         assert len(body) == 7
-        assert all(p["games"] == 0 and p["blunders"] == 0 and p["reviews"] == 0 for p in body)
+        assert all(p["games"] == 0 and p["tactics"] == 0 and p["reviews"] == 0 for p in body)
         # No cards exist → mastered % is a gap (None), not a fake zero
         assert all(p["mastered_pct"] is None for p in body)
         # Continuous, ordered dates ending today
@@ -764,7 +764,7 @@ class TestStatsAcrossKinds:
         con.close()
 
         overview = client.get("/api/stats/overview", headers=h).json()
-        assert overview["blunders_mastered"] == 1  # the 'test' item isn't a tactic
+        assert overview["tactics_mastered"] == 1  # the 'test' item isn't a tactic
 
         # The timeline must count the 'test' card (it has no blunder row to
         # join to): 1 of 2 cards mastered by replayed history = 50%.

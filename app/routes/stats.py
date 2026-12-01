@@ -12,24 +12,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db import get_db
 from ..models.db_models import (
     AnalyzedGame,
-    Blunder,
     RepertoireMove,
     ReviewCard,
     ReviewLog,
+    Tactic,
     User,
 )
 from ..models.schemas import (
-    BlunderRatePoint,
     RepertoireDepthPoint,
     StatsOverviewResponse,
+    TacticRatePoint,
     TimelinePoint,
 )
 from ..services.progress_service import (
     GameMoves,
     RepertoireGame,
-    blunder_rate_by_week,
     left_by_week,
     left_repertoire,
+    rate_by_week,
     week_start,
 )
 from ..services.srs_service import MASTERED_REPETITIONS, mastered_percentage_by_day
@@ -51,6 +51,10 @@ def _utcnow_naive() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
+# A tactical mistake: the user missed a tactic or allowed one ("found" ones they played).
+MISTAKE_OUTCOMES = ("missed", "allowed")
+
+
 @router.get("/overview", response_model=StatsOverviewResponse)
 async def stats_overview(
     user: User = Depends(get_current_user),
@@ -60,13 +64,14 @@ async def stats_overview(
     games_analyzed = await db.scalar(
         select(func.count(AnalyzedGame.id)).where(AnalyzedGame.user_id == user.id)
     )
-    total_blunders = await db.scalar(
-        select(func.count(Blunder.id)).where(Blunder.user_id == user.id)
-    )
+    tactic_counts = dict((await db.execute(
+        select(Tactic.outcome, func.count(Tactic.id))
+        .where(Tactic.user_id == user.id, Tactic.outcome.in_(MISTAKE_OUTCOMES))
+        .group_by(Tactic.outcome)
+    )).all())
     # An item counts as mastered only once ALL of its cards (a tactic has
     # one per step of its line, plus avoid when allowed) hit the mastery
-    # threshold. The tile counts the tactics trainer's
-    # items (which replaced the blunder cards, 03-tactics D6), so only tactics.
+    # threshold. Only tactics count.
     source_id = _source_id_expr()
     mastered = await db.scalar(
         select(func.count()).select_from(
@@ -102,8 +107,9 @@ async def stats_overview(
     )
     return StatsOverviewResponse(
         games_analyzed=games_analyzed or 0,
-        total_blunders=total_blunders or 0,
-        blunders_mastered=mastered or 0,
+        tactics_missed=tactic_counts.get("missed", 0),
+        tactics_allowed=tactic_counts.get("allowed", 0),
+        tactics_mastered=mastered or 0,
         due_now=due_now or 0,
         reviews_done=reviews_done or 0,
     )
@@ -116,8 +122,9 @@ async def stats_timeline(
     db: AsyncSession = Depends(get_db),
 ) -> list[TimelinePoint]:
     """
-    Per-day analyzed-game and blunder counts (by the date the game was
-    played), zero-filled so charts get a continuous series.
+    Per-day analyzed-game and tactical-mistake counts (by the date the game
+    was played; a ply with both a missed and an allowed tactic counts once),
+    zero-filled so charts get a continuous series.
     """
     start = date.today() - timedelta(days=days - 1)
     start_dt = datetime(start.year, start.month, start.day)
@@ -129,15 +136,23 @@ async def stats_timeline(
         .group_by(game_day)
     )).all()
 
-    blunder_rows = (await db.execute(
-        select(game_day, func.count(Blunder.id))
-        .join(AnalyzedGame, Blunder.game_id == AnalyzedGame.id)
-        .where(Blunder.user_id == user.id, AnalyzedGame.played_at >= start_dt)
-        .group_by(game_day)
+    mistake_plies = (
+        select(game_day.label("day"), Tactic.game_id, Tactic.ply)
+        .join(AnalyzedGame, Tactic.game_id == AnalyzedGame.id)
+        .where(
+            Tactic.user_id == user.id,
+            Tactic.outcome.in_(MISTAKE_OUTCOMES),
+            AnalyzedGame.played_at >= start_dt,
+        )
+        .distinct()
+        .subquery()
+    )
+    tactic_rows = (await db.execute(
+        select(mistake_plies.c.day, func.count()).group_by(mistake_plies.c.day)
     )).all()
 
     games_by_day = {str(d): n for d, n in game_rows}
-    blunders_by_day = {str(d): n for d, n in blunder_rows}
+    tactics_by_day = {str(d): n for d, n in tactic_rows}
 
     # Reviews per day (within the window)
     log_day = func.date(ReviewLog.reviewed_at)
@@ -150,7 +165,7 @@ async def stats_timeline(
 
     # Mastered % per day, replayed from the FULL review history (state on
     # day 1 of the window depends on everything before it). Only cards that
-    # are still served count (no blunder cards, no tactic steps past a line's
+    # are still served count (no retired cards, no tactic steps past a line's
     # end); the replay ignores the other cards' logs.
     card_rows = (await db.execute(
         select(ReviewCard.id, ReviewCard.created_at)
@@ -174,26 +189,26 @@ async def stats_timeline(
         points.append(TimelinePoint(
             date=d,
             games=games_by_day.get(d, 0),
-            blunders=blunders_by_day.get(d, 0),
+            tactics=tactics_by_day.get(d, 0),
             reviews=reviews_by_day.get(d, 0),
             mastered_pct=mastered_pcts[i],
         ))
     return points
 
 
-@router.get("/blunder-rate", response_model=list[BlunderRatePoint])
-async def blunder_rate(
+@router.get("/tactic-rate", response_model=list[TacticRatePoint])
+async def tactic_rate(
     weeks: int = Query(12, ge=1, le=52, description="How many weeks back, including this one"),
     phase: str = Query("all", pattern="^(all|opening|middlegame|endgame)$"),
     speed: str | None = Query(None, description="Only games of this Lichess speed, e.g. blitz"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> list[BlunderRatePoint]:
+) -> list[TacticRatePoint]:
     """
-    Blunders per 100 of the user's own moves, per week (Monday-based, by the
-    date the game was played), optionally limited to one game phase and one
-    speed. Only games with stored move data count; games analyzed before it
-    was kept are skipped.
+    Tactical mistakes (plies where the user missed or allowed a tactic,
+    once each) per 100 of the user's own moves, per week (Monday-based, by
+    the date the game was played), optionally limited to one game phase and
+    one speed. Only games with stored move data count.
     """
     first_week = week_start(_utcnow_naive().date()) - timedelta(weeks=weeks - 1)
     start_dt = datetime(first_week.year, first_week.month, first_week.day)
@@ -209,10 +224,12 @@ async def blunder_rate(
 
     plies_by_game: dict[int, set[int]] = {row.id: set() for row in rows}
     if rows:
-        blunder_rows = (await db.execute(
-            select(Blunder.game_id, Blunder.ply).where(Blunder.game_id.in_(plies_by_game))
+        tactic_rows = (await db.execute(
+            select(Tactic.game_id, Tactic.ply).where(
+                Tactic.game_id.in_(plies_by_game), Tactic.outcome.in_(MISTAKE_OUTCOMES)
+            )
         )).all()
-        for game_id, ply in blunder_rows:
+        for game_id, ply in tactic_rows:
             plies_by_game[game_id].add(ply)
 
     games = [
@@ -220,14 +237,14 @@ async def blunder_rate(
             played_at=row.played_at,
             user_color=row.user_color,
             positions=json.loads(row.positions),
-            blunder_plies=plies_by_game[row.id],
+            plies=plies_by_game[row.id],
         )
         for row in rows
     ]
-    points = blunder_rate_by_week(
+    points = rate_by_week(
         games, first_week=first_week, weeks=weeks, phase=None if phase == "all" else phase
     )
-    return [BlunderRatePoint(**p) for p in points]
+    return [TacticRatePoint(**p) for p in points]
 
 
 @router.get("/repertoire-depth", response_model=list[RepertoireDepthPoint])
