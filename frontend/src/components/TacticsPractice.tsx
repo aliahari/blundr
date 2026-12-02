@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
-import { answerCard, getReviewStats, getTacticPractice, REVIEW_MORE_STEP } from '../services/api';
+import {
+  answerCard, getReviewStats, getTacticPractice, postTrainingRun, REVIEW_MORE_STEP,
+} from '../services/api';
 import type { ReviewStats, TacticCardType, TacticMove, TacticPractice } from '../types';
 import BoardWithPanel from './BoardWithPanel';
 import WeakThemes from './WeakThemes';
@@ -122,6 +124,7 @@ export default function TacticsPractice() {
     if (index >= tactic.moves.length) {
       setFen(finalFen(tactic));
       setPhase('done');
+      postTrainingRun('tactics', tactic.tactic_id); // the daily ring (daily-rings.md)
       return;
     }
     const move = tactic.moves[index];

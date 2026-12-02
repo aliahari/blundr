@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router-dom';
-import { healthCheck, getMe, getToken, setToken, clearToken, LICHESS_SIGN_IN_URL } from './services/api';
+import {
+  healthCheck, getMe, getToken, setToken, clearToken, getSettings, updateSettings, LICHESS_SIGN_IN_URL,
+} from './services/api';
 import { UserInfo } from './types';
 import LandingPage from './components/LandingPage';
 import HomePage from './pages/HomePage';
@@ -72,6 +74,18 @@ function App() {
     // Not `navigate`: in BrowserRouter its identity changes on every navigation,
     // and this must run once, on mount.
   }, [refreshUser]);
+
+  // The rings' day starts at the user's midnight: keep the stored time zone
+  // in step with the browser's (daily-rings.md), once per signed-in session.
+  const userId = user?.id;
+  useEffect(() => {
+    if (userId == null) return;
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (!zone) return;
+    getSettings()
+      .then(s => (s.timezone !== zone ? updateSettings({ timezone: zone }) : undefined))
+      .catch(err => console.warn('Time zone not saved', err));
+  }, [userId]);
 
   const handleLogout = () => {
     clearToken();

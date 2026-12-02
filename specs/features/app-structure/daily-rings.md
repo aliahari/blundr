@@ -49,7 +49,7 @@ after sign-in when it differs from the stored one.
 **Interfaces:** `RING_AREAS = ("openings", "tactics")`; `TrainingRun` model;
 `RingOut(area: str, done: int, goal: int)`.
 
-- [ ] Failing tests:
+- [x] Failing tests:
   - `test_post_run_idempotent`: same `run_id` twice → one row.
   - `test_today_counts_local_day`: user in `"America/New_York"`, runs at 03:00 UTC and 06:00 UTC
     on Dec 2 → at 12:00 UTC Dec 2, `done == 1` (03:00 UTC is still Dec 1 in New York).
@@ -58,8 +58,8 @@ after sign-in when it differs from the stored one.
     goal 15; `goal_tactics: 0` → 422.
   - `test_timezone_validated`: `PUT /settings {timezone: "Mars/Base"}` → 422.
   - `test_migration_adds_goal_columns`.
-- [ ] Implement (`zoneinfo` for the day boundary); `uv run pytest`, `make lint` pass.
-- [ ] Commit `Daily rings: goals, training runs, today's progress`.
+- [x] Implement (`zoneinfo` for the day boundary); `uv run pytest`, `make lint` pass.
+- [x] Commit `Daily rings: goals, training runs, today's progress`.
 
 ### Task 2: Frontend
 
@@ -68,7 +68,7 @@ after sign-in when it differs from the stored one.
 players (post a run when a line ends), Settings (goals), `App.tsx` (send the timezone after
 sign-in), colour tokens in the stylesheet.
 
-- [ ] Implement; `npm run build` passes.
-- [ ] Browser check: finish one tactic and one opening variation → both rings move; set the tactics
+- [x] Implement; `npm run build` passes.
+- [x] Browser check: finish one tactic and one opening variation → both rings move; set the tactics
   goal to 1 → the tactics ring closes; dark mode; 375 px width. Screenshots.
-- [ ] Commit `Home: daily rings`; CLAUDE.md (architecture bullet, log line); PR with auto-merge.
+- [x] Commit `Home: daily rings`; CLAUDE.md (architecture bullet, log line); PR with auto-merge.

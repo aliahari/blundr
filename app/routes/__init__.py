@@ -11,6 +11,7 @@ from .reviews import router as reviews_router
 from .settings import router as settings_router
 from .stats import router as stats_router
 from .tactics import router as tactics_router
+from .training import router as training_router
 
 __all__ = [
     "games_router",
@@ -23,4 +24,5 @@ __all__ = [
     "openings_router",
     "courses_router",
     "tactics_router",
+    "training_router",
 ]

@@ -23,6 +23,10 @@
   --shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
   --font-ui: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-display: 'Lora', Georgia, serif;
+  /* Daily rings, one colour per area (the app has one, dark, theme) */
+  --ring-openings: #e0a23c;
+  --ring-tactics: #3fc1a5;
+  --ring-check: #14120e;
 }
 
 body {
@@ -1815,3 +1819,57 @@ body {
 a.link-button {
   display: inline-block;
 }
+
+/* Daily rings on Home (specs/features/app-structure/daily-rings.md) */
+.rings {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.1rem 1.25rem;
+  margin-bottom: 1.5rem;
+}
+.rings-loading { min-height: 166px; }
+.rings-svg { flex: none; }
+.ring { cursor: pointer; }
+.ring-track, .ring-fill { fill: none; stroke: var(--ring); }
+.ring-track { opacity: 0.18; }
+.ring-fill { stroke-linecap: round; transition: stroke-dashoffset 0.6s ease; }
+.ring-check {
+  fill: none; stroke: var(--ring-check); stroke-width: 2.4;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.ring:hover .ring-track { opacity: 0.28; }
+.ring-openings { --ring: var(--ring-openings); }
+.ring-tactics { --ring: var(--ring-tactics); }
+.rings-legend { list-style: none; display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+.rings-item {
+  display: grid;
+  grid-template-columns: 0.7rem 1fr;
+  grid-template-areas: "swatch label" ". count" ". unit";
+  column-gap: 0.6rem;
+  align-items: center;
+  color: var(--text);
+  text-decoration: none;
+  line-height: 1.25;
+}
+.rings-item:hover .rings-label { text-decoration: underline; }
+.rings-swatch {
+  grid-area: swatch; width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--ring);
+}
+.rings-label { grid-area: label; color: var(--text-secondary); font-weight: 600; font-size: 0.85rem; }
+.rings-count {
+  grid-area: count; font-size: 1.5rem; font-weight: 700; color: var(--ring);
+  font-variant-numeric: tabular-nums;
+}
+.rings-unit { grid-area: unit; color: var(--text-secondary); font-size: 0.8rem; }
+@media (max-width: 420px) {
+  .rings { gap: 1rem; padding: 1rem; }
+  .rings-svg { width: 112px; height: 112px; }
+}
+
+.settings-goals { display: flex; gap: 1.5rem; flex-wrap: wrap; }
+.settings-goals .form-group { margin-bottom: 0.5rem; }

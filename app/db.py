@@ -132,6 +132,12 @@ async def create_tables() -> None:
         await _add_missing_columns(conn, "explanation_batches", [
             ("prompt_version", "INTEGER"),
         ])
+        # Daily rings (specs/features/app-structure/daily-rings.md)
+        await _add_missing_columns(conn, "users", [
+            ("goal_tactics", "INTEGER DEFAULT '10' NOT NULL"),
+            ("goal_openings", "INTEGER DEFAULT '5' NOT NULL"),
+            ("timezone", "VARCHAR(64) DEFAULT 'UTC' NOT NULL"),
+        ])
         await _add_missing_columns(conn, "opening_courses", [
             ("drill_uci", "VARCHAR(400)"),
             ("drill_clean", "INTEGER DEFAULT '0' NOT NULL"),
