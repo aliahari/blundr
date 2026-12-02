@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import get_db
 from ..models.db_models import (
+    TRAINED,
     AnalyzedGame,
     RepertoireMove,
     ReviewCard,
@@ -263,7 +264,7 @@ async def repertoire_depth(
     repertoires: dict[str, dict[str, str]] = {"white": {}, "black": {}}
     for color, key, uci in (await db.execute(
         select(RepertoireMove.color, RepertoireMove.position_key, RepertoireMove.move_uci)
-        .where(RepertoireMove.user_id == user.id)
+        .where(RepertoireMove.user_id == user.id, TRAINED)
     )).all():
         repertoires[color][key] = uci
     colors = [color for color, moves in repertoires.items() if moves]

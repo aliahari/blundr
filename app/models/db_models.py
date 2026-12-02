@@ -362,6 +362,11 @@ class RepertoireMove(Base):
     )
 
 
+# The repertoire moves that are trained: the ones a course taught
+# (course-openings.md). Every reader of the repertoire filters with this.
+TRAINED = RepertoireMove.course_id.is_not(None)
+
+
 class OpeningCourse(Base):
     """An opening the user is learning as a course (specs/features/02-openings/opening-course.md)."""
 

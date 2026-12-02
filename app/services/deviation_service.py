@@ -10,8 +10,9 @@ repertoire for its colour: it gets `repertoire_checked_at`, and
 unchecked, so the first positions the user accepts are checked against all
 their games.
 
-- The user left the repertoire: that position's card is due now (its ease,
-  interval and streak are left alone; the review grades it).
+- The user left the repertoire (a course line, the only moves trained): that
+  move's card is answered wrong and starts over (srs_service.apply_answer),
+  when the game was played after the card was made.
 - The opponent left it with a blunder, and the game has stored evaluations:
   the engine's best reply is stored as `punish_uci` and becomes a punish
   card. A game is checked only once, so a punish card the user removes is
@@ -32,15 +33,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import settings
 from ..models.db_models import (
+    TRAINED,
     AnalyzedGame,
     RepertoireDeviation,
     RepertoireMove,
     ReviewCard,
+    ReviewLog,
     TheoryMove,
     new_review_card,
     utcnow,
 )
 from .repertoire_service import follow_repertoire, punish_move
+from .srs_service import apply_answer
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +59,7 @@ async def check_games(
     repertoires: dict[str, dict[str, str]] = {"white": {}, "black": {}}
     for color, key, uci in (await db.execute(
         select(RepertoireMove.color, RepertoireMove.position_key, RepertoireMove.move_uci)
-        .where(RepertoireMove.user_id == user_id)
+        .where(RepertoireMove.user_id == user_id, TRAINED)
     )).all():
         repertoires[color][key] = uci
     colors = [color for color, moves in repertoires.items() if moves]
@@ -120,22 +124,28 @@ async def check_games(
                 repertoire_deviation_id=row.id,
             ))
         if deviation.side == "user":
-            await db.execute(
-                update(ReviewCard)
-                .where(ReviewCard.repertoire_move_id.in_(
-                    select(RepertoireMove.id).where(
-                        RepertoireMove.user_id == user_id,
-                        RepertoireMove.color == game.user_color,
-                        RepertoireMove.position_key == deviation.position_key,
-                    )
-                ))
-                .values(due_at=now)
-                .execution_options(synchronize_session=False)
-            )
+            await _forgotten(db, user_id, game, deviation.position_key)
 
     if games:
         logger.info(f"Repertoire check for user {user_id}: {len(games)} games, {found} deviations")
     return len(games)
+
+
+async def _forgotten(db: AsyncSession, user_id: int, game: AnalyzedGame, key: str) -> None:
+    """The user left a course line in a game: that move's card is answered wrong
+    (course-openings.md), so it starts over. Only for a game played after the card
+    was made; a game from before the move was learned changes nothing. Runs once
+    per game: a game's deviation is recorded once."""
+    card = await db.scalar(
+        select(ReviewCard)
+        .join(RepertoireMove, RepertoireMove.id == ReviewCard.repertoire_move_id)
+        .where(RepertoireMove.user_id == user_id, RepertoireMove.color == game.user_color,
+               RepertoireMove.position_key == key, TRAINED)
+    )
+    if card is None or game.played_at < card.created_at:
+        return
+    apply_answer(card, False)
+    db.add(ReviewLog(user_id=user_id, card_id=card.id, grade="again"))
 
 
 async def recheck_games(db: AsyncSession, user_id: int, color: str) -> int:

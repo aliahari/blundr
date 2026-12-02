@@ -12,7 +12,7 @@ import chess
 import pytest
 
 from tests.conftest import client
-from tests.helpers import make_user, set_line, wait_until
+from tests.helpers import make_user, set_line
 from tests.test_blundr_features import _TEST_DB_PATH
 
 START = chess.Board().epd()
@@ -79,99 +79,102 @@ class TestValidation:
         assert client.get("/api/repertoire/white/graph").status_code == 401
 
 
-class TestPickAlongALine:
+def _hidden_line(h, color, sans, source="manual"):
+    """Moves along a line saved by the old builder ("manual") or from games: no
+    course, so hidden. Each with a card that's due."""
+    uid = client.get("/api/auth/me", headers=h).json()["id"]
+    con = sqlite3.connect(str(_TEST_DB_PATH))
+    try:
+        board = chess.Board()
+        user_turn = chess.WHITE if color == "white" else chess.BLACK
+        for san in sans:
+            move = board.parse_san(san)
+            if board.turn == user_turn:
+                move_id = con.execute(
+                    "INSERT INTO repertoire_moves (user_id, color, position_key, move_uci,"
+                    " move_san, source, created_at) VALUES (?, ?, ?, ?, ?, ?, '2026-10-01')",
+                    (uid, color, board.epd(), move.uci(), san, source)).lastrowid
+                con.execute(
+                    "INSERT INTO review_cards (user_id, kind, repertoire_move_id, card_type,"
+                    " step, ease, interval_days, repetitions, lapses, due_at, last_reviewed_at,"
+                    " created_at) VALUES (?, 'opening', ?, 'play', 0, 2.5, 1, 1, 0,"
+                    " '2026-10-02', '2026-10-01', '2026-10-01')", (uid, move_id))
+            board.push(move)
+        con.commit()
+    finally:
+        con.close()
 
-    def test_picking_moves_along_a_line_makes_cards_in_order(self):
-        h = _user_with_games("rep_acc", [(RUY, "white", "1-0")] * 3)
-        body = set_line(h, "white", RUY)
-        keys = [a["position_key"] for a in body["accepted"]]
-        assert keys == [START, _key("e4", "e5"), _key("e4", "e5", "Nf3", "Nc6")]
-        # One opening card per position, created parents first (line order).
-        assert [k for _, k in _cards(h)] == keys
-        # Picking the same moves again changes nothing.
-        set_line(h, "white", RUY)
-        assert len(_cards(h)) == 3
+
+def _make_due(h):
+    """Every opening card of the user: seen once, due yesterday."""
+    uid = client.get("/api/auth/me", headers=h).json()["id"]
+    con = sqlite3.connect(str(_TEST_DB_PATH))
+    try:
+        con.execute("UPDATE review_cards SET last_reviewed_at = '2026-10-01',"
+                    " due_at = '2026-10-02', repetitions = 1, interval_days = 1"
+                    " WHERE user_id = ? AND kind = 'opening'", (uid,))
+        con.commit()
+    finally:
+        con.close()
 
 
-class TestSetAndRemove:
+class TestBuilderGone:
 
-    def _accepted_ruy(self, name):
-        h = _user_with_games(name, [(RUY, "white", "1-0")] * 3)
-        set_line(h, "white", RUY)
-        return h
-
-    def test_replacing_a_move_removes_the_line_it_cut_off(self):
-        h = self._accepted_ruy("rep_rep")
-
-        resp = client.put("/api/repertoire/white/position", headers=h,
-                          json={"position_key": START, "move_uci": "d2d4"})
-
-        assert resp.status_code == 200
-        body = resp.json()
-        assert body["removed"] == 2           # 2.Nf3 and 3.Bb5 can't be reached after 1.d4
-        assert [(a["position_key"], a["move_uci"]) for a in body["accepted"]] == [(START, "d2d4")]
-        assert [k for _, k in _cards(h)] == [START]  # the old 1.e4 card replaced by a new one
-
-    def test_adding_a_move_by_hand(self):
-        h = self._accepted_ruy("rep_add")
-        deep = _key("e4", "e5", "Nf3", "Nc6", "Bb5", "a6")
-
-        resp = client.put("/api/repertoire/white/position", headers=h,
-                          json={"position_key": deep, "move_uci": "b5a4"})
-
-        assert resp.status_code == 200
-        added = [a for a in resp.json()["accepted"] if a["position_key"] == deep]
-        assert added and added[0]["source"] == "manual"
-        assert added[0]["parent_key"] == _key("e4", "e5", "Nf3", "Nc6")
-        assert len(_cards(h)) == 4
-
-    @pytest.mark.parametrize("body, why", [
-        ({"position_key": _key("d4", "d5"), "move_uci": "c2c4"}, "not reachable"),
-        ({"position_key": START, "move_uci": "e2e5"}, "illegal"),
-        ({"position_key": _key("e4"), "move_uci": "e7e5"}, "not the user's turn"),
-        ({"position_key": "not a position", "move_uci": "e2e4"}, "bad key"),
+    @pytest.mark.parametrize("method, path", [
+        ("GET", "/api/repertoire/white/next"),
+        ("GET", "/api/repertoire/white/explore"),
+        ("PUT", "/api/repertoire/white/position"),
+        ("DELETE", "/api/repertoire/white/position"),
+        ("PUT", "/api/repertoire/white/depth"),
     ])
-    def test_bad_moves_are_rejected(self, body, why):
-        h = self._accepted_ruy("rep_bad_" + why.replace(" ", "_").replace("'", ""))
-        assert client.put("/api/repertoire/white/position", headers=h, json=body).status_code == 400
-
-    def test_removing_a_position_removes_everything_below_it(self):
-        h = self._accepted_ruy("rep_del")
-
-        resp = client.request("DELETE", "/api/repertoire/white/position", headers=h,
-                              json={"position_key": _key("e4", "e5")})
-
-        assert resp.status_code == 200
-        assert resp.json()["removed"] == 2
-        assert [k for _, k in _cards(h)] == [START]
+    def test_builder_routes_gone(self, method, path):
+        h = _user_with_games("rep_gone_" + method + path.rsplit("/", 1)[1], [])
+        r = client.request(method, path, headers=h, json={"position_key": START,
+                                                          "move_uci": "e2e4", "depth": 8})
+        assert r.status_code in (404, 405)
 
 
-class TestBlackAndDeviations:
+class TestCourseOnly:
+    """Only moves a course taught are trained (course-openings.md)."""
 
-    def test_black_repertoire(self):
-        h = _user_with_games("rep_blk", [(["e4", "c5", "Nf3", "d6"], "black", "0-1")] * 3)
-        body = set_line(h, "black", ["e4", "c5", "Nf3", "d6"])
-        assert [a["move_san"] for a in body["accepted"]] == ["c5", "d6"]
-        assert body["accepted"][0]["parent_key"] is None
+    def test_non_course_cards_not_served(self):
+        h = _user_with_games("rep_hidden", [])
+        _hidden_line(h, "white", ["d4", "d5", "c4"])
+        assert client.get("/api/reviews/line", headers=h).json() is None
+        assert client.get("/api/reviews/due", headers=h, params={"kind": "opening"}).json() == []
+        set_line(h, "white", RUY)
+        _make_due(h)
+        line = client.get("/api/reviews/line", headers=h).json()
+        assert [m["san"] for m in line["moves"]][:3] == ["e4", "e5", "Nf3"]
+        due = client.get("/api/reviews/due", headers=h, params={"kind": "opening"}).json()
+        assert len(due) == 3  # RUY's three moves, not the hidden d4 line's two
+
+    def test_summary_course_only(self):
+        h = _user_with_games("rep_sum", [])
+        _hidden_line(h, "white", ["d4", "d5", "c4"])
+        set_line(h, "white", RUY)
+        body = client.get("/api/repertoire/white/summary", headers=h).json()
+        assert body["saved"] == 3 and body["cards"] == 3
+
+    def test_graph_course_only(self):
+        h = _user_with_games("rep_graph", [(RUY, "white", "1-0")] * 3
+                             + [(["d4", "d5", "c4"], "white", "1-0")] * 3)
+        _hidden_line(h, "white", ["d4", "d5", "c4"], source="games")
+        body = client.get("/api/repertoire/white/graph", headers=h).json()
+        assert body["empty_repertoire"] is True
+        assert "gaps" not in body and "thin" not in body
+        assert not any(e["repertoire"] for e in body["edges"])
+        set_line(h, "white", RUY)
+        body = client.get("/api/repertoire/white/graph", headers=h).json()
+        assert {e["san"] for e in body["edges"] if e["repertoire"]} == {"e4", "Nf3", "Bb5"}
+
+    def test_black_course_line(self):
+        h = _user_with_games("rep_blk", [])
+        set_line(h, "black", ["e4", "c5", "Nf3", "d6"])
+        body = client.get("/api/repertoire/white/summary", headers=h).json()
+        assert body["saved"] == 0
+        assert client.get("/api/repertoire/black/summary", headers=h).json()["saved"] == 2
 
     def test_deviations_list_starts_empty(self):
         h = _user_with_games("rep_dev", [])
         assert client.get("/api/repertoire/deviations", headers=h).json() == []
-
-
-class TestFirstAcceptanceChecksGames:
-    """Task 12 (R6.1): accepting a first repertoire checks the user's past games."""
-
-    def test_past_deviation_is_listed(self):
-        h = _user_with_games("rep_chk", [(RUY, "white", "1-0")] * 3 + [
-            (["e4", "c5", "Nf3"], "white", "1-0"),        # the opponent left it at move 1
-            (["e4", "e5", "Bc4", "Nc6"], "white", "0-1"),  # the user left it at move 2
-        ])
-        assert client.get("/api/repertoire/deviations", headers=h).json() == []
-        set_line(h, "white", RUY)
-
-        devs = wait_until(lambda: len(client.get("/api/repertoire/deviations", headers=h).json()) == 2
-                          and client.get("/api/repertoire/deviations", headers=h).json())
-        assert sorted((d["side"], d["ply"], d["played_uci"]) for d in devs) == [
-            ("opponent", 2, "c7c5"), ("user", 3, "f1c4"),
-        ]

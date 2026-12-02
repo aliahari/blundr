@@ -187,3 +187,13 @@ async def test_backfill_course_ids(temp_engine, tmp_path):
                 == await _describe(fresh, "repertoire_moves"))
     finally:
         await fresh.dispose()
+
+
+def test_course_move_takes_over_a_hidden_row(explorer):  # noqa: F811
+    # The old builder saved 1.d4 at the start: hidden, so the course's 1.e4 replaces it
+    from tests.test_repertoire_api import _hidden_line
+    h = make_user("cm_hidden", lichess_token="lio_cm2")
+    _hidden_line(h, "white", ["d4"])
+    cid = _course(h)
+    assert _play(h, cid, [], "e2e4").status_code == 200
+    assert _course_ids(h) == [("e2e4", cid)]

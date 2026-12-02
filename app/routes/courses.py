@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from ..db import get_db
 from ..models.db_models import AnalyzedGame, OpeningCourse, RepertoireMove, User
@@ -331,6 +332,18 @@ def _board_after(line: list[str]) -> chess.Board:
     return board
 
 
+async def _hidden_row(
+    db: AsyncSession, user_id: int, color: str, key: str
+) -> RepertoireMove | None:
+    """The untrained repertoire row at `key` (no course taught it), if any."""
+    return await db.scalar(
+        select(RepertoireMove)
+        .where(RepertoireMove.user_id == user_id, RepertoireMove.color == color,
+               RepertoireMove.position_key == key, RepertoireMove.course_id.is_(None))
+        .options(selectinload(RepertoireMove.cards))
+    )
+
+
 async def _own_course(db: AsyncSession, user: User, course_id: int) -> OpeningCourse:
     course = await db.get(OpeningCourse, course_id)
     if course is None or course.user_id != user.id:
@@ -466,12 +479,21 @@ async def play_move(
                 _conflict(color, accepted, key, row.move_san, uci, san, n)]})
         builder_prefetch.cancel_prefetch(request.app, user.id)
         if row is None:
-            row = RepertoireMove(
-                user_id=user.id, color=color, position_key=key, move_uci=uci, move_san=san,
-                source="course", course_id=course.id,
-                cards=[],  # loaded (empty), so no async lazy load
-            )
-            db.add(row)
+            hidden = await _hidden_row(db, user.id, color, key)
+            if hidden is not None:
+                # A move no course taught (old builder, games) holds the position:
+                # the course's move takes its place, with a card of its own
+                row = hidden
+                await _delete_cards(db, row)
+                row.move_uci, row.move_san, row.source = uci, san, "course"
+                row.course_id = course.id
+            else:
+                row = RepertoireMove(
+                    user_id=user.id, color=color, position_key=key, move_uci=uci,
+                    move_san=san, source="course", course_id=course.id,
+                    cards=[],  # loaded (empty), so no async lazy load
+                )
+                db.add(row)
             rows.append(row)
         else:
             # A different move to learn: the old card's history doesn't apply

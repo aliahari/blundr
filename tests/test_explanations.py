@@ -19,6 +19,7 @@ from sqlalchemy.pool import NullPool
 from app.db import Base
 from app.models.db_models import (
     ExplanationBatch,
+    OpeningCourse,
     OpeningExplanation,
     OpeningName,
     RepertoireMove,
@@ -123,15 +124,24 @@ async def db(tmp_path, monkeypatch):
     await engine.dispose()
 
 
-async def _accept(factory, username, rows):
-    """rows: (position_key, uci, san, parent_key) for a White repertoire."""
+async def _accept(factory, username, rows, source="course"):
+    """rows: (position_key, uci, san, parent_key) for a White repertoire, taught by a
+    course (trained) unless `source` says otherwise."""
     async with factory() as s:
         user = User(username=username)
         s.add(user)
         await s.flush()
+        course_id = None
+        if source == "course":
+            course = OpeningCourse(user_id=user.id, color="white", name="Test", eco="A00",
+                                   spine_uci="", entry_ply=0, depth=6)
+            s.add(course)
+            await s.flush()
+            course_id = course.id
         for key, uci, san, parent in rows:
             s.add(RepertoireMove(user_id=user.id, color="white", position_key=key,
-                                 move_uci=uci, move_san=san, parent_key=parent, source="games"))
+                                 move_uci=uci, move_san=san, parent_key=parent, source=source,
+                                 course_id=course_id))
         await s.commit()
 
 
@@ -519,3 +529,12 @@ async def test_batch_results_stamped_with_their_prompt_version(db):
     stored = await _explanations(db)
     assert stored and all(e.prompt_version == 3 for e in stored)
     assert len(claude.batches) == 2  # rewritten with the current prompt
+
+
+@pytest.mark.asyncio
+async def test_hidden_moves_not_explained(db):
+    # Moves no course taught (old builder, games) aren't trained: nothing to explain
+    await _accept(db, "hidden_moves", LINE, source="manual")
+    assert await _pending_pairs(db) == set()
+    await _accept(db, "course_moves", LINE)
+    assert await _pending_pairs(db) == {(k, u) for k, u, _, _ in LINE}

@@ -314,74 +314,6 @@ class OpeningLabel(BaseModel):
     name: str
 
 
-class RepertoireEntry(BaseModel):
-    """An accepted position of the user's repertoire."""
-    position_key: str
-    move_uci: str
-    move_san: str
-    parent_key: str | None
-    source: str  # "games" | "manual"
-    opening: OpeningLabel | None
-    card_id: int | None
-
-
-class GapOut(BaseModel):
-    """A position the builder asks the user to prepare."""
-    line: list[str]  # uci from the start
-    line_san: list[str]
-    fen: str
-    key: str
-    likelihood: float | None  # share of games reaching it at the user's level; None off the walk
-    last_reply_san: str | None
-    last_share: float | None
-    my_games: int
-    opening: "OpeningLabel | None"
-    candidates: list["CandidateRow"]
-    engine_busy: bool
-
-
-class NextResponse(BaseModel):
-    """The builder's next step (specs/features/02-openings/repertoire-builder.md)."""
-    gap: GapOut | None  # None: everything up to this depth is prepared
-    prepared: int
-    left: int
-    depth: int
-    source: Literal["lichess", "masters"]
-    reconnect: bool  # no usable Lichess token: sign in again for level data
-
-
-class ReplyChoice(BaseModel):
-    """An opponent reply in the navigator."""
-    uci: str
-    san: str
-    opening: "OpeningLabel | None"  # the opening it leads to, when named
-    share: float  # of the games here at the user's level (or masters)
-    likelihood: float | None  # how often the user reaches the position after it
-    completion: float | None  # how much below it is prepared, within the depth
-    in_scope: bool  # in at least 1 in 100 games at your level, within the depth
-    answered: bool  # the user has a move in the position after it
-
-
-class ExploreResponse(BaseModel):
-    """One position in the builder's navigator (repertoire-builder.md, "The screen")."""
-    line: list[str]
-    line_san: list[str]
-    fen: str
-    key: str
-    user_to_move: bool
-    opening: "OpeningLabel | None"
-    likelihood: float | None
-    completion: float | None  # of the whole colour, within the depth
-    depth: int
-    prepared: int
-    left: int
-    source: Literal["lichess", "masters"]
-    reconnect: bool
-    repertoire_move: str | None  # uci, at the user's turn
-    pick_blocked_at: list[str] | None
-    replies: list[ReplyChoice]  # at the opponent's turn
-    candidates: list["CandidateRow"]  # at the user's turn
-    engine_busy: bool
 
 
 class RepertoireSummary(BaseModel):
@@ -396,23 +328,12 @@ class RepertoireSummary(BaseModel):
     new: int  # opening cards never reviewed (Learn lets in a few each day)
 
 
-class DepthRequest(BaseModel):
-    depth: int
 
 
-class RepertoireChangeResponse(BaseModel):
-    accepted: list[RepertoireEntry]
-    removed: int  # positions cut off by the change, removed with their cards
-    next: NextResponse | None = None  # the builder's next step, after a pick
 
 
-class SetPositionRequest(BaseModel):
-    position_key: str
-    move_uci: str
 
 
-class PositionRequest(BaseModel):
-    position_key: str
 
 
 class DeviationResponse(BaseModel):
@@ -557,7 +478,7 @@ class GraphNodeOut(BaseModel):
     ply: int
     parent: str | None  # spanning-tree parent; the line is rebuilt from these
     opening: OpeningLabel | None
-    mark: str | None  # "you_left_theory" (gaps come separately, in `gaps`)
+    mark: str | None  # "you_left_theory"
     folded: int
 
 
@@ -583,8 +504,6 @@ class RepertoireGraphResponse(BaseModel):
     theory_source: Literal["masters", "dataset"]
     avg_moves_in_repertoire: float | None
     empty_repertoire: bool
-    gaps: list[str] = []  # positions the builder would ask for up to the current depth
-    thin: list[str] = []  # positions too rarely reached at the user's level to go on
 
 
 class PanelRepertoireMove(BaseModel):
@@ -644,13 +563,8 @@ class PositionPanelResponse(BaseModel):
     usual_move_note: str | None
 
 
-# GapOut refers to models defined further down
-GapOut.model_rebuild()
-ReplyChoice.model_rebuild()
-ExploreResponse.model_rebuild()
+# CandidateRow refers to models defined further down
 CandidateRow.model_rebuild()
-NextResponse.model_rebuild()
-RepertoireChangeResponse.model_rebuild()
 
 
 class NamedLineOut(BaseModel):

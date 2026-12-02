@@ -41,23 +41,130 @@ def user_id(headers: dict[str, str]) -> int:
     return client.get("/api/auth/me", headers=headers).json()["id"]
 
 
-def set_line(headers: dict[str, str], color: str, sans: list[str]) -> dict:
-    """Pick each of the user's moves along a line (SAN from the start), as the
-    builder does one position at a time. Returns the last response body."""
+def set_line(headers: dict[str, str], color: str, sans: list[str],
+             course_name: str = "Test course") -> int:
+    """Make the user's moves along a line (SAN from the start) course moves, as a
+    course teaching them would: each row with `course_name`'s course (made if
+    missing) and an opening card. A different move already at a position is
+    replaced (its cards go); positions the repertoire no longer reaches are
+    removed. Returns the course id."""
     import chess
 
-    board = chess.Board()
-    user_turn = chess.WHITE if color == "white" else chess.BLACK
-    body: dict = {}
-    for san in sans:
-        move = board.parse_san(san)
-        if board.turn == user_turn:
-            resp = client.put(f"/api/repertoire/{color}/position", headers=headers,
-                              json={"position_key": board.epd(), "move_uci": move.uci()})
-            assert resp.status_code == 200, resp.text
-            body = resp.json()
-        board.push(move)
-    return body
+    from app.services.repertoire_service import reachable
+
+    uid = user_id(headers)
+    con = sqlite3.connect(str(_TEST_DB))
+    try:
+        now = datetime.utcnow().isoformat(" ")
+        row = con.execute("SELECT id FROM opening_courses WHERE user_id = ? AND color = ?"
+                          " AND name = ?", (uid, color, course_name)).fetchone()
+        if row is None:
+            spine = f"test {course_name} {color}"  # unique per course; never a real line
+            course_id = con.execute(
+                "INSERT INTO opening_courses (user_id, color, name, eco, spine_uci, entry_ply,"
+                " depth, created_at, drill_clean) VALUES (?, ?, ?, 'A00', ?, 0, 20, ?, 0)",
+                (uid, color, course_name, spine, now)).lastrowid
+        else:
+            course_id = row[0]
+
+        def drop(move_id):
+            cards = [c for (c,) in con.execute(
+                "SELECT id FROM review_cards WHERE repertoire_move_id = ?", (move_id,))]
+            for c in cards:
+                con.execute("DELETE FROM review_logs WHERE card_id = ?", (c,))
+                con.execute("DELETE FROM review_cards WHERE id = ?", (c,))
+
+        board = chess.Board()
+        user_turn = chess.WHITE if color == "white" else chess.BLACK
+        for san in sans:
+            move = board.parse_san(san)
+            if board.turn == user_turn:
+                key = board.epd()
+                existing = con.execute(
+                    "SELECT id, move_uci FROM repertoire_moves WHERE user_id = ? AND color = ?"
+                    " AND position_key = ?", (uid, color, key)).fetchone()
+                if existing is not None and existing[1] == move.uci():
+                    con.execute("UPDATE repertoire_moves SET course_id = COALESCE(course_id, ?),"
+                                " source = 'course' WHERE id = ?", (course_id, existing[0]))
+                else:
+                    if existing is not None:
+                        drop(existing[0])
+                        con.execute("DELETE FROM repertoire_moves WHERE id = ?", (existing[0],))
+                    move_id = con.execute(
+                        "INSERT INTO repertoire_moves (user_id, color, position_key, move_uci,"
+                        " move_san, source, course_id, created_at)"
+                        " VALUES (?, ?, ?, ?, ?, 'course', ?, ?)",
+                        (uid, color, key, move.uci(), san, course_id, now)).lastrowid
+                    con.execute(
+                        "INSERT INTO review_cards (user_id, kind, repertoire_move_id, card_type,"
+                        " step, ease, interval_days, repetitions, lapses, due_at, created_at)"
+                        " VALUES (?, 'opening', ?, 'play', 0, 2.5, 0, 0, 0, ?, ?)",
+                        (uid, move_id, now, now))
+            board.push(move)
+
+        rows = con.execute("SELECT id, position_key, move_uci FROM repertoire_moves"
+                           " WHERE user_id = ? AND color = ? AND course_id IS NOT NULL",
+                           (uid, color)).fetchall()
+        parents = reachable(color, {k: u for _, k, u in rows})
+        for move_id, key, _ in rows:
+            if key in parents:
+                con.execute("UPDATE repertoire_moves SET parent_key = ? WHERE id = ?",
+                            (parents[key], move_id))
+            else:
+                drop(move_id)
+                con.execute("DELETE FROM repertoire_moves WHERE id = ?", (move_id,))
+        con.commit()
+    finally:
+        con.close()
+    return course_id
+
+
+def key_after(*sans):
+    """The position key after these moves (SAN from the start)."""
+    import chess
+
+    b = chess.Board()
+    for s in sans:
+        b.push_san(s)
+    return b.epd()
+
+
+def mv(uci, games):
+    from app.services.explorer_service import ExplorerMove
+
+    return ExplorerMove(uci=uci, san=uci, games=games, white=games // 2, draws=0,
+                        black=games - games // 2)
+
+
+class FakeExplorer:
+    """Stands in for explorer_service.explorer_moves: `data` maps key -> moves."""
+
+    def __init__(self, data, delay=0.0):
+        self.data, self.delay, self.calls = data, delay, []
+
+    async def __call__(self, db, http, *, user_id, token, key, band, timeout=None):
+        import asyncio
+
+        if token is None:
+            return self.data.get(key) if key in self.data and self.delay == 0 else None
+        self.calls.append(key)
+        if self.delay:
+            if timeout is not None and timeout < self.delay:  # as the real one: give up in time
+                await asyncio.sleep(max(0.0, timeout))
+                return None
+            await asyncio.sleep(self.delay)
+        return self.data.get(key)
+
+
+class FakeBook:
+    """Stands in for the masters book: `moves` maps key -> MasterMoves."""
+    available = True
+
+    def __init__(self, moves):
+        self._moves = moves
+
+    def moves(self, keys):
+        return {k: self._moves[k] for k in keys if k in self._moves}
 
 
 def wait_until(check, timeout: float = 5.0):

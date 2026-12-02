@@ -44,9 +44,25 @@ def busy_engine(monkeypatch):
 
 
 def _set(h, color, key, uci):
-    r = client.put(f"/api/repertoire/{color}/position", headers=h,
-                   json={"position_key": key, "move_uci": uci})
-    assert r.status_code == 200, r.text
+    """A course move (trained) at `key`."""
+    import sqlite3
+
+    import chess
+
+    from tests.conftest import _TEST_DB
+    from tests.helpers import set_line, user_id
+
+    course_id = set_line(h, color, [])
+    board = chess.Board(key + " 0 1")
+    con = sqlite3.connect(str(_TEST_DB))
+    try:
+        con.execute(
+            "INSERT INTO repertoire_moves (user_id, color, position_key, move_uci, move_san,"
+            " source, course_id, created_at) VALUES (?, ?, ?, ?, ?, 'course', ?, '2026-11-01')",
+            (user_id(h), color, key, uci, board.san(chess.Move.from_uci(uci)), course_id))
+        con.commit()
+    finally:
+        con.close()
 
 
 def _position(h, color, line="", **params):
@@ -177,39 +193,3 @@ def test_usual_move_note(engine):
     h = _user_with_games("pos_note2", [(RUY, "white", "1-0")] * 3)
     assert _position(h, "white").json()["usual_move_note"] is None
     assert _position(h, "white", "e2e4").json()["usual_move_note"] is None  # opponent's turn
-
-
-class _Book:
-    """A masters book with hand-written moves."""
-    available = True
-
-    def __init__(self, moves):
-        self._moves = moves
-
-    def moves(self, keys):
-        return {k: self._moves[k] for k in keys if k in self._moves}
-
-
-def test_graph_lists_gaps(monkeypatch):
-    from app.services import explorer_service
-    from app.services.explorer_service import ExplorerMove
-
-    cached = {
-        _key("e4"): [ExplorerMove("e7e5", "e5", 60, 30, 0, 30),
-                     ExplorerMove("c7c5", "c5", 40, 20, 0, 20)],
-        _key("e4", "c5", "Nf3"): [ExplorerMove("d7d6", "d6", 5, 2, 1, 2)],  # thin
-    }
-    calls = []
-
-    async def from_cache(db, http, *, user_id, token, key, band, timeout=None):
-        calls.append(token)
-        return cached.get(key)
-    monkeypatch.setattr(explorer_service, "explorer_moves", from_cache)
-    h = _user_with_games("graph_gaps", [(RUY, "white", "1-0")] * 3)
-    _set(h, "white", START, "e2e4")
-    _set(h, "white", _key("e4", "c5"), "g1f3")
-    calls.clear()
-    body = client.get("/api/repertoire/white/graph", headers=h).json()
-    assert body["gaps"] == [_key("e4", "e5")]
-    assert body["thin"] == [_key("e4", "c5", "Nf3")]
-    assert set(calls) == {None}  # the graph never waits on the explorer
