@@ -23,6 +23,9 @@ const LOOKBACK_OPTIONS = [
   { days: 90, label: '3 months' },
 ];
 
+// A daily goal is 1–100 (the server checks the same range)
+const clampGoal = (value: string): number => Math.max(1, Math.min(100, Number(value) || 1));
+
 /**
  * Profile (name, picture, Lichess account) + sync preferences
  * (which game types to fetch, how far back).
@@ -34,6 +37,8 @@ function SettingsView({ onSaved }: SettingsViewProps) {
   const [gameTypes, setGameTypes] = useState<string[]>(['rapid', 'blitz']);
   const [daysBack, setDaysBack] = useState(7);
   const [maxNewPerDay, setMaxNewPerDay] = useState(10);
+  const [goalTactics, setGoalTactics] = useState(10);
+  const [goalOpenings, setGoalOpenings] = useState(5);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -47,6 +52,8 @@ function SettingsView({ onSaved }: SettingsViewProps) {
         setGameTypes(s.sync_game_types);
         setDaysBack(s.sync_days_back);
         setMaxNewPerDay(s.max_new_per_day);
+        setGoalTactics(s.goal_tactics);
+        setGoalOpenings(s.goal_openings);
       })
       .catch(err => setError(err instanceof Error ? err.message : 'Failed to load settings'));
   }, []);
@@ -73,6 +80,8 @@ function SettingsView({ onSaved }: SettingsViewProps) {
         sync_game_types: gameTypes,
         sync_days_back: daysBack,
         max_new_per_day: maxNewPerDay,
+        goal_tactics: goalTactics,
+        goal_openings: goalOpenings,
       });
       setSaved(true);
       onSaved();
@@ -178,6 +187,33 @@ function SettingsView({ onSaved }: SettingsViewProps) {
             each day. Cards you've already started always come back regardless. 0 pauses new ones.
           </p>
         </div>
+
+        <h2 className="form-title settings-section">Daily goals</h2>
+
+        <div className="settings-goals">
+          <div className="form-group">
+            <label htmlFor="set-goal-openings">Opening variations</label>
+            <input
+              type="number" id="set-goal-openings" className="input input-narrow"
+              min={1} max={100}
+              value={goalOpenings}
+              onChange={(e) => { setGoalOpenings(clampGoal(e.target.value)); setSaved(false); }}
+            />
+          </div>
+          <div className="form-group">
+            <label htmlFor="set-goal-tactics">Tactics</label>
+            <input
+              type="number" id="set-goal-tactics" className="input input-narrow"
+              min={1} max={100}
+              value={goalTactics}
+              onChange={(e) => { setGoalTactics(clampGoal(e.target.value)); setSaved(false); }}
+            />
+          </div>
+        </div>
+        <p className="field-hint">
+          How many to finish each day to close the rings on Home. A day starts at your midnight
+          ({settings?.timezone ?? 'UTC'}).
+        </p>
 
         {error && <div className="error-message">{error}</div>}
         {saved && <div className="saved-message">✓ Settings saved</div>}

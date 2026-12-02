@@ -8,6 +8,7 @@ import {
   AnalysisStatus, RatePhase, RepertoireDepthPoint, StatsOverview, TacticRatePoint, TimelinePoint,
 } from '../types';
 import ComboChart from '../components/ComboChart';
+import Rings from '../components/Rings';
 import { IconRefresh } from '../components/icons';
 
 interface HomePageProps {
@@ -46,8 +47,8 @@ const relativeTime = (iso: string | null | undefined): string => {
 };
 
 /**
- * Home (specs/features/app-structure/navigation-home.md): the daily rings
- * slot (W4 fills it), headline stats, progress charts, and the background
+ * Home (specs/features/app-structure/navigation-home.md): the daily rings,
+ * headline stats, progress charts, and the background
  * sync that keeps them fresh. Sync starts automatically on mount (using the
  * user's saved preferences) and stats refresh as it progresses.
  */
@@ -175,8 +176,8 @@ function HomePage({ hasLichessAccount }: HomePageProps) {
 
   return (
     <div className="dashboard">
-      {/* Daily rings: empty until W4 (specs/features/app-structure/daily-rings.md) */}
-      <div id="rings" />
+      {/* Daily rings (specs/features/app-structure/daily-rings.md) */}
+      <div id="rings"><Rings /></div>
 
       {/* Sync status line */}
       <div className="sync-bar">

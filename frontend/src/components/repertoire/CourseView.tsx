@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
-import { ApiError, conflictsOf, getCourseStep, goDeeper, playCourseMove, reportDrillRun } from '../../services/api';
+import {
+  ApiError, conflictsOf, getCourseStep, goDeeper, playCourseMove, postTrainingRun, reportDrillRun,
+} from '../../services/api';
 import type { CourseConflict, CourseOut, CourseStep } from '../../types';
 import BoardWithPanel from '../BoardWithPanel';
 import { ExplanationBox } from '../LineReview';
@@ -109,6 +111,8 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
           setView(null);
         }
         history.current.set(next.length, s);
+        // A variation (learned or replayed) played to its end: the daily ring (daily-rings.md)
+        if (s.kind === 'end' && next.length > 0) postTrainingRun('openings', course.id);
         setLine(next);
         setStep(s);
         setFen(s.fen);
@@ -137,7 +141,7 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
         return;
       }
     }
-  }, []);
+  }, [course.id]);
 
   const load = useCallback((next: string[]) => {
     fetchStep(() => getCourseStep(course.id, next), next);

@@ -154,6 +154,15 @@ first touches it. Don't add a second module-level `TestClient`.
   6 days → `interval × ease`, ease unchanged); wrong starts the card over (repetitions 0,
   interval 0, ease back to `DEFAULT_EASE` 2.5, lapses + 1, due in 10 minutes). `POST
   /reviews/{id}` takes `{"correct": bool}` and logs `ReviewLog.grade` as "good" / "again".
+- Daily rings (specs/features/app-structure/daily-rings.md): `routes/training.py`.
+  `POST /training/runs {area, ref, run_id}` records an item played to its end (a tactic line, an
+  opening variation: line review, course learn or drill run) in the append-only `training_runs`;
+  `run_id` is the client's UUID, unique per user, so a retried post counts once.
+  `GET /training/today` counts runs since the user's local midnight (`User.timezone`, IANA, sent
+  by the browser after sign-in when it differs) against `User.goal_openings` / `goal_tactics`
+  (1–100, in `/settings`), one ring per area in `RING_AREAS` (schemas.py; endgames and strategy
+  join when they ship). Frontend: `components/Rings.tsx` in Home's `#rings`, `postTrainingRun()`
+  in `api.ts` (fire and forget, one retry), ring colours `--ring-*` in `:root`.
 - `services/lichess_auth.py` + `routes/auth.py` — Sign in with Lichess, the only way in
   (specs/features/lichess-sign-in/design.md): OAuth 2 with PKCE, run by the server
   (`/auth/lichess/start` and `/callback`); the user's Lichess token is stored Fernet-encrypted
@@ -298,6 +307,13 @@ of a week-long session's usage was re-reading its own history). So:
 ## Project log
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
+
+- **2026-12-02 · Daily rings (W4 of specs/features/app-structure).** Home's rings count finished
+  runs per area since the user's midnight. Runs are posted by the players, not derived from
+  `ReviewLog` (a run can grade nothing). The app has only a dark theme, so the ring colours have
+  one set. Runs use the course id as `ref` (review, learn and drill); a line review without a
+  course would fall back to `"card:<id>"`. Adds `users.goal_tactics/goal_openings/timezone` and `training_runs`:
+  back up the production DB before deploy.
 
 - **2026-12-02 · Course-only openings (W3 of specs/features/app-structure).** `RepertoireMove.
   course_id` (migration + backfill: back up the production DB before deploy); only course moves are

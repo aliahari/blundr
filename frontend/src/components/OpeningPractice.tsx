@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
-import { answerCard, getLine, REVIEW_MORE_STEP } from '../services/api';
+import { answerCard, getLine, postTrainingRun, REVIEW_MORE_STEP } from '../services/api';
 import type { LinePractice } from '../types';
 import BoardWithPanel from './BoardWithPanel';
 import LineReview, { ExplanationBox, OwnerEdit } from './LineReview';
@@ -27,6 +27,12 @@ type Phase = 'opponent' | 'learn' | 'ask' | 'wrong' | 'done';
 /** "3...Nf6": the move at `ply` (0 = White's first) numbered on its own. */
 function numberedAt(ply: number, san: string): string {
   return `${Math.floor(ply / 2) + 1}${ply % 2 === 0 ? '.' : '...'}${san}`;
+}
+
+/** What a finished line is recorded against: its last move's card. */
+function lineRef(line: LinePractice): string {
+  const card = [...line.moves].reverse().find((m) => m.card_id !== null)?.card_id;
+  return card != null ? `card:${card}` : line.color;
 }
 
 function numbered(sans: string[]): string {
@@ -86,6 +92,8 @@ export default function OpeningPractice({ isOwner, courseId, onEmpty }: Props) {
     window.clearTimeout(timer.current);
     if (index >= line.moves.length) {
       setPhase('done');
+      // The daily ring (daily-rings.md): a course's review counts against the course
+      postTrainingRun('openings', courseId ?? lineRef(line));
       return;
     }
     const move = line.moves[index];
@@ -97,7 +105,7 @@ export default function OpeningPractice({ isOwner, courseId, onEmpty }: Props) {
     }
     const firstTime = move.new && move.card_id !== null && !graded.current.has(move.card_id);
     setPhase(firstTime ? 'learn' : 'ask');
-  }, [line, index]);
+  }, [line, index, courseId]);
 
   const grade = (cardId: number | null, correct: boolean) => {
     if (cardId === null || graded.current.has(cardId)) return;

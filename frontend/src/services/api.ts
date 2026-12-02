@@ -17,6 +17,8 @@ import {
   RepertoireGraph,
   ExplanationInfo,
   RatePhase,
+  Ring,
+  RingArea,
   LinePractice,
   RepertoireSummary,
   ReviewCardInfo,
@@ -183,6 +185,7 @@ const authFetch = async <T>(path: string, options: RequestInit = {}): Promise<T>
     );
   }
 
+  if (response.status === 204) return undefined as T;
   return response.json();
 };
 
@@ -255,6 +258,28 @@ export const updateSettings = async (update: SettingsUpdate): Promise<SettingsIn
     method: 'PUT',
     body: JSON.stringify(update),
   });
+
+// --- Daily rings (specs/features/app-structure/daily-rings.md) ---
+
+/** Today's rings: items finished since the user's local midnight, per area. */
+export const getToday = async (): Promise<Ring[]> => authFetch<Ring[]>('/training/today');
+
+const newRunId = (): string =>
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+/**
+ * Record a training item played to its end (a tactic line, an opening
+ * variation). Fire-and-forget: a ring that misses one run is better than a
+ * board that shows an error, so failures are only logged. One retry with the
+ * same run id, which the server counts once.
+ */
+export const postTrainingRun = (area: RingArea, ref: string | number): void => {
+  const body = JSON.stringify({ area, ref: String(ref), run_id: newRunId() });
+  const send = () => authFetch<void>('/training/runs', { method: 'POST', body });
+  send().catch(() => send().catch(err => console.warn('Training run not recorded', err)));
+};
 
 // --- Stats API ---
 
