@@ -348,12 +348,23 @@ class RepertoireMove(Base):
     # The user's previous repertoire position in the line this was accepted
     # from; NULL at the root. Gives line order and the line shown in review.
     parent_key: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    source: Mapped[str] = mapped_column(String(10))  # "games" (accepted suggestion) | "manual"
+    # "games" (accepted suggestion) | "manual" (the old builder) | "course"
+    source: Mapped[str] = mapped_column(String(10))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    # The course that taught it. Only these moves are trained
+    # (course-openings.md); the others stay in the table, hidden.
+    course_id: Mapped[int | None] = mapped_column(
+        ForeignKey("opening_courses.id"), nullable=True, index=True
+    )
 
     cards: Mapped[list[ReviewCard]] = relationship(
         back_populates="repertoire_move", cascade="all, delete-orphan"
     )
+
+
+# The repertoire moves that are trained: the ones a course taught
+# (course-openings.md). Every reader of the repertoire filters with this.
+TRAINED = RepertoireMove.course_id.is_not(None)
 
 
 class OpeningCourse(Base):

@@ -10,7 +10,7 @@ import chess
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.db_models import OpeningCourse, OpeningName, RepertoireMove, ReviewCard
+from app.models.db_models import TRAINED, OpeningCourse, OpeningName, RepertoireMove, ReviewCard
 from app.models.schemas import CandidateRow, CourseStep, Drill, OpeningLabel
 from app.services.course_walk import next_target, variation_counts
 from app.services.explanation_service import (
@@ -92,7 +92,7 @@ async def _introduced(db: AsyncSession, course: OpeningCourse, key: str, uci: st
         .join(RepertoireMove, RepertoireMove.id == ReviewCard.repertoire_move_id)
         .where(RepertoireMove.user_id == course.user_id, RepertoireMove.color == course.color,
                RepertoireMove.position_key == key, RepertoireMove.move_uci == uci,
-               ReviewCard.last_reviewed_at.is_not(None))
+               TRAINED, ReviewCard.last_reviewed_at.is_not(None))
         .limit(1)
     ) is not None
 

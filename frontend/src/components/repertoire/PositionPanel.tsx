@@ -11,9 +11,6 @@ interface Props {
   color: Color;
   panel: Panel;
   line: string[];
-  busy: boolean;
-  onPick: (uci: string) => void;
-  onRemove: () => void;
   onSelectLine: (line: string[]) => void;
 }
 
@@ -24,7 +21,7 @@ function positionLabel(line: string[], sans: string[]): string {
 }
 
 export default function PositionPanel({
-  color, panel, line, busy, onPick, onRemove, onSelectLine,
+  color, panel, line, onSelectLine,
 }: Props) {
   const side = color === 'white' ? 'White' : 'Black';
   const blocked = panel.pick_blocked_at;
@@ -66,20 +63,14 @@ export default function PositionPanel({
           {rep ? (
             <div className="position-rep">
               <h4>Your move here: {rep.san}</h4>
-              <div className="row-actions">
-                <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={onRemove}>
-                  Remove
-                </button>
-                <span className="intro-note">Pick another move below to change it.</span>
-              </div>
             </div>
           ) : (
-            <h4>{blocked ? 'Moves here' : 'Choose your move here'}</h4>
+            <h4>Moves here</h4>
           )}
 
           {blocked && (
             <p className="position-blocked">
-              Your repertoire doesn't reach this position yet.{' '}
+              Your courses don't reach this position.{' '}
               <button type="button" className="link-button" onClick={() => onSelectLine(blocked)}>
                 Start at {positionLabel(blocked, panel.line_san)}
               </button>
@@ -98,7 +89,6 @@ export default function PositionPanel({
                   <th scope="col">Engine</th>
                   <th scope="col">Masters</th>
                   <th scope="col">You</th>
-                  <th scope="col"><span className="sr-only">Action</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -115,16 +105,6 @@ export default function PositionPanel({
                     </td>
                     <td><GamesCell games={c.master_games} share={c.master_share} score={c.master_score} /></td>
                     <td><GamesCell games={c.games} share={c.share} score={c.score} /></td>
-                    <td>
-                      {rep?.uci === c.uci ? (
-                        <span className="muted">yours</span>
-                      ) : !blocked && (
-                        <button type="button" className="btn btn-primary btn-sm" disabled={busy}
-                          onClick={() => onPick(c.uci)} aria-label={`Pick ${c.san}`}>
-                          Pick
-                        </button>
-                      )}
-                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -148,7 +128,7 @@ export default function PositionPanel({
           </h4>
           {blocked && (
             <p className="position-blocked">
-              Your repertoire doesn't reach this position yet.{' '}
+              Your courses don't reach this position.{' '}
               <button type="button" className="link-button" onClick={() => onSelectLine(blocked)}>
                 Start at {positionLabel(blocked, panel.line_san)}
               </button>

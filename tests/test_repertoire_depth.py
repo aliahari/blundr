@@ -159,3 +159,15 @@ class TestDepthEndpoint:
 
     def test_endpoint_requires_auth(self):
         assert client.get("/api/stats/repertoire-depth").status_code == 401
+
+
+def test_left_repertoire_course_only():
+    # A builder line is hidden: games leaving it aren't counted
+    from tests.test_repertoire_api import _hidden_line
+    h = _user_with_games("lr_course_only", [(["d4", "d5", "Nf3"], "white", "1-0")])
+    _played_today(h)
+    _hidden_line(h, "white", ["d4", "d5", "c4"])
+    assert _depth(h)[-1]["games"] == 0
+    set_line(h, "white", ["d4", "d5", "c4"])
+    week = _depth(h)[-1]
+    assert (week["games"], week["left"]) == (1, 1)

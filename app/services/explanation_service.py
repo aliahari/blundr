@@ -36,6 +36,7 @@ from sqlalchemy.exc import IntegrityError
 from ..config import settings
 from ..db import async_session
 from ..models.db_models import (
+    TRAINED,
     AnalyzedGame,
     ExplanationBatch,
     ExplanationRequest,
@@ -260,7 +261,7 @@ async def _pending(db) -> list[tuple[str, str, str]]:
     ))
     rows = (await db.execute(
         select(RepertoireMove.position_key, RepertoireMove.move_uci, RepertoireMove.move_san)
-        .where(~settled)
+        .where(~settled, TRAINED)
         .distinct()
     )).all()
     out = [tuple(r) for r in rows]
@@ -397,7 +398,7 @@ async def _gather_inputs(db, items, engine) -> dict[tuple[str, str], Explanation
     for key, uci, san in items:
         owner = (await db.execute(
             select(RepertoireMove.user_id, RepertoireMove.color)
-            .where(RepertoireMove.position_key == key, RepertoireMove.move_uci == uci)
+            .where(RepertoireMove.position_key == key, RepertoireMove.move_uci == uci, TRAINED)
             .order_by(RepertoireMove.id).limit(1)
         )).first()
         if owner is None:
@@ -413,7 +414,8 @@ async def _gather_inputs(db, items, engine) -> dict[tuple[str, str], Explanation
         if (user_id, color) not in per_user:
             moves = dict((await db.execute(
                 select(RepertoireMove.position_key, RepertoireMove.move_uci)
-                .where(RepertoireMove.user_id == user_id, RepertoireMove.color == color)
+                .where(RepertoireMove.user_id == user_id, RepertoireMove.color == color,
+                       TRAINED)
             )).all())
             games = await load_user_games(db, user_id, color)
             per_user[(user_id, color)] = (moves, reachable(color, moves), build_tree(games, color))

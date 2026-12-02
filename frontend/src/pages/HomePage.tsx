@@ -248,7 +248,7 @@ function HomePage({ hasLichessAccount }: HomePageProps) {
           </div>
           {due && (
             <>
-              <Link className="stat-tile stat-tile-link" to="/openings/practice">
+              <Link className="stat-tile stat-tile-link" to="/openings">
                 <span className="stat-value">{due.openings}</span>
                 <span className="stat-label">Openings due</span>
               </Link>

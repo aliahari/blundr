@@ -10,6 +10,7 @@ import asyncio
 import json
 from collections import Counter
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Literal
 
 import chess
@@ -17,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from ..db import get_db
 from ..models.db_models import AnalyzedGame, OpeningCourse, RepertoireMove, User
@@ -24,6 +26,7 @@ from ..models.schemas import (
     CandidateRow,
     CourseOut,
     CourseStep,
+    CourseSummary,
     CreateCourseRequest,
     DrillRunRequest,
     NamedLineOut,
@@ -152,14 +155,14 @@ async def list_courses(
     courses = (await db.scalars(
         query.order_by(OpeningCourse.created_at.desc(), OpeningCourse.id.desc())
     )).all()
-    repertoires: dict[str, dict[str, str]] = {}
+    rows_by_color: dict[str, list[RepertoireMove]] = {}
     out: list[CourseOut] = []
     for course in courses:
-        if course.color not in repertoires:
-            repertoires[course.color] = {
-                r.position_key: r.move_uci for r in await _accepted_rows(db, user.id, course.color)
-            }
-        out.append(await _course_out(db, request, user, course, repertoires[course.color]))
+        if course.color not in rows_by_color:
+            rows_by_color[course.color] = await _accepted_rows(db, user.id, course.color)
+        rows = rows_by_color[course.color]
+        repertoire = {r.position_key: r.move_uci for r in rows}
+        out.append(await _course_out(db, request, user, course, repertoire, rows))
     return out
 
 
@@ -220,19 +223,55 @@ async def _find_course(
     ))
 
 
+def _now() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+def _variations(course_id: int, color: str, rows: list[RepertoireMove]) -> list[list[RepertoireMove]]:
+    """The course's variations: for each leaf of its moves (a course move with no
+    course move below it), the course's moves from the start down to it."""
+    parents = reachable(color, {r.position_key: r.move_uci for r in rows})
+    by_key = {r.position_key: r for r in rows}
+    chains: dict[str, list[RepertoireMove]] = {}
+    for r in rows:
+        if r.course_id != course_id or r.position_key not in parents:
+            continue
+        chain, node = [], r.position_key
+        while node is not None:
+            row = by_key[node]
+            if row.course_id == course_id:
+                chain.append(row)
+            node = parents.get(node)
+        chains[r.position_key] = chain[::-1]
+    inner = {row.position_key for chain in chains.values() for row in chain[:-1]}
+    return [chain for key, chain in chains.items() if key not in inner]
+
+
+def _due_variations(course_id: int, color: str, rows: list[RepertoireMove]) -> int:
+    now = _now()
+
+    def due(row: RepertoireMove) -> bool:
+        return any(c.last_reviewed_at is not None and c.due_at <= now for c in row.cards)
+
+    return sum(1 for chain in _variations(course_id, color, rows) if any(map(due, chain)))
+
+
 async def _course_out(
     db: AsyncSession, request: Request, user: User, course: OpeningCourse,
-    repertoire: dict[str, str],
+    repertoire: dict[str, str], rows: list[RepertoireMove] | None = None,
 ) -> CourseOut:
     walked = await _cached_walk(
         db, request, user, course.color, course.spine_uci.split(), course.entry_ply,
         repertoire, course.depth,
     )
     done, total = variation_counts(walked)
+    if rows is None:
+        rows = await _accepted_rows(db, user.id, course.color)
     return CourseOut(
         id=course.id, color=course.color, name=course.name, eco=course.eco,
         depth=course.depth, done=done, total=total, finished=course.finished_at is not None,
         drill=course_service.drill_out(course),
+        due=_due_variations(course.id, course.color, rows),
     )
 
 
@@ -302,6 +341,12 @@ async def create_course(
                 raise
         await db.refresh(course)
 
+    if conflicts:
+        # The replaced moves are this course's now
+        for _ply, key, _move, _san in conflicts:
+            by_key[key].course_id = course.id
+        await db.commit()
+
     # Every move the course will teach, explained ahead by the batch worker
     builder_prefetch.schedule_course_explanations(request.app, user.id, course.id)
     repertoire = {
@@ -323,6 +368,18 @@ def _board_after(line: list[str]) -> chess.Board:
     for _, move, _, _ in _spine_moves(line):
         board.push(move)
     return board
+
+
+async def _hidden_row(
+    db: AsyncSession, user_id: int, color: str, key: str
+) -> RepertoireMove | None:
+    """The untrained repertoire row at `key` (no course taught it), if any."""
+    return await db.scalar(
+        select(RepertoireMove)
+        .where(RepertoireMove.user_id == user_id, RepertoireMove.color == color,
+               RepertoireMove.position_key == key, RepertoireMove.course_id.is_(None))
+        .options(selectinload(RepertoireMove.cards))
+    )
 
 
 async def _own_course(db: AsyncSession, user: User, course_id: int) -> OpeningCourse:
@@ -390,6 +447,35 @@ async def _step(
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "engine busy") from None
     await db.commit()  # finished_at: set when the walk has no gaps, cleared when it has
     return step
+
+
+MASTERED_DAYS = 6  # as the colour page: answered right on two separate days
+
+
+@router.get("/{course_id}/summary", response_model=CourseSummary)
+async def course_summary(
+    course_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CourseSummary:
+    """The course page's counts: variations to review, new ones to learn, and its
+    moves learned and mastered. From cached reply data only."""
+    course = await _own_course(db, user, course_id)
+    rows = await _accepted_rows(db, user.id, course.color)
+    walked = await _cached_walk(
+        db, request, user, course.color, course.spine_uci.split(), course.entry_ply,
+        {r.position_key: r.move_uci for r in rows}, course.depth,
+    )
+    done, total = variation_counts(walked)
+    cards = [c for r in rows if r.course_id == course.id for c in r.cards
+             if c.last_reviewed_at is not None]
+    return CourseSummary(
+        due_variations=_due_variations(course.id, course.color, rows),
+        new_variations=max(0, total - done),
+        learned_moves=len(cards),
+        mastered_moves=sum(1 for c in cards if c.interval_days >= MASTERED_DAYS),
+    )
 
 
 @router.get("/{course_id}/step", response_model=CourseStep)
@@ -460,16 +546,27 @@ async def play_move(
                 _conflict(color, accepted, key, row.move_san, uci, san, n)]})
         builder_prefetch.cancel_prefetch(request.app, user.id)
         if row is None:
-            row = RepertoireMove(
-                user_id=user.id, color=color, position_key=key, move_uci=uci, move_san=san,
-                source="course", cards=[],  # loaded (empty), so no async lazy load
-            )
-            db.add(row)
+            hidden = await _hidden_row(db, user.id, color, key)
+            if hidden is not None:
+                # A move no course taught (old builder, games) holds the position:
+                # the course's move takes its place, with a card of its own
+                row = hidden
+                await _delete_cards(db, row)
+                row.move_uci, row.move_san, row.source = uci, san, "course"
+                row.course_id = course.id
+            else:
+                row = RepertoireMove(
+                    user_id=user.id, color=color, position_key=key, move_uci=uci,
+                    move_san=san, source="course", course_id=course.id,
+                    cards=[],  # loaded (empty), so no async lazy load
+                )
+                db.add(row)
             rows.append(row)
         else:
             # A different move to learn: the old card's history doesn't apply
             await _delete_cards(db, row)
             row.move_uci, row.move_san, row.source = uci, san, "course"
+            row.course_id = course.id
         await _add_card(db, row)
         course_service.introduce(row.cards[0], await course_service.first_due_day(user.id, db))
         course_service.start_drill_pending(course)
@@ -480,6 +577,8 @@ async def play_move(
         _kick_explanations(request)
     elif row.cards and row.cards[0].last_reviewed_at is None:
         # Already the repertoire move (say, replaced at course start) but not yet shown
+        if row.course_id is None:
+            row.course_id = course.id
         course_service.introduce(row.cards[0], await course_service.first_due_day(user.id, db))
         course_service.start_drill_pending(course)
         await db.commit()

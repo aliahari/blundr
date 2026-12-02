@@ -14,8 +14,10 @@ from sqlalchemy.orm import selectinload
 from ..db import get_db
 from ..models.db_models import (
     CARD_SOURCE_COLUMNS,
+    TRAINED,
     AnalyzedGame,
     Blunder,
+    OpeningCourse,
     OpeningName,
     RepertoireMove,
     ReviewCard,
@@ -95,7 +97,8 @@ async def _opening_payload(db, card, contexts) -> OpeningCardPayload | None:
     if ctx_key not in contexts:
         moves = dict((await db.execute(
             select(RepertoireMove.position_key, RepertoireMove.move_uci).where(
-                RepertoireMove.user_id == row.user_id, RepertoireMove.color == row.color)
+                RepertoireMove.user_id == row.user_id, RepertoireMove.color == row.color,
+                TRAINED)
         )).all())
         contexts[ctx_key] = (moves, reachable(row.color, moves))
     moves, parents = contexts[ctx_key]
@@ -240,11 +243,26 @@ def _not_tactics(exclude: frozenset[int]) -> list:
     return [or_(ReviewCard.tactic_id.is_(None), ReviewCard.tactic_id.not_in(exclude))]
 
 
+def _trained_opening():
+    """WHERE clause: not an opening card of a move no course taught (those stay
+    in the database, hidden: course-openings.md)."""
+    return or_(ReviewCard.kind != "opening",
+               ReviewCard.repertoire_move_id.in_(select(RepertoireMove.id).where(TRAINED)))
+
+
+def _of_course(course_id: int | None) -> list:
+    """WHERE clauses limiting opening cards to one course's moves (None: no limit)."""
+    if course_id is None:
+        return []
+    return [ReviewCard.repertoire_move_id.in_(
+        select(RepertoireMove.id).where(RepertoireMove.course_id == course_id))]
+
+
 def _served_filter(kinds: list[str] | None) -> list:
     """WHERE clauses limiting cards to the served ones of some kinds (none: every kind).
     Blunder cards are never served (03-tactics D6: they became tactic cards, or R5.2
     retired them), nor tactic steps past the end of their line."""
-    clauses = [ReviewCard.kind != "blunder", _live_card()]
+    clauses = [ReviewCard.kind != "blunder", _live_card(), _trained_opening()]
     if kinds:
         clauses.append(ReviewCard.kind.in_(kinds))
     return clauses
@@ -252,7 +270,7 @@ def _served_filter(kinds: list[str] | None) -> list:
 
 async def _fresh_item_keys(
     db: AsyncSession, user_id: int, now: datetime, quota: int, kinds: list[str] | None = None,
-    exclude_tactics: frozenset[int] = frozenset(),
+    exclude_tactics: frozenset[int] = frozenset(), course_id: int | None = None,
 ) -> list[ItemKey]:
     """
     Training items eligible for the never-reviewed ("fresh") bucket right now:
@@ -284,6 +302,7 @@ async def _fresh_item_keys(
                 ReviewCard.last_reviewed_at.is_(None),
                 *_served_filter(kinds),
                 *_not_tactics(exclude_tactics),
+                *_of_course(course_id),
             )
             .group_by(ReviewCard.kind, source_id)
             .order_by(func.min(ReviewCard.id))
@@ -317,11 +336,12 @@ def _fresh_cards_stmt(user_id: int, now: datetime, item_keys: list[ItemKey]):
 
 async def _due_card_list(
     db: AsyncSession, user: User, limit: int, kind: list[str] | None, extra_new: int,
-    exclude_tactics: frozenset[int] = frozenset(),
+    exclude_tactics: frozenset[int] = frozenset(), course_id: int | None = None,
 ) -> list[ReviewCard]:
     """The due queue (see due_cards): seen cards first, then new items within
     today's allowance. `exclude_tactics` leaves those tactics out (ones that failed to
-    build), without them taking a new-item slot."""
+    build), without them taking a new-item slot; `course_id` keeps one course's
+    opening cards only."""
     now = _utcnow_naive()
 
     seen = (await db.scalars(
@@ -332,6 +352,7 @@ async def _due_card_list(
             ReviewCard.last_reviewed_at.is_not(None),
             *_served_filter(kind),
             *_not_tactics(exclude_tactics),
+            *_of_course(course_id),
         )
         .options(*CARD_LOADS)
         .order_by(ReviewCard.due_at)
@@ -345,7 +366,8 @@ async def _due_card_list(
         # extra_new raises today's allowance; items reviewed under it count
         # against it like any other, so it doesn't reopen on every refresh
         quota = max(0, user.max_new_per_day + extra_new - started_today)
-        item_keys = await _fresh_item_keys(db, user.id, now, quota, kind, exclude_tactics)
+        item_keys = await _fresh_item_keys(db, user.id, now, quota, kind, exclude_tactics,
+                                           course_id)
         if item_keys:
             fresh = (await db.scalars(
                 _fresh_cards_stmt(user.id, now, item_keys)
@@ -452,6 +474,7 @@ LINE_MAX_PLIES = 60
 @router.get("/line", response_model=LinePractice | None)
 async def next_line(
     extra_new: int = Query(0, ge=0, le=100, description="New moves past today's limit"),
+    course_id: int | None = Query(None, description="Only this course's variations"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> LinePractice | None:
@@ -459,23 +482,56 @@ async def next_line(
     The next line to practise: from the start to the end of the branch that
     holds the most urgent due opening card. The user plays every one of their
     moves; due ones are graded (one card each), the rest are played for
-    context. None when no opening card is due.
+    context. With `course_id`, only that course's cards are graded and the
+    line stays on that course's moves (a 404 if it isn't the user's course).
+    None when no opening card is due.
     """
-    due = await _due_card_list(db, user, 100, ["opening"], extra_new)
+    course = None
+    if course_id is not None:
+        course = await db.get(OpeningCourse, course_id)
+        if course is None or course.user_id != user.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No such course")
+    due = await _due_card_list(db, user, 100, ["opening"], extra_new, course_id=course_id)
     due = [c for c in due if c.repertoire_move is not None]
     if not due:
         return None
-    due_ids = {c.id for c in due}
     color = due[0].repertoire_move.color
     rows = (await db.scalars(
         select(RepertoireMove)
-        .where(RepertoireMove.user_id == user.id, RepertoireMove.color == color)
+        .where(RepertoireMove.user_id == user.id, RepertoireMove.color == color, TRAINED)
         .options(selectinload(RepertoireMove.cards))
         .order_by(RepertoireMove.id)
     )).all()
+    return await _line_practice(db, color, rows, due, course_id)
+
+
+def course_scope(color: str, rows, course_id: int | None) -> set[str] | None:
+    """The positions a course's lines pass through: its moves' positions and every
+    position on the way to them (other courses' moves on a shared start
+    included). None: no course, no limit."""
+    if course_id is None:
+        return None
+    moves = {r.position_key: r.move_uci for r in rows}
+    parents = reachable(color, moves)
+    scope: set[str] = set()
+    for r in rows:
+        if r.course_id != course_id:
+            continue
+        node = r.position_key
+        while node is not None and node not in scope:
+            scope.add(node)
+            node = parents.get(node)
+    return scope
+
+
+async def _line_practice(db, color: str, rows, due, course_id: int | None) -> LinePractice | None:
+    """The line through the most urgent of `due` (opening cards of `color`), to the
+    end of its branch, within `course_id`'s lines when given."""
+    due_ids = {c.id for c in due}
     by_key = {r.position_key: r for r in rows}
     moves = {r.position_key: r.move_uci for r in rows}
     parents = reachable(color, moves)
+    scope = course_scope(color, rows, course_id)
     user_turn = chess.WHITE if color == "white" else chess.BLACK
 
     # Positions on the way to a due move, so a branch is chosen that has one
@@ -500,7 +556,7 @@ async def next_line(
     while len(board.move_stack) < LINE_MAX_PLIES:
         if board.turn == user_turn:
             chosen = moves.get(board.epd())
-            if chosen is None:
+            if chosen is None or (scope is not None and board.epd() not in scope):
                 break
             board.push(chess.Move.from_uci(chosen))
             continue
@@ -509,7 +565,7 @@ async def next_line(
             board.push(move)
             key = board.epd()
             board.pop()
-            if key in moves and key in parents:
+            if key in moves and key in parents and (scope is None or key in scope):
                 options.append((key not in toward_due, by_key[key].id, move))
         if not options:
             break

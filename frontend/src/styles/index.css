@@ -1676,6 +1676,22 @@ body {
 .colour-home-count { color: var(--text-secondary); font-weight: 500; }
 .colour-back { margin-bottom: 0.75rem; }
 
+/* A course page: Review first, then Learn (course-openings.md) */
+.course-page { display: grid; gap: 1.25rem; }
+.course-review-block {
+  max-width: 640px;
+  padding: 1rem 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--primary);
+  border-radius: var(--radius);
+}
+.course-review-block p { margin: 0 0 0.75rem; }
+.course-learn-head { margin: 0 0 0.75rem; }
+.course-section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: 0.75rem; }
+.course-section-head h3 { margin: 0; }
+.course-due { color: var(--primary); font-weight: 600; }
+
 /* Choosing an opening */
 .opening-picker { display: grid; gap: 1rem; margin-bottom: 0.5rem; }
 .opening-picker-head { display: flex; justify-content: space-between; align-items: center; }

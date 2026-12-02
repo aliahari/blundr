@@ -16,9 +16,11 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.models.db_models import (
     AnalyzedGame,
     Base,
+    OpeningCourse,
     RepertoireDeviation,
     RepertoireMove,
     ReviewCard,
+    ReviewLog,
     TheoryMove,
     User,
     new_review_card,
@@ -139,20 +141,34 @@ async def db_factory(tmp_path, monkeypatch):
     await engine.dispose()
 
 
-async def _user(factory, repertoire: dict[str, dict[str, str]]) -> int:
-    """A user with a repertoire ({colour: {key: uci}}), each position with its card."""
+CARDS_MADE = datetime(2026, 1, 1)  # before every test game is played
+
+
+async def _user(factory, repertoire: dict[str, dict[str, str]], source: str = "course") -> int:
+    """A user with a repertoire ({colour: {key: uci}}), each position with its card
+    (made before the test games). Course moves (trained) unless `source` says otherwise."""
     async with factory() as s:
         user = User(username="dev")
         s.add(user)
         await s.flush()
         for color, moves in repertoire.items():
+            course_id = None
+            if source == "course":
+                course = OpeningCourse(user_id=user.id, color=color, name="Test", eco="A00",
+                                       spine_uci="", entry_ply=0, depth=6)
+                s.add(course)
+                await s.flush()
+                course_id = course.id
             for key, uci in moves.items():
                 row = RepertoireMove(user_id=user.id, color=color, position_key=key,
-                                     move_uci=uci, move_san="?", source="games")
+                                     move_uci=uci, move_san="?", source=source,
+                                     course_id=course_id)
                 s.add(row)
                 await s.flush()
-                s.add(new_review_card(user_id=user.id, kind="opening", card_type="play",
-                                      repertoire_move_id=row.id))
+                card = new_review_card(user_id=user.id, kind="opening", card_type="play",
+                                       repertoire_move_id=row.id)
+                card.created_at = CARDS_MADE
+                s.add(card)
         await s.commit()
         return user.id
 
@@ -226,17 +242,22 @@ class TestCheckGames:
             assert dev.side == "opponent" and dev.punish_uci is None
             assert await _get(db_factory, ReviewCard, repertoire_deviation_id=dev.id) == []
 
-    @pytest.mark.asyncio
-    async def test_user_deviation_makes_the_card_due_and_keeps_its_schedule(self, db_factory):
-        uid = await _user(db_factory, {"white": WHITE})
-        later = datetime(2030, 1, 1)
-        async with db_factory() as s:
-            row = await s.scalar(select(RepertoireMove).where(
-                RepertoireMove.position_key == _key("e4", "e5")))
+    async def _schedule(self, factory, key, **values) -> int:
+        """Set the card at `key`'s fields; returns its id."""
+        async with factory() as s:
+            row = await s.scalar(select(RepertoireMove).where(RepertoireMove.position_key == key))
             card = await s.scalar(select(ReviewCard).where(ReviewCard.repertoire_move_id == row.id))
-            card.ease, card.interval_days, card.repetitions, card.due_at = 2.7, 15.0, 4, later
+            for name, value in values.items():
+                setattr(card, name, value)
             await s.commit()
-            card_id = card.id
+            return card.id
+
+    @pytest.mark.asyncio
+    async def test_user_left_course_line_resets_card(self, db_factory):
+        uid = await _user(db_factory, {"white": WHITE})
+        card_id = await self._schedule(
+            db_factory, _key("e4", "e5"), ease=2.7, interval_days=15.0, repetitions=3,
+            due_at=datetime(2030, 1, 1), last_reviewed_at=datetime(2026, 10, 1))
         gid = await _game(db_factory, uid, _positions(["e4", "e5", "Bc4"]))
 
         await _check(db_factory, uid)
@@ -244,8 +265,66 @@ class TestCheckGames:
         [dev] = await _get(db_factory, RepertoireDeviation, game_id=gid)
         assert (dev.side, dev.ply, dev.expected_uci, dev.played_uci) == ("user", 3, "g1f3", "f1c4")
         [card] = await _get(db_factory, ReviewCard, id=card_id)
-        assert card.due_at < later and card.due_at > datetime.utcnow() - timedelta(minutes=1)
-        assert (card.ease, card.interval_days, card.repetitions) == (2.7, 15.0, 4)
+        assert (card.repetitions, card.interval_days, card.ease, card.lapses) == (0, 0.0, 2.5, 1)
+        soon = datetime.utcnow() + timedelta(minutes=10)
+        assert soon - timedelta(minutes=1) < card.due_at <= soon + timedelta(seconds=5)
+        logs = await _get(db_factory, ReviewLog, card_id=card_id)
+        assert [log.grade for log in logs] == ["again"]
+
+    @pytest.mark.asyncio
+    async def test_recheck_does_not_double_reset(self, db_factory):
+        from app.services.deviation_service import recheck_games
+
+        uid = await _user(db_factory, {"white": WHITE})
+        card_id = await self._schedule(db_factory, _key("e4", "e5"), repetitions=3,
+                                       interval_days=15.0)
+        await _game(db_factory, uid, _positions(["e4", "e5", "Bc4"]))
+        await _check(db_factory, uid)
+        async with db_factory() as s:
+            await recheck_games(s, uid, "white")
+            await s.commit()
+        await _check(db_factory, uid)
+        assert len(await _get(db_factory, ReviewLog, card_id=card_id)) == 1
+
+    @pytest.mark.asyncio
+    async def test_game_before_the_move_was_learned_changes_nothing(self, db_factory):
+        uid = await _user(db_factory, {"white": WHITE})
+        later = datetime(2030, 1, 1)
+        card_id = await self._schedule(db_factory, _key("e4", "e5"), repetitions=3,
+                                       interval_days=15.0, due_at=later,
+                                       created_at=datetime(2026, 11, 15))
+        await _game(db_factory, uid, _positions(["e4", "e5", "Bc4"]))  # played 2026-11-01
+
+        await _check(db_factory, uid)
+
+        [card] = await _get(db_factory, ReviewCard, id=card_id)
+        assert (card.repetitions, card.interval_days, card.due_at) == (3, 15.0, later)
+        assert await _get(db_factory, ReviewLog, card_id=card_id) == []
+
+    @pytest.mark.asyncio
+    async def test_opponent_deviation_unchanged(self, db_factory):
+        uid = await _user(db_factory, {"white": WHITE | {_key("e4", "e5", "Nf3", "Nc6"): "f1b5"}})
+        card_id = await self._schedule(db_factory, START, repetitions=3, interval_days=15.0)
+        gid = await _game(db_factory, uid, _positions(QH4, QH4_EVALS, QH4_BEST), initial_eval_cp=20)
+
+        await _check(db_factory, uid)
+
+        [dev] = await _get(db_factory, RepertoireDeviation, game_id=gid)
+        assert dev.side == "opponent" and dev.punish_uci == "f3h4"
+        assert len(await _get(db_factory, ReviewCard, repertoire_deviation_id=dev.id)) == 1
+        [card] = await _get(db_factory, ReviewCard, id=card_id)
+        assert (card.repetitions, card.interval_days) == (3, 15.0)
+        assert await _get(db_factory, ReviewLog) == []
+
+    @pytest.mark.asyncio
+    async def test_deviation_course_only(self, db_factory):
+        # Moves no course taught are hidden: games aren't checked against them
+        uid = await _user(db_factory, {"white": WHITE}, source="games")
+        gid = await _game(db_factory, uid, _positions(["e4", "e5", "Bc4"]))
+        assert await _check(db_factory, uid) == 0
+        [game] = await _get(db_factory, AnalyzedGame, id=gid)
+        assert game.repertoire_checked_at is None
+        assert await _get(db_factory, RepertoireDeviation) == []
 
     @pytest.mark.asyncio
     async def test_a_game_past_the_prepared_part(self, db_factory):
@@ -345,7 +424,9 @@ class TestRecheckWhenTheRepertoireGrows:
 
         async with db_factory() as s:  # the user adds 2.Nf3 after 1...e5
             row = RepertoireMove(user_id=uid, color="white", position_key=_key("e4", "e5"),
-                                 move_uci=_uci(["e4", "e5"], "Nf3"), move_san="Nf3", source="manual")
+                                 move_uci=_uci(["e4", "e5"], "Nf3"), move_san="Nf3",
+                                 source="course",
+                                 course_id=(await s.scalar(select(OpeningCourse.id))))
             s.add(row)
             await s.flush()
             assert await recheck_games(s, uid, "white") == 1  # the d4 game isn't checked again

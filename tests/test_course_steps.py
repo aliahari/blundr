@@ -12,8 +12,8 @@ from app.services.engine_lines import EngineMove
 from app.services.explorer_service import ExplorerMove
 from app.services.masters_service import MasterMove
 from tests.conftest import _TEST_DB, client
-from tests.helpers import make_user, user_id
-from tests.test_repertoire_builder_api import FakeExplorer, _Book, key_after, mv
+from tests.helpers import FakeBook as _Book
+from tests.helpers import FakeExplorer, key_after, make_user, mv, user_id
 
 VIENNA = ["e2e4", "e7e5", "b1c3"]
 AFTER_NC3 = key_after("e4", "e5", "Nc3")

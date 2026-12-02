@@ -7,6 +7,7 @@ Postgres, swap create_all for Alembic migrations.
 """
 from datetime import UTC, datetime
 
+import chess
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy.schema import CreateTable
@@ -135,6 +136,15 @@ async def create_tables() -> None:
             ("drill_uci", "VARCHAR(400)"),
             ("drill_clean", "INTEGER DEFAULT '0' NOT NULL"),
         ])
+        # Repertoire moves know their course (specs/features/app-structure/course-openings.md)
+        await _add_missing_columns(conn, "repertoire_moves", [
+            ("course_id", "INTEGER REFERENCES opening_courses (id)"),
+        ])
+        await conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_repertoire_moves_course_id"
+            " ON repertoire_moves (course_id)"
+        )
+        await conn.run_sync(_backfill_course_ids)
         # The unique (source, card_type, step) index of each card kind;
         # checkfirst makes this a no-op where create_all or the review_cards
         # rebuild already made them.
@@ -157,6 +167,49 @@ async def _add_missing_columns(conn, table: str, columns: list[tuple[str, str]])
     for name, ddl in columns:
         if name not in existing:
             await conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+
+
+def _backfill_course_ids(conn) -> None:
+    """
+    Course moves saved before repertoire_moves.course_id get their course
+    (repertoire_service.course_of). Only rows still without one are looked
+    at, so a second run changes nothing; a row no course claims stays null.
+    """
+    from .services.repertoire_service import course_of, course_ref, line_to, reachable
+
+    pending = conn.exec_driver_sql(
+        "SELECT DISTINCT user_id, color FROM repertoire_moves"
+        " WHERE source = 'course' AND course_id IS NULL"
+    ).fetchall()
+    for user_id, color in pending:
+        courses = [
+            course_ref(cid, created, spine.split(), entry)
+            for cid, created, spine, entry in conn.exec_driver_sql(
+                "SELECT id, created_at, spine_uci, entry_ply FROM opening_courses"
+                " WHERE user_id = ? AND color = ?", (user_id, color)).fetchall()
+        ]
+        if not courses:
+            continue
+        rows = conn.exec_driver_sql(
+            "SELECT id, position_key, move_uci, source, course_id FROM repertoire_moves"
+            " WHERE user_id = ? AND color = ?", (user_id, color)).fetchall()
+        moves = {key: uci for _, key, uci, _, _ in rows}
+        parents = reachable(color, moves)
+        for row_id, key, _, source, course_id in rows:
+            if source != "course" or course_id is not None:
+                continue
+            line = line_to(key, moves, parents)
+            if line is None:
+                continue
+            board = chess.Board()
+            line_keys = [board.epd()]
+            for uci in line:
+                board.push_uci(uci)
+                line_keys.append(board.epd())
+            owner = course_of(line_keys, courses)
+            if owner is not None:
+                conn.exec_driver_sql(
+                    "UPDATE repertoire_moves SET course_id = ? WHERE id = ?", (owner, row_id))
 
 
 def _rebuild_review_cards(conn) -> None:

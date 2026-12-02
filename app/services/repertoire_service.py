@@ -459,3 +459,42 @@ def punish_move(
     if gain >= threshold and opponent_before >= min_before:
         return positions[i + 1].get("best_uci")
     return None
+
+
+# --- which course a move belongs to (specs/features/app-structure/course-openings.md) ---
+
+@dataclass(frozen=True)
+class CourseRef:
+    """What course_of() needs from one course of the move's colour."""
+    id: int
+    created_at: object        # anything ordered (a datetime); the oldest wins a tie
+    entry_key: str            # the position after spine_uci[:entry_ply]
+    spine_keys: frozenset[str]  # the positions before each move of spine_uci[:entry_ply]
+
+
+def course_ref(course_id: int, created_at, spine_uci: list[str], entry_ply: int) -> CourseRef:
+    """A CourseRef from a course's stored fields (the spine's moves, uci)."""
+    board = chess.Board()
+    keys = []
+    for uci in spine_uci[:entry_ply]:
+        keys.append(board.epd())
+        board.push(chess.Move.from_uci(uci))
+    return CourseRef(course_id, created_at, board.epd(), frozenset(keys))
+
+
+def course_of(line_keys: list[str], courses: list[CourseRef]) -> int | None:
+    """
+    The course a repertoire move belongs to. `line_keys` are the positions on
+    the move's line from the start, ending with the position the move is
+    played in. A course claims it when its entry position lies on that line,
+    or when the move is played on its spine before the entry. Several: the
+    oldest course. None: no course claims it.
+    """
+    if not line_keys:
+        return None
+    on_line = set(line_keys)
+    claims = [c for c in courses
+              if c.entry_key in on_line or line_keys[-1] in c.spine_keys]
+    if not claims:
+        return None
+    return min(claims, key=lambda c: (c.created_at, c.id)).id

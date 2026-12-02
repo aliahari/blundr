@@ -74,24 +74,11 @@ def _key(sans):
     return board.epd()
 
 
-def _set(h, sans, san):
-    import chess
-
-    board = chess.Board()
-    for s in sans:
-        board.push_san(s)
-    uci = board.parse_san(san).uci()
-    r = client.put("/api/repertoire/white/position", params={"with_next": False},
-                   json={"position_key": board.epd(), "move_uci": uci}, headers=h)
-    assert r.status_code == 200, r.text
-
-
 def _ruy_repertoire(h):
-    """1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4: two moves below 2.Nf3."""
-    _set(h, [], "e4")
-    _set(h, ["e4", "e5"], "Nf3")
-    _set(h, ["e4", "e5", "Nf3", "Nc6"], "Bb5")
-    _set(h, ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6"], "Ba4")
+    """1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4, taught by another course: two moves below 2.Nf3."""
+    from tests.helpers import set_line
+
+    set_line(h, "white", ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4"], course_name="Ruy")
 
 
 def _repertoire_rows(h):
@@ -135,7 +122,7 @@ def test_create_course_conflict_changes_nothing():
         "removed_below": 2, "ply": 2,
     }]}
     assert _repertoire_rows(h) == before
-    assert _course_rows(h) == []
+    assert len(_course_rows(h)) == 1  # the Ruy's only
 
 
 def test_create_course_replace():
@@ -152,7 +139,7 @@ def test_create_course_replace():
     assert all(uci != "g1f3" for _, uci, _ in rows)
     assert _key(["e4", "e5", "Nf3", "Nc6"]) not in [k for k, _, _ in rows]
     assert len(rows) == 2  # 1.e4 and 2.Nc3
-    assert len(_course_rows(h)) == 1
+    assert len(_course_rows(h)) == 2  # the Ruy's and the Vienna
     # The replaced move's card isn't introduced yet: the course shows it first
     import sqlite3
 

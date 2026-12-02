@@ -1,10 +1,11 @@
 """
 Repertoire routes (specs/features/02-openings, design D3; R2, R3, R5.1, R5.3).
 
-The suggestions come from the user's own games (repertoire_service); what
-the user accepts is stored in repertoire_moves, one row per position where
-it's their turn, each with an `opening` review card. After every change the
-repertoire is re-walked from the start (repertoire_service.reachable): a
+The repertoire is stored in repertoire_moves, one row per position where it's
+the user's turn, each with an `opening` review card. Only the moves a course
+taught are trained (`TRAINED`, specs/features/app-structure/course-openings.md);
+the old step-by-step builder's routes are gone. After a course changes the
+repertoire it is re-walked from the start (repertoire_service.reachable): a
 position the repertoire no longer leads to is removed with its card, and
 every surviving position gets the parent of the first line that reaches it.
 """
@@ -21,9 +22,9 @@ from sqlalchemy import case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from ..config import settings
 from ..db import async_session, get_db
 from ..models.db_models import (
+    TRAINED,
     AnalyzedGame,
     OpeningName,
     RepertoireDeviation,
@@ -36,33 +37,22 @@ from ..models.db_models import (
 )
 from ..models.schemas import (
     CandidateRow,
-    DepthRequest,
     DeviationResponse,
-    ExploreResponse,
-    GapOut,
     GraphEdgeOut,
     GraphNodeOut,
-    NextResponse,
     OpeningLabel,
     PanelRepertoireMove,
     PositionPanelResponse,
-    PositionRequest,
-    RepertoireChangeResponse,
-    RepertoireEntry,
     RepertoireGraphResponse,
     RepertoireSummary,
-    ReplyChoice,
     ReplyRow,
-    SetPositionRequest,
 )
-from ..services import builder_prefetch, builder_service
+from ..services import builder_service
 from ..services.deviation_service import recheck_games
 from ..services.engine_lines import get_engine_lines
 from ..services.explorer_service import ExplorerMove
-from ..services.lichess_auth import user_lichess_token
 from ..services.masters_service import MasterMove, MastersBook, is_theory
-from ..services.repertoire_builder import DEFAULT_DEPTH, FLOOR, completion
-from ..services.repertoire_builder import DEPTHS as builder_DEPTHS
+from ..services.repertoire_builder import DEFAULT_DEPTH, completion
 from ..services.repertoire_graph import build_graph
 from ..services.repertoire_service import (
     START_KEY,
@@ -116,29 +106,17 @@ async def _load_games(db: AsyncSession, user_id: int, color: str) -> list[TreeGa
 
 
 async def _accepted_rows(db: AsyncSession, user_id: int, color: str) -> list[RepertoireMove]:
+    """The colour's trained repertoire: the moves courses taught. Moves from the
+    old builder or accepted from games stay in the table, hidden."""
     return list((await db.scalars(
         select(RepertoireMove)
-        .where(RepertoireMove.user_id == user_id, RepertoireMove.color == color)
+        .where(RepertoireMove.user_id == user_id, RepertoireMove.color == color, TRAINED)
         .options(selectinload(RepertoireMove.cards))
         .order_by(RepertoireMove.id)
     )).all())
 
 
 # --- positions --------------------------------------------------------------
-
-def _board(key: str, color: str) -> chess.Board:
-    """The board for a user position, or a 400 if the key isn't one."""
-    board = chess.Board()
-    try:
-        board.set_epd(key)
-    except ValueError:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Not a position: {key!r}") from None
-    if not board.is_valid():
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Not a legal position: {key!r}")
-    if (board.turn == chess.WHITE) != (color == "white"):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "It isn't your move in that position")
-    return board
-
 
 def _san(key: str, uci: str) -> str:
     board = chess.Board()
@@ -149,18 +127,6 @@ def _san(key: str, uci: str) -> str:
 def _opening(key: str, names: dict, inherited: tuple[str, str] | None = None):
     label = names.get(key, inherited)
     return OpeningLabel(eco=label[0], name=label[1]) if label else None
-
-
-def _entry(row: RepertoireMove, names: dict) -> RepertoireEntry:
-    return RepertoireEntry(
-        position_key=row.position_key,
-        move_uci=row.move_uci,
-        move_san=row.move_san,
-        parent_key=row.parent_key,
-        source=row.source,
-        opening=_opening(row.position_key, names),
-        card_id=row.cards[0].id if row.cards else None,
-    )
 
 
 # --- changing the repertoire ------------------------------------------------
@@ -199,30 +165,11 @@ async def _prune(db: AsyncSession, rows: list[RepertoireMove], color: str) -> in
     return removed
 
 
-async def _change_response(
-    db: AsyncSession, user: User, color: str, removed: int
-) -> RepertoireChangeResponse:
-    await db.commit()
-    _, names = await _load_book(db)
-    rows = await _accepted_rows(db, user.id, color)
-    order = _line_order(rows, color)
-    return RepertoireChangeResponse(
-        accepted=[_entry(r, names) for r in order], removed=removed
-    )
-
-
 def _kick_explanations(request: Request) -> None:
     """New positions may need explanations: wake the background worker."""
     kick = getattr(request.app.state, "explanation_kick", None)
     if kick is not None:
         kick.set()
-
-
-def _line_order(rows: list[RepertoireMove], color: str) -> list[RepertoireMove]:
-    """Rows in line order (parents first), the order reachable() walks them."""
-    by_key = {r.position_key: r for r in rows}
-    parents = reachable(color, {r.position_key: r.move_uci for r in rows})
-    return [by_key[key] for key in parents]
 
 
 # --- routes -----------------------------------------------------------------
@@ -250,89 +197,6 @@ async def list_deviations(
         )
         for d, lichess_id, played_at in rows
     ]
-
-
-@router.put("/{color}/position", response_model=RepertoireChangeResponse)
-async def set_position(
-    color: Color,
-    body: SetPositionRequest,
-    request: Request,
-    with_next: bool = Query(True, description="Answer with the builder's next gap"),
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> RepertoireChangeResponse:
-    """
-    Set the repertoire move in a position: replace a move, or add one by hand
-    (including past what the user's games cover). The position must be one
-    the repertoire reaches. Replacing a move removes the positions it no
-    longer leads to.
-    """
-    builder_prefetch.cancel_prefetch(request.app, user.id)
-    board = _board(body.position_key, color)
-    try:
-        move = chess.Move.from_uci(body.move_uci)
-    except ValueError:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Not a move: {body.move_uci!r}") from None
-    if move not in board.legal_moves:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "That move isn't legal there")
-
-    rows = await _accepted_rows(db, user.id, color)
-    planned = {r.position_key: r.move_uci for r in rows}
-    planned[body.position_key] = move.uci()
-    if body.position_key not in reachable(color, planned):
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            "Your repertoire doesn't reach that position; add the moves leading to it first",
-        )
-
-    row = next((r for r in rows if r.position_key == body.position_key), None)
-    if row is None:
-        row = RepertoireMove(
-            user_id=user.id, color=color, position_key=body.position_key,
-            move_uci=move.uci(), move_san=board.san(move), source="manual",
-            cards=[],  # loaded (empty), so no async lazy load
-        )
-        db.add(row)
-        await _add_card(db, row)
-        rows.append(row)
-    elif row.move_uci != move.uci():
-        # A different move to learn: the old card's history doesn't apply.
-        await _delete_cards(db, row)
-        row.move_uci, row.move_san, row.source = move.uci(), board.san(move), "manual"
-        await _add_card(db, row)
-
-    removed = await _prune(db, rows, color)
-    await db.flush()
-    response = await _change_response(db, user, color, removed)
-    # Check the user's games against the changed repertoire (D6) in the
-    # background: the next step shouldn't wait for it
-    _recheck_in_background(request, user.id, color)
-    _kick_explanations(request)
-    if with_next:
-        response.next = await _next_response(db, request, user, color)
-        schedule_prefetch(request.app, user.id, color, _depth(user, color))
-    return response
-
-
-@router.delete("/{color}/position", response_model=RepertoireChangeResponse)
-async def remove_position(
-    color: Color,
-    body: PositionRequest,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> RepertoireChangeResponse:
-    """Remove a position and every position below it that nothing else reaches."""
-    rows = await _accepted_rows(db, user.id, color)
-    row = next((r for r in rows if r.position_key == body.position_key), None)
-    if row is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "That position isn't in your repertoire")
-    await _delete_cards(db, row)
-    await db.delete(row)
-    rows.remove(row)
-    removed = 1 + await _prune(db, rows, color)
-    await db.flush()
-    await recheck_games(db, user.id, color)
-    return await _change_response(db, user, color, removed)
 
 
 # --- the repertoire graph (specs/features/02-openings/repertoire-graph.md) ---
@@ -481,19 +345,10 @@ async def _candidates(
     return candidates, engine is None
 
 
-# --- the step-by-step builder (specs/features/02-openings/repertoire-builder.md) ---
+# --- shared with courses ------------------------------------------------------
 
-DEPTHS = builder_DEPTHS
 NEXT_BUDGET_S = 3.0  # the most a step waits on the Lichess explorer
 ENGINE_WAIT_S = 1.0  # the most a step waits for the engine to be free
-
-
-def schedule_prefetch(app, user_id: int, color: str, depth: int,
-                      focus: list[str] | None = None) -> None:
-    """Prepare the next steps in the background (off in tests): around the
-    position on screen (`focus`, uci from the start) and the next gaps."""
-    if settings.BUILDER_PREFETCH:
-        builder_prefetch.schedule_prefetch(app, user_id, color, depth, focus=focus)
 
 
 def _depth(user: User, color: str) -> int:
@@ -515,237 +370,6 @@ def _recheck_in_background(request: Request, user_id: int, color: str) -> None:
     task = asyncio.create_task(run())
     tasks.add(task)
     task.add_done_callback(tasks.discard)
-
-
-def _games_by_key(tree: Mapping[str, Node]) -> dict[str, int]:
-    counts: dict[str, int] = {}
-    for node in tree.values():
-        for e in node.moves.values():
-            counts[e.child_key] = counts.get(e.child_key, 0) + e.count
-    root = tree.get(START_KEY)
-    counts[START_KEY] = sum(e.count for e in root.moves.values()) if root else 0
-    return counts
-
-
-async def _next_response(
-    db: AsyncSession, request: Request, user: User, color: str, line: str | None = None,
-) -> NextResponse:
-    """The builder's next step: the first gap (or the position `line` leads
-    to), its choices, and progress at the user's depth."""
-    theory, names = await _load_book(db)
-    tree = build_tree(await _load_games(db, user.id, color), color, theory=theory)
-    repertoire = {r.position_key: r.move_uci for r in await _accepted_rows(db, user.id, color)}
-    book = _masters_book(request)
-    depth = _depth(user, color)
-    http = request.app.state.oauth_http
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + NEXT_BUDGET_S
-    result, source = await builder_service.next_gaps(
-        db, http=http, masters=book, user=user, color=color, depth=depth,
-        repertoire=repertoire, my_games=_games_by_key(tree), budget_s=NEXT_BUDGET_S,
-    )
-
-    gap = result.gaps[0] if result.gaps else None
-    if line is not None:
-        board, ucis, _ = _parse_line(line)
-        key = board.epd()
-        user_turn = (board.turn == chess.WHITE) == (color == "white")
-        if not user_turn or _pick_blocked_at(ucis, color, repertoire) is not None:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                                "That isn't a position your repertoire reaches at your turn")
-        gap = next((g for g in result.gaps if g.key == key), None) or \
-            builder_service.Gap(key, ucis, None, ucis[-1] if ucis else None, None,
-                                _games_by_key(tree).get(key, 0))
-
-    gap_out = None
-    if gap is not None:
-        board = chess.Board()
-        sans = []
-        opening = names.get(START_KEY)
-        for uci in gap.line:
-            move = chess.Move.from_uci(uci)
-            sans.append(board.san(move))
-            board.push(move)
-            opening = names.get(board.epd(), opening)
-        masters_here = (await _master_moves(book, [gap.key])).get(gap.key)
-        node = tree.get(gap.key)
-        played = sorted(node.moves.values(), key=lambda e: (-e.count, e.san)) if node else []
-        # The explorer (network) and the engine (CPU) at the same time; the
-        # explorer lookup gets its own session, since one can't be shared
-        async def level_lookup():
-            async with async_session() as level_db:
-                return await builder_service.level_moves(
-                    level_db, http, user, gap.key, budget_s=max(0.0, deadline - loop.time()))
-
-        level, engine = await asyncio.gather(
-            level_lookup(), get_engine_lines(db, gap.key, wait=ENGINE_WAIT_S))
-        candidates, engine_busy = await _candidates(
-            db, board, gap.key, played=played, masters_here=masters_here, theory=theory,
-            available=book is not None, chosen=repertoire.get(gap.key), level=level,
-            engine=engine,
-        )
-        last_san = sans[-1] if gap.last_reply and sans else None
-        gap_out = GapOut(
-            line=gap.line, line_san=sans, fen=board.fen(), key=gap.key,
-            likelihood=round(gap.likelihood, 4) if gap.likelihood is not None else None,
-            last_reply_san=last_san,
-            last_share=round(gap.last_share, 3) if gap.last_share is not None else None,
-            my_games=gap.my_games,
-            opening=OpeningLabel(eco=opening[0], name=opening[1]) if opening else None,
-            candidates=candidates, engine_busy=engine_busy,
-        )
-    return NextResponse(
-        gap=gap_out, prepared=result.prepared, left=len(result.gaps), depth=depth,
-        source=source, reconnect=user_lichess_token(user) is None,
-    )
-
-
-@router.get("/{color}/next", response_model=NextResponse)
-async def get_next(
-    color: Color,
-    request: Request,
-    line: str | None = Query(None, description="Open this position instead: uci, comma-separated"),
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> NextResponse:
-    """The most likely position the user hasn't prepared, with its choices."""
-    builder_prefetch.cancel_prefetch(request.app, user.id)
-    response = await _next_response(db, request, user, color, line)
-    schedule_prefetch(request.app, user.id, color, response.depth)
-    return response
-
-
-async def _reply_data(db, http, user, book, key, known):
-    """(uci, games) for the opponent's moves in `key`: what the walk used,
-    else the explorer (cache or a quick fetch), else master games."""
-    if key in known:
-        return known[key]
-    level = await builder_service.level_moves(db, http, user, key, budget_s=1.0)
-    if level:
-        return [(m.uci, m.games) for m in level]
-    masters = (await _master_moves(book, [key])).get(key) or []
-    return [(m.uci, m.games) for m in masters]
-
-
-async def _line_likelihood(db, http, user, book, color, ucis, known) -> float | None:
-    """How often the user reaches the end of `ucis`: the product of the
-    opponent's moves' shares along it. None where a share isn't known."""
-    user_turn = chess.WHITE if color == "white" else chess.BLACK
-    board = chess.Board()
-    likelihood = 1.0
-    for uci in ucis:
-        if board.turn != user_turn:
-            data = dict(await _reply_data(db, http, user, book, board.epd(), known))
-            total = sum(data.values())
-            if not total or not data.get(uci):
-                return None
-            likelihood *= data[uci] / total
-        board.push(chess.Move.from_uci(uci))
-    return likelihood
-
-
-@router.get("/{color}/explore", response_model=ExploreResponse)
-async def get_explore(
-    color: Color,
-    request: Request,
-    line: str = Query("", description="Moves from the start, uci, comma-separated"),
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> ExploreResponse:
-    """One position in the navigator: the opponent's likely replies, each named
-    with how often it comes up and how much below it is prepared, or the
-    user's choices with masters, engine and results at their level."""
-    builder_prefetch.cancel_prefetch(request.app, user.id)
-    board, ucis, sans = _parse_line(line)
-    key = board.epd()
-    user_to_move = (board.turn == chess.WHITE) == (color == "white")
-    theory, names = await _load_book(db)
-    tree = build_tree(await _load_games(db, user.id, color), color, theory=theory)
-    repertoire = {r.position_key: r.move_uci for r in await _accepted_rows(db, user.id, color)}
-    book = _masters_book(request)
-    depth = _depth(user, color)
-    http = request.app.state.oauth_http
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + NEXT_BUDGET_S
-    result, source = await builder_service.next_gaps(
-        db, http=http, masters=book, user=user, color=color, depth=depth,
-        repertoire=repertoire, my_games=_games_by_key(tree), budget_s=NEXT_BUDGET_S,
-    )
-    likelihood = result.likelihood.get(key)
-    if likelihood is None:
-        likelihood = await _line_likelihood(db, http, user, book, color, ucis, result.replies)
-
-    opening = names.get(START_KEY)
-    walk_board = chess.Board()
-    for uci in ucis:
-        walk_board.push(chess.Move.from_uci(uci))
-        opening = names.get(walk_board.epd(), opening)
-
-    candidates: list[CandidateRow] = []
-    replies: list[ReplyChoice] = []
-    engine_busy = False
-    if user_to_move:
-        async def level_lookup():
-            async with async_session() as level_db:
-                return await builder_service.level_moves(
-                    level_db, http, user, key, budget_s=max(0.0, deadline - loop.time()))
-
-        level, engine = await asyncio.gather(
-            level_lookup(), get_engine_lines(db, key, wait=ENGINE_WAIT_S))
-        masters_here = (await _master_moves(book, [key])).get(key)
-        node = tree.get(key)
-        played = sorted(node.moves.values(), key=lambda e: (-e.count, e.san)) if node else []
-        candidates, engine_busy = await _candidates(
-            db, board, key, played=played, masters_here=masters_here, theory=theory,
-            available=book is not None, chosen=repertoire.get(key), level=level,
-            engine=engine, names=names, include_level=True,
-        )
-        candidates.sort(key=lambda c: (-(c.master_share or 0), -(c.level_share or 0),
-                                       c.engine_rank or 99, c.san))
-    else:
-        data = await _reply_data(db, http, user, book, key, result.replies)
-        total = sum(games for _, games in data)
-        for uci, games in sorted(data, key=lambda p: -p[1]):
-            if not total or not games:
-                continue
-            move = chess.Move.from_uci(uci)
-            if move not in board.legal_moves:
-                continue
-            san = board.san(move)
-            board.push(move)
-            child = board.epd()
-            board.pop()
-            share = games / total
-            child_likelihood = likelihood * share if likelihood is not None else None
-            # The user's turn after this reply, which must be at move `depth` or earlier
-            next_move = board.fullmove_number + (1 if board.turn == chess.BLACK else 0)
-            name = names.get(child)
-            replies.append(ReplyChoice(
-                uci=uci, san=san,
-                opening=OpeningLabel(eco=name[0], name=name[1]) if name else None,
-                share=round(share, 3),
-                likelihood=round(child_likelihood, 4) if child_likelihood is not None else None,
-                completion=_round(completion(result, ucis + [uci])),
-                in_scope=(child_likelihood is not None and child_likelihood + 1e-12 >= FLOOR
-                          and next_move <= depth),
-                answered=child in repertoire,
-            ))
-
-    schedule_prefetch(request.app, user.id, color, depth, focus=ucis)
-    return ExploreResponse(
-        line=ucis, line_san=sans, fen=board.fen(), key=key, user_to_move=user_to_move,
-        opening=OpeningLabel(eco=opening[0], name=opening[1]) if opening else None,
-        likelihood=_round(likelihood, 4), completion=_round(completion(result, [])),
-        depth=depth, prepared=result.prepared, left=len(result.gaps), source=source,
-        reconnect=user_lichess_token(user) is None,
-        repertoire_move=repertoire.get(key) if user_to_move else None,
-        pick_blocked_at=_pick_blocked_at(ucis, color, repertoire),
-        replies=replies, candidates=candidates, engine_busy=engine_busy,
-    )
-
-
-def _round(x: float | None, digits: int = 3) -> float | None:
-    return round(x, digits) if x is not None else None
 
 
 MASTERED_DAYS = 6  # SM-2's second interval: answered right on two separate days
@@ -772,7 +396,7 @@ async def get_summary(
         select(ReviewCard)
         .join(RepertoireMove, RepertoireMove.id == ReviewCard.repertoire_move_id)
         .where(ReviewCard.user_id == user.id, ReviewCard.kind == "opening",
-               RepertoireMove.color == color)
+               RepertoireMove.color == color, TRAINED)
         .subquery()
     )
     # case() so SQLAlchemy reads the sums as numbers, not as booleans
@@ -793,29 +417,6 @@ async def get_summary(
     )
 
 
-@router.put("/{color}/depth", response_model=NextResponse)
-async def set_depth(
-    color: Color,
-    body: DepthRequest,
-    request: Request,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> NextResponse:
-    """Set the depth (up to move N) for this colour."""
-    if body.depth not in DEPTHS:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"The depth must be one of {list(DEPTHS)}")
-    builder_prefetch.cancel_prefetch(request.app, user.id)
-    user = await db.merge(user)
-    if color == "white":
-        user.depth_white = body.depth
-    else:
-        user.depth_black = body.depth
-    await db.commit()
-    response = await _next_response(db, request, user, color)
-    schedule_prefetch(request.app, user.id, color, body.depth)
-    return response
-
-
 @router.get("/{color}/graph", response_model=RepertoireGraphResponse)
 async def get_graph(
     color: Color,
@@ -824,7 +425,8 @@ async def get_graph(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> RepertoireGraphResponse:
-    """The user's lines for one colour, merged with their repertoire and theory, folded."""
+    """The user's lines for one colour, merged with their trained repertoire (course
+    moves) and theory, folded."""
     theory, names = await _load_book(db)
     tree = build_tree(await _load_games(db, user.id, color), color, theory=theory)
     repertoire = {r.position_key: r.move_uci for r in await _accepted_rows(db, user.id, color)}
@@ -833,13 +435,6 @@ async def get_graph(
     deviations = await _user_deviation_keys(db, user.id, color, repertoire)
     graph = build_graph(tree, color, repertoire, masters, theory, names, deviations,
                         book is not None, frozenset(unfold))
-
-    # The builder's gaps at the user's depth, from cached data only: the
-    # overview never waits on the explorer
-    walked, _ = await builder_service.next_gaps(
-        db, http=request.app.state.oauth_http, masters=book, user=user, color=color,
-        depth=_depth(user, color), repertoire=repertoire, my_games=_games_by_key(tree), budget_s=0,
-    )
 
     plies = (await db.scalars(
         select(AnalyzedGame.repertoire_plies).where(
@@ -862,8 +457,6 @@ async def get_graph(
         theory_source=_theory_source(book),
         avg_moves_in_repertoire=round(sum(plies) / len(plies) / 2, 1) if plies else None,
         empty_repertoire=not repertoire,
-        gaps=[g.key for g in walked.gaps],
-        thin=sorted(walked.thin),
     )
 
 
