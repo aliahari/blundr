@@ -4,8 +4,9 @@ Pydantic schemas for API requests and responses.
 from datetime import date
 from enum import Enum
 from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class GameType(str, Enum):  # noqa: UP042 (StrEnum would change str() of members)
@@ -148,6 +149,9 @@ class SettingsResponse(BaseModel):
     sync_game_types: list[str]
     sync_days_back: int
     max_new_per_day: int
+    goal_tactics: int
+    goal_openings: int
+    timezone: str
 
 
 class SettingsUpdateRequest(BaseModel):
@@ -157,6 +161,39 @@ class SettingsUpdateRequest(BaseModel):
     sync_game_types: list[str] | None = None
     sync_days_back: int | None = Field(default=None, ge=1, le=365)
     max_new_per_day: int | None = Field(default=None, ge=0, le=100)
+    goal_tactics: int | None = Field(default=None, ge=1, le=100)
+    goal_openings: int | None = Field(default=None, ge=1, le=100)
+    timezone: str | None = Field(default=None, max_length=64)
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_zone(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError(f"Unknown time zone: {value}") from exc
+        return value
+
+
+# --- Training runs (daily rings) ---
+
+RING_AREAS = ("openings", "tactics")
+
+
+class TrainingRunRequest(BaseModel):
+    """A training item played to its end."""
+    area: Literal["openings", "tactics"]
+    ref: str = Field(min_length=1, max_length=64)
+    run_id: str = Field(min_length=1, max_length=64)
+
+
+class RingOut(BaseModel):
+    """One ring on Home: items finished today against the user's goal."""
+    area: str
+    done: int
+    goal: int
 
 
 # --- Stats ---

@@ -26,6 +26,9 @@ def _to_response(user: User) -> SettingsResponse:
         sync_game_types=json.loads(user.sync_game_types),
         sync_days_back=user.sync_days_back,
         max_new_per_day=user.max_new_per_day,
+        goal_tactics=user.goal_tactics,
+        goal_openings=user.goal_openings,
+        timezone=user.timezone,
     )
 
 
@@ -68,6 +71,12 @@ async def update_settings(
         user.sync_days_back = request.sync_days_back
     if request.max_new_per_day is not None:
         user.max_new_per_day = request.max_new_per_day
+    if request.goal_tactics is not None:
+        user.goal_tactics = request.goal_tactics
+    if request.goal_openings is not None:
+        user.goal_openings = request.goal_openings
+    if request.timezone is not None:
+        user.timezone = request.timezone
 
     await db.commit()
     await db.refresh(user)

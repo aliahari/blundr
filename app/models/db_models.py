@@ -75,6 +75,11 @@ class User(Base):
     # goal columns above are no longer used; repertoire-builder.md, "Revisions")
     depth_white: Mapped[int] = mapped_column(Integer, default=6, server_default="6")
     depth_black: Mapped[int] = mapped_column(Integer, default=6, server_default="6")
+    # Daily rings (specs/features/app-structure/daily-rings.md): the user's
+    # goals per area, and their IANA time zone ("today" starts at their midnight)
+    goal_tactics: Mapped[int] = mapped_column(Integer, default=10, server_default="10")
+    goal_openings: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
+    timezone: Mapped[str] = mapped_column(String(64), default="UTC", server_default="UTC")
 
     games: Mapped[list["AnalyzedGame"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
@@ -324,6 +329,23 @@ class ReviewLog(Base):
     card_id: Mapped[int] = mapped_column(ForeignKey("review_cards.id"), index=True)
     grade: Mapped[str] = mapped_column(String(8))  # "again" (wrong) | "good" (right); older rows may say "easy"
     reviewed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class TrainingRun(Base):
+    """One training item played to its end: a tactic line or an opening
+    variation (daily-rings.md). Append-only, like ReviewLog; the rings count
+    today's rows. run_id is the client's id for the run, so a retried post
+    isn't counted twice."""
+
+    __tablename__ = "training_runs"
+    __table_args__ = (UniqueConstraint("user_id", "run_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    area: Mapped[str] = mapped_column(String(16))  # one of RING_AREAS
+    ref: Mapped[str] = mapped_column(String(64))  # tactic id or course id
+    run_id: Mapped[str] = mapped_column(String(64))
+    finished_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
 
 # --- Phase 2: openings (specs/features/02-openings, design D2) -------------
