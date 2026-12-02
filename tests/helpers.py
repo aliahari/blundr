@@ -45,7 +45,7 @@ def set_line(headers: dict[str, str], color: str, sans: list[str],
              course_name: str = "Test course") -> int:
     """Make the user's moves along a line (SAN from the start) course moves, as a
     course teaching them would: each row with `course_name`'s course (made if
-    missing) and an opening card. A different move already at a position is
+    missing, with this line as its spine) and an opening card (new). A different move already at a position is
     replaced (its cards go); positions the repertoire no longer reaches are
     removed. Returns the course id."""
     import chess
@@ -59,11 +59,15 @@ def set_line(headers: dict[str, str], color: str, sans: list[str],
         row = con.execute("SELECT id FROM opening_courses WHERE user_id = ? AND color = ?"
                           " AND name = ?", (uid, color, course_name)).fetchone()
         if row is None:
-            spine = f"test {course_name} {color}"  # unique per course; never a real line
+            # The course's spine is this first line, entered at its end
+            spine_board = chess.Board()
+            for san in sans:
+                spine_board.push_san(san)
+            spine = " ".join(m.uci() for m in spine_board.move_stack)
             course_id = con.execute(
                 "INSERT INTO opening_courses (user_id, color, name, eco, spine_uci, entry_ply,"
-                " depth, created_at, drill_clean) VALUES (?, ?, ?, 'A00', ?, 0, 20, ?, 0)",
-                (uid, color, course_name, spine, now)).lastrowid
+                " depth, created_at, drill_clean) VALUES (?, ?, ?, 'A00', ?, ?, 20, ?, 0)",
+                (uid, color, course_name, spine, len(sans), now)).lastrowid
         else:
             course_id = row[0]
 

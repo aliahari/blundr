@@ -605,6 +605,16 @@ class CourseOut(BaseModel):
     total: int
     finished: bool
     drill: Drill | None = None  # a resumed course opens in its drill
+    due: int = 0  # variations with a move due for review
+
+
+class CourseSummary(BaseModel):
+    """A course page's counts (course-openings.md): a variation is a leaf line of
+    the course's moves; due = it holds a card due for review."""
+    due_variations: int
+    new_variations: int  # not learned yet, at the course's depth
+    learned_moves: int
+    mastered_moves: int  # interval of 6 days or more
 
 
 class CourseStep(BaseModel):

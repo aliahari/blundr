@@ -94,8 +94,14 @@ export default function OpeningPicker({ color, onStart }: Props) {
           <ul className="opening-list">
             {courses.map((c) => (
               <li key={c.id}>
-                <span>{c.name} <span className="colour-home-note">· {c.done} of {c.total}</span></span>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => onStart(c)}>Resume</button>
+                <span>
+                  {c.name} <span className="colour-home-note">· {c.done} of {c.total}</span>
+                  {c.due > 0 && <span className="colour-home-count course-due"> · {c.due} to review</span>}
+                </span>
+                <button type="button" className={`btn btn-sm ${c.due > 0 ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => onStart(c)}>
+                  {c.due > 0 ? 'Review' : 'Resume'}
+                </button>
               </li>
             ))}
           </ul>

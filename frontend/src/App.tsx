@@ -4,9 +4,7 @@ import { healthCheck, getMe, getToken, setToken, clearToken, LICHESS_SIGN_IN_URL
 import { UserInfo } from './types';
 import LandingPage from './components/LandingPage';
 import HomePage from './pages/HomePage';
-import {
-  BuilderPage, CoursePage, OpeningsColourPage, OpeningsLayout, PracticePage, RepertoirePage,
-} from './pages/OpeningsPage';
+import { CoursePage, OpeningsColourPage, OpeningsLayout, RepertoirePage } from './pages/OpeningsPage';
 import TacticsPage from './pages/TacticsPage';
 import ComingSoonPage from './pages/ComingSoonPage';
 import SettingsPage from './pages/SettingsPage';
@@ -141,12 +139,10 @@ function App() {
           <Routes>
             <Route path="/" element={<HomePage hasLichessAccount={Boolean(user.lichess_username)} />} />
             <Route path="/openings" element={<Navigate to="/openings/white" replace />} />
-            <Route path="/openings/practice" element={<PracticePage isOwner={user.is_owner} />} />
-            <Route path="/openings/:color" element={<OpeningsLayout />}>
+            <Route path="/openings/:color" element={<OpeningsLayout isOwner={user.is_owner} />}>
               <Route index element={<OpeningsColourPage />} />
               <Route path="courses/:courseId" element={<CoursePage />} />
               <Route path="repertoire" element={<RepertoirePage />} />
-              <Route path="builder" element={<BuilderPage />} />
             </Route>
             <Route path="/tactics" element={<TacticsPage />} />
             <Route path="/strategy" element={<ComingSoonPage area="strategy" />} />

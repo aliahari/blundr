@@ -10,6 +10,7 @@ import asyncio
 import json
 from collections import Counter
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Literal
 
 import chess
@@ -25,6 +26,7 @@ from ..models.schemas import (
     CandidateRow,
     CourseOut,
     CourseStep,
+    CourseSummary,
     CreateCourseRequest,
     DrillRunRequest,
     NamedLineOut,
@@ -153,14 +155,14 @@ async def list_courses(
     courses = (await db.scalars(
         query.order_by(OpeningCourse.created_at.desc(), OpeningCourse.id.desc())
     )).all()
-    repertoires: dict[str, dict[str, str]] = {}
+    rows_by_color: dict[str, list[RepertoireMove]] = {}
     out: list[CourseOut] = []
     for course in courses:
-        if course.color not in repertoires:
-            repertoires[course.color] = {
-                r.position_key: r.move_uci for r in await _accepted_rows(db, user.id, course.color)
-            }
-        out.append(await _course_out(db, request, user, course, repertoires[course.color]))
+        if course.color not in rows_by_color:
+            rows_by_color[course.color] = await _accepted_rows(db, user.id, course.color)
+        rows = rows_by_color[course.color]
+        repertoire = {r.position_key: r.move_uci for r in rows}
+        out.append(await _course_out(db, request, user, course, repertoire, rows))
     return out
 
 
@@ -221,19 +223,55 @@ async def _find_course(
     ))
 
 
+def _now() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+def _variations(course_id: int, color: str, rows: list[RepertoireMove]) -> list[list[RepertoireMove]]:
+    """The course's variations: for each leaf of its moves (a course move with no
+    course move below it), the course's moves from the start down to it."""
+    parents = reachable(color, {r.position_key: r.move_uci for r in rows})
+    by_key = {r.position_key: r for r in rows}
+    chains: dict[str, list[RepertoireMove]] = {}
+    for r in rows:
+        if r.course_id != course_id or r.position_key not in parents:
+            continue
+        chain, node = [], r.position_key
+        while node is not None:
+            row = by_key[node]
+            if row.course_id == course_id:
+                chain.append(row)
+            node = parents.get(node)
+        chains[r.position_key] = chain[::-1]
+    inner = {row.position_key for chain in chains.values() for row in chain[:-1]}
+    return [chain for key, chain in chains.items() if key not in inner]
+
+
+def _due_variations(course_id: int, color: str, rows: list[RepertoireMove]) -> int:
+    now = _now()
+
+    def due(row: RepertoireMove) -> bool:
+        return any(c.last_reviewed_at is not None and c.due_at <= now for c in row.cards)
+
+    return sum(1 for chain in _variations(course_id, color, rows) if any(map(due, chain)))
+
+
 async def _course_out(
     db: AsyncSession, request: Request, user: User, course: OpeningCourse,
-    repertoire: dict[str, str],
+    repertoire: dict[str, str], rows: list[RepertoireMove] | None = None,
 ) -> CourseOut:
     walked = await _cached_walk(
         db, request, user, course.color, course.spine_uci.split(), course.entry_ply,
         repertoire, course.depth,
     )
     done, total = variation_counts(walked)
+    if rows is None:
+        rows = await _accepted_rows(db, user.id, course.color)
     return CourseOut(
         id=course.id, color=course.color, name=course.name, eco=course.eco,
         depth=course.depth, done=done, total=total, finished=course.finished_at is not None,
         drill=course_service.drill_out(course),
+        due=_due_variations(course.id, course.color, rows),
     )
 
 
@@ -409,6 +447,35 @@ async def _step(
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "engine busy") from None
     await db.commit()  # finished_at: set when the walk has no gaps, cleared when it has
     return step
+
+
+MASTERED_DAYS = 6  # as the colour page: answered right on two separate days
+
+
+@router.get("/{course_id}/summary", response_model=CourseSummary)
+async def course_summary(
+    course_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CourseSummary:
+    """The course page's counts: variations to review, new ones to learn, and its
+    moves learned and mastered. From cached reply data only."""
+    course = await _own_course(db, user, course_id)
+    rows = await _accepted_rows(db, user.id, course.color)
+    walked = await _cached_walk(
+        db, request, user, course.color, course.spine_uci.split(), course.entry_ply,
+        {r.position_key: r.move_uci for r in rows}, course.depth,
+    )
+    done, total = variation_counts(walked)
+    cards = [c for r in rows if r.course_id == course.id for c in r.cards
+             if c.last_reviewed_at is not None]
+    return CourseSummary(
+        due_variations=_due_variations(course.id, course.color, rows),
+        new_variations=max(0, total - done),
+        learned_moves=len(cards),
+        mastered_moves=sum(1 for c in cards if c.interval_days >= MASTERED_DAYS),
+    )
 
 
 @router.get("/{course_id}/step", response_model=CourseStep)

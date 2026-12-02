@@ -206,49 +206,6 @@ export const isLineCard = (card: ReviewCardInfo): card is LineReviewCard =>
   (card.kind === 'opening' && card.opening != null) ||
   (card.kind === 'deviation' && card.deviation != null);
 
-export interface RepertoireEntry {
-  position_key: string;
-  move_uci: string;
-  move_san: string;
-  parent_key: string | null;
-  source: 'games' | 'manual';
-  opening: OpeningLabel | null;
-  card_id: number | null;
-}
-
-export interface RepertoireChange {
-  accepted: RepertoireEntry[];
-  removed: number;
-  next: BuilderNext | null; // the builder's next step, after a pick
-}
-
-// --- The step-by-step builder (specs/features/02-openings/repertoire-builder.md) ---
-
-export interface BuilderGap {
-  line: string[];
-  line_san: string[];
-  fen: string;
-  key: string;
-  likelihood: number | null; // share of your games at your level that reach it
-  last_reply_san: string | null;
-  last_share: number | null;
-  my_games: number;
-  opening: OpeningLabel | null;
-  candidates: CandidateRow[];
-  engine_busy: boolean;
-}
-
-export interface BuilderNext {
-  gap: BuilderGap | null; // null: everything up to this depth is prepared
-  prepared: number;
-  left: number;
-  depth: number; // up to move N
-  source: 'lichess' | 'masters';
-  reconnect: boolean;
-}
-
-export const BUILDER_DEPTHS = [4, 6, 8, 10, 12] as const;
-
 /** One move of a line being practised. */
 export interface LineMove {
   uci: string;
@@ -318,8 +275,6 @@ export interface RepertoireGraph {
   theory_source: TheorySource;
   avg_moves_in_repertoire: number | null;
   empty_repertoire: boolean;
-  gaps: string[]; // positions the builder would ask for up to your depth
-  thin: string[]; // positions rarely reached at your level
 }
 
 export interface CandidateRow {
@@ -340,39 +295,6 @@ export interface CandidateRow {
   level_draw?: number | null;
   level_loss?: number | null;
   opening?: OpeningLabel | null; // the opening the move leads to
-}
-
-export interface ReplyChoice {
-  uci: string;
-  san: string;
-  opening: OpeningLabel | null;
-  share: number;
-  likelihood: number | null; // how often you reach the position after it
-  completion: number | null; // how much below it you've prepared
-  in_scope: boolean;
-  answered: boolean;
-}
-
-/** One position in the builder's navigator. */
-export interface ExplorePosition {
-  line: string[];
-  line_san: string[];
-  fen: string;
-  key: string;
-  user_to_move: boolean;
-  opening: OpeningLabel | null;
-  likelihood: number | null;
-  completion: number | null;
-  depth: number;
-  prepared: number;
-  left: number;
-  source: 'lichess' | 'masters';
-  reconnect: boolean;
-  repertoire_move: string | null;
-  pick_blocked_at: string[] | null;
-  replies: ReplyChoice[];
-  candidates: CandidateRow[];
-  engine_busy: boolean;
 }
 
 export interface ReplyRow {
@@ -456,6 +378,15 @@ export interface CourseOut {
   total: number;
   finished: boolean;
   drill: Drill | null; // a resumed course opens in its drill
+  due: number; // variations with a move due for review
+}
+
+/** A course page's counts (specs/features/app-structure/course-openings.md). */
+export interface CourseSummary {
+  due_variations: number;
+  new_variations: number;
+  learned_moves: number;
+  mastered_moves: number;
 }
 
 export interface CourseConflict {

@@ -72,11 +72,12 @@ first touches it. Don't add a second module-level `TestClient`.
   engine's best move before it), saved on `AnalyzedGame.positions` — see below.
 - `services/game_phase.py` — `game_phase(board, ply)`: opening / middlegame / endgame by piece count.
   The one place those thresholds live.
-- `services/deviation_service.py` — checks each game once against the user's repertoire (the pure
-  `first_deviation()` lives in `repertoire_service`): records where it first left it, makes that
-  card due when the user left it, and makes a punish card when the opponent left it with a blunder.
-  Runs after each analyzed game, each backfill batch, and each repertoire accept/set; a game whose
-  colour has no repertoire yet stays unchecked until it does.
+- `services/deviation_service.py` — checks each game once against the user's trained repertoire
+  (course moves; the pure `first_deviation()` lives in `repertoire_service`): records where it
+  first left it; when the user left a course line in a game played after that move's card was made,
+  answers the card wrong (`apply_answer(card, False)`, `ReviewLog` "again"), once per game; makes a
+  punish card when the opponent left it with a blunder. Runs after each analyzed game, each backfill
+  batch, and each course change; a game whose colour has no repertoire yet stays unchecked until it does.
 - `services/masters_service.py` — master move statistics from the offline 40H database, in their
   own SQLite file (`MASTERS_DB_PATH`, default `masters.sqlite` beside the main database): built in
   the background at startup from a pinned, checksummed archive (`MASTERS_AUTO_BUILD`, off in
@@ -84,7 +85,8 @@ first touches it. Don't add a second module-level `TestClient`.
 - `services/engine_lines.py` — Stockfish's top 4 moves for a position, cached in `engine_lines`,
   at most one run at a time across the app (a caller waiting over 5 s gets "engine busy";
   `wait=0` runs only if the engine is free).
-- The step-by-step repertoire builder (specs/features/02-openings/repertoire-builder.md):
+- Reply data for courses (from the old step-by-step builder, specs/features/02-openings/
+  repertoire-builder.md; its screens and routes were removed in W3, course-openings.md):
   - `services/explorer_service.py` — what players at the user's level reply, from the Lichess
     explorer with the user's own token; cached per position and rating band for 30 days in
     `explorer_cache`; one request at a time per user, 60 s back-off on a 429; never raises.
@@ -92,11 +94,9 @@ first touches it. Don't add a second module-level `TestClient`.
     product of the opponent replies' shares; a user-turn position in scope (≥ 1/goal) without a
     repertoire move is a gap.
   - `services/builder_service.py` — the walk's I/O: explorer data within a time budget, master
-    games where the explorer can't answer. Behind `/repertoire/{color}/explore` (the navigator:
-    any position's named replies with likelihood and completion, or the user's choices),
-    `/repertoire/{color}/next` (the first gap) and the pick (`PUT /position`).
-  - `services/builder_prefetch.py` — one background job per user preparing the next gaps and the
-    likeliest picks (explorer data, engine lines); off in tests (`BUILDER_PREFETCH`).
+    games where the explorer can't answer. Used by the course step and the colour summary.
+  - `services/builder_prefetch.py` — the course jobs only (`schedule_course_prefetch`,
+    `schedule_course_explanations`); off in tests (`BUILDER_PREFETCH`).
 - Opening courses (specs/features/02-openings/opening-course.md): pick a named line, learn it
   variation by variation. `services/opening_catalog.py` — the dataset's named lines with their
   moves (in memory), search, entry point. `services/course_walk.py` — pure: the builder's `walk()`
@@ -110,8 +110,8 @@ first touches it. Don't add a second module-level `TestClient`.
   moves ahead and calls `explanation_service.explain_now` (direct Claude calls, at most
   `COURSE_EXPLANATIONS_PER_DAY` a day, counted in memory, shielded from job cancellation).
 - `services/repertoire_graph.py` — `build_graph()`, pure: a colour's game tree merged with the
-  repertoire, master moves and dataset theory, folded; the one mark is "you left theory". Behind
-  `/repertoire/{color}/graph`, now the tab's overview (it also lists the builder's gaps).
+  trained repertoire, master moves and dataset theory, folded; the one mark is "you left theory".
+  Behind `/repertoire/{color}/graph`, the read-only overview at `/openings/:color/repertoire`.
 - `services/progress_service.py` — progress measures from stored game data: the weekly rate of
   tactical mistakes (plies with a missed or allowed tactic, once each) per 100 user moves
   (`/stats/tactic-rate`, `rate_by_week()`) and how often the user leaves their repertoire
@@ -175,16 +175,24 @@ a theme's miss rate has its denominator), with the theme, the winning line and t
 (`kind="tactic"`, source `tactic_id`): `find` for missed, `spot` + `avoid` for allowed; `step` is the
 index among the winner's plies. The tactics backfill re-points old blunder cards in place (SM-2
 state and `ReviewLog` kept); punish cards of missed tactics stay `kind="blunder"`, unserved.
-Opening cards are practised as whole lines (`GET /reviews/line`, `OpeningPractice.tsx`): from the
-start to the end of the branch holding the most urgent due opening card; the user plays every one of
+Opening cards are practised as whole lines, per course (`GET /reviews/line?course_id=`,
+`OpeningPractice.tsx` with `courseId`, the course page's Review): from the start to the end of the
+branch holding the most urgent due card of that course, staying on that course's lines; the user plays every one of
 their moves, only due ones are graded (one card each, once per session), a new move is shown with
 its explanation first, and later explanations only appear after a wrong move. Punish cards keep the
-one-position flow (`LineReview` with `kinds=['deviation']`).
+one-position flow (`LineReview` with `kinds=['deviation']`, on the colour page).
 
 `OpeningCourse` (`opening_courses`, unique on user + colour + spine) holds a course's named line,
 entry point and depth, plus the drill (`drill_uci`: null = none, `""` = pending until the
 variation's end, else the drilled line; `drill_clean`); what's learned is read from the repertoire. Moves learned in a course are
-`RepertoireMove.source = "course"`; their cards are "introduced" (`last_reviewed_at` set, no
+`RepertoireMove.source = "course"` with `RepertoireMove.course_id` set (backfilled once by
+`db._backfill_course_ids` through `repertoire_service.course_of()`; one row per position, so a
+shared start belongs to the oldest course). **Only rows with a `course_id` are trained**
+(`db_models.TRAINED`, used by every reader of the repertoire: reviews, summary, graph, deviations,
+the repertoire-depth chart, explanations, prefetch, courses). Builder (`"manual"`) and `"games"`
+rows and their cards stay in the database, hidden (reversible); a course move at such a row's
+position takes the row over. `GET /courses/{id}/summary` counts a course's variations (leaf lines
+of its moves) due and new. Their cards are "introduced" (`last_reviewed_at` set, no
 `ReviewLog`) with first reviews spread at most 15 a day from tomorrow, and course items don't
 count against `max_new_per_day`.
 
@@ -225,8 +233,8 @@ table aside, or SQLite rewrites other tables' foreign keys to follow it) and
 **Frontend** (`frontend/src/`, React 18 + TypeScript + Vite, react-router-dom 6 pinned,
 `BrowserRouter` in `main.tsx`): the routes are in `App.tsx` (table in
 specs/features/app-structure/navigation-home.md) and each renders a page from `pages/` — Home,
-Openings (`OpeningsPage.tsx`: `/openings/:color`, `…/courses/:courseId`, `…/repertoire`, the
-interim `…/builder` and `/openings/practice`), Tactics, Strategy/Endgames ("coming soon"),
+Openings (`OpeningsPage.tsx`: `/openings/:color`, `…/courses/:courseId` (Review, then Learn),
+`…/repertoire`), Tactics, Strategy/Endgames ("coming soon"),
 Settings. Navigate with `Link`/`NavLink`/`useNavigate`, not view state. Signed out, every path
 shows the landing page. `App.tsx` reads the `#auth=` / `#auth_error=` fragment once on mount
 after signing in with Lichess, then replaces the URL with `/`. nginx falls back to `index.html`,
@@ -291,13 +299,20 @@ of a week-long session's usage was re-reading its own history). So:
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
 
+- **2026-12-02 · Course-only openings (W3 of specs/features/app-structure).** `RepertoireMove.
+  course_id` (migration + backfill: back up the production DB before deploy); only course moves are
+  trained, builder/games moves hidden, not deleted. The builder's routes, prefetch and
+  `BuilderView` are gone, and `/openings/practice` (punish cards moved to the colour page). A
+  course page puts Review (`/reviews/line?course_id=`) above Learn. A course line left in a game
+  played after its card was made resets the card; older games don't. `OpeningPractice` kept its
+  props (W4 hooks into it); `RepertoireGraph`'s `gaps`/`thin` props and `.builder-*` CSS are unused.
+
 - **2026-12-01 · Routed Home and four sections (W2 of specs/features/app-structure).**
   react-router replaces `App.tsx`'s view state; `LearnView` and `RepertoireTab` are gone. Home
   (`pages/HomePage.tsx`) has an empty `<div id="rings">` for W4. Stats are tactics now:
   `/stats/tactic-rate` replaced `/stats/blunder-rate`; overview has `tactics_missed/allowed/
   mastered`, timeline `tactics`. No "blunder" left in the UI (`/reviews/stats` still returns
-  `total_blunders`, unused). `/openings/:color/builder` is an interim route (only the overview
-  links to it) that W3 removes with the builder.
+  `total_blunders`, unused).
 
 - **2026-12-01 · Right/wrong answers (W1 of specs/features/app-structure).** No grade buttons:
   the answer is sent as soon as the move is played; wrong resets the card, ease included, so every

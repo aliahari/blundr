@@ -33,7 +33,15 @@ function numbered(sans: string[]): string {
   return sans.map((san, i) => (i % 2 === 0 ? `${i / 2 + 1}. ${san}` : san)).join(' ');
 }
 
-export default function OpeningPractice({ isOwner }: { isOwner: boolean }) {
+interface Props {
+  isOwner: boolean;
+  /** A course's Review: only its variations, one after another, then `onEmpty`. */
+  courseId?: number;
+  /** Called (with how many lines were done) when a course has nothing more to review. */
+  onEmpty?: (linesDone: number) => void;
+}
+
+export default function OpeningPractice({ isOwner, courseId, onEmpty }: Props) {
   const [line, setLine] = useState<LinePractice | null>(null);
   const [index, setIndex] = useState(0);
   const [phase, setPhase] = useState<Phase>('opponent');
@@ -52,7 +60,7 @@ export default function OpeningPractice({ isOwner }: { isOwner: boolean }) {
     setLoading(true);
     setError(null);
     try {
-      const next = await getLine(extra);
+      const next = await getLine(extra, courseId);
       setLine(next);
       setNoLines(next === null);
       setIndex(0);
@@ -63,9 +71,14 @@ export default function OpeningPractice({ isOwner }: { isOwner: boolean }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [courseId]);
 
   useEffect(() => { load(0); return () => window.clearTimeout(timer.current); }, [load]);
+
+  // A course's review ends when nothing of it is left to review
+  useEffect(() => {
+    if (courseId !== undefined && noLines && !loading) onEmpty?.(linesDone);
+  }, [courseId, noLines, loading, linesDone, onEmpty]);
 
   // Each move: the opponent's plays itself; yours is taught (if new) or asked
   useEffect(() => {
@@ -131,6 +144,10 @@ export default function OpeningPractice({ isOwner }: { isOwner: boolean }) {
 
   if (loading) return <div className="status-message"><p>Loading a line…</p></div>;
   if (error && !line) return <div className="error-message">{error}</div>;
+
+  if ((noLines || !line) && courseId !== undefined) {
+    return <div className="status-message"><p>Nothing left to review in this course.</p></div>;
+  }
 
   if (noLines || !line) {
     // No opening line due: punish cards from your games, then Review more

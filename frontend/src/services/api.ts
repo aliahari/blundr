@@ -9,6 +9,7 @@ import {
   CourseConflict,
   CourseOut,
   CourseStep,
+  CourseSummary,
   NamedLine,
   SuggestedFamily,
   DeviationInfo,
@@ -16,9 +17,6 @@ import {
   RepertoireGraph,
   ExplanationInfo,
   RatePhase,
-  RepertoireChange,
-  BuilderNext,
-  ExplorePosition,
   LinePractice,
   RepertoireSummary,
   ReviewCardInfo,
@@ -295,9 +293,15 @@ export const getDueCards = async (
 /** How many more new items "Review more" lets in. */
 export const REVIEW_MORE_STEP = 10;
 
-/** The next whole line to practise, or null when no opening move is due. */
-export const getLine = async (extraNew: number = 0): Promise<LinePractice | null> =>
-  authFetch<LinePractice | null>(`/reviews/line${extraNew ? `?extra_new=${extraNew}` : ''}`);
+/** The next whole line to practise, or null when no opening move is due; with
+ * `courseId`, only that course's variations. */
+export const getLine = async (extraNew: number = 0, courseId?: number): Promise<LinePractice | null> => {
+  const params = new URLSearchParams();
+  if (extraNew) params.set('extra_new', String(extraNew));
+  if (courseId !== undefined) params.set('course_id', String(courseId));
+  const query = params.toString();
+  return authFetch<LinePractice | null>(`/reviews/line${query ? `?${query}` : ''}`);
+};
 
 /** The next tactic to practise, or null when none is due (specs/features/03-tactics, D7). */
 export const getTacticPractice = async (extraNew: number = 0): Promise<TacticPractice | null> =>
@@ -335,22 +339,6 @@ export const healthCheck = async (): Promise<boolean> => {
 
 // --- Repertoire (Phase 2) ---
 
-export const setRepertoireMove = async (
-  color: Color, positionKey: string, moveUci: string, withNext: boolean = true,
-): Promise<RepertoireChange> =>
-  authFetch<RepertoireChange>(`/repertoire/${color}/position${withNext ? '' : '?with_next=false'}`, {
-    method: 'PUT',
-    body: JSON.stringify({ position_key: positionKey, move_uci: moveUci }),
-  });
-
-export const removeRepertoirePosition = async (
-  color: Color, positionKey: string,
-): Promise<RepertoireChange> =>
-  authFetch<RepertoireChange>(`/repertoire/${color}/position`, {
-    method: 'DELETE',
-    body: JSON.stringify({ position_key: positionKey }),
-  });
-
 export const getRepertoireGraph = async (
   color: Color, unfold: string[] = [],
 ): Promise<RepertoireGraph> => {
@@ -365,18 +353,6 @@ export const getRepertoirePosition = async (color: Color, line: string[]): Promi
 /** A colour's page: % complete, saved positions, % mastered, cards due. */
 export const getRepertoireSummary = async (color: Color): Promise<RepertoireSummary> =>
   authFetch<RepertoireSummary>(`/repertoire/${color}/summary`);
-
-/** One position in the builder's navigator (`line`: uci moves from the start). */
-export const getExplore = async (color: Color, line: string[]): Promise<ExplorePosition> =>
-  authFetch<ExplorePosition>(`/repertoire/${color}/explore?line=${encodeURIComponent(line.join(','))}`);
-
-/** The builder's next step: the likeliest position you haven't prepared (or the one `line` leads to). */
-export const getNext = async (color: Color, line?: string[]): Promise<BuilderNext> =>
-  authFetch<BuilderNext>(`/repertoire/${color}/next${line ? `?line=${encodeURIComponent(line.join(','))}` : ''}`);
-
-/** Set the depth: prepare every common position up to your move at move `depth`. */
-export const setDepth = async (color: Color, depth: number): Promise<BuilderNext> =>
-  authFetch<BuilderNext>(`/repertoire/${color}/depth`, { method: 'PUT', body: JSON.stringify({ depth }) });
 
 export const getDeviations = async (): Promise<DeviationInfo[]> =>
   authFetch<DeviationInfo[]>('/repertoire/deviations');
@@ -448,6 +424,10 @@ export const reportDrillRun = async (id: number, line: string[], clean: boolean)
     method: 'POST',
     body: JSON.stringify({ line, clean }),
   });
+
+/** A course page's counts: variations to review, new ones to learn, moves learned and mastered. */
+export const getCourseSummary = async (id: number): Promise<CourseSummary> =>
+  authFetch<CourseSummary>(`/courses/${id}/summary`);
 
 export const goDeeper = async (id: number): Promise<CourseOut> =>
   authFetch<CourseOut>(`/courses/${id}/deeper`, { method: 'POST' });

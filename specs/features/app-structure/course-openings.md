@@ -62,12 +62,12 @@ builder (`/repertoire/{color}/next`, `/explore`, `PUT`/`DELETE /position`, `PUT 
 (`course_of`), `app/routes/courses.py`, tests `tests/test_course_membership.py` (new),
 `tests/test_migrations.py`.
 
-- [ ] Failing tests: `test_course_of_entry_on_line`, `test_course_of_spine_prefix`,
+- [x] Failing tests: `test_course_of_entry_on_line`, `test_course_of_spine_prefix`,
   `test_course_of_tie_oldest`, `test_course_of_none`; `test_new_course_move_has_course_id`
   (playing a course move sets it); `test_backfill_course_ids` (old-shape DB with two courses and
   `source="course"` rows → each row gets the right `course_id`; `games`/`manual` rows stay null;
   re-running changes nothing).
-- [ ] Implement; `uv run pytest`, `make lint` pass. Commit `Repertoire moves know their course`.
+- [x] Implement; `uv run pytest`, `make lint` pass. Commit `Repertoire moves know their course`.
 
 ### Task 2: Only course moves are trained; builder removed
 
@@ -75,24 +75,24 @@ builder (`/repertoire/{color}/next`, `/explore`, `PUT`/`DELETE /position`, `PUT 
 `app/services/progress_service.py`, `app/services/explanation_service.py`,
 `app/services/builder_prefetch.py`, `app/services/repertoire_graph.py`, tests touching them.
 
-- [ ] Failing tests: `test_non_course_cards_not_served` (a due card on a `manual` move → not in
+- [x] Failing tests: `test_non_course_cards_not_served` (a due card on a `manual` move → not in
   `/reviews/line` nor `/reviews/due`); `test_summary_course_only`; `test_graph_course_only`
   (no gap list, no `games` moves); `test_left_repertoire_course_only`;
   `test_deviation_course_only`; `test_builder_routes_gone` (404 for `/next`, `/explore`,
   `PUT /position`, `PUT /depth`).
-- [ ] Implement the `TRAINED` filter everywhere listed; delete the builder routes, their prefetch
+- [x] Implement the `TRAINED` filter everywhere listed; delete the builder routes, their prefetch
   and their tests (`test_repertoire_builder_api.py`, `test_builder_prefetch.py` parts for gaps).
-- [ ] `uv run pytest`, `make lint` pass. Commit `Openings: only course lines are trained`.
+- [x] `uv run pytest`, `make lint` pass. Commit `Openings: only course lines are trained`.
 
 ### Task 3: Forgotten in a game = wrong answer
 
 **Files:** `app/services/deviation_service.py`, `tests/test_deviations.py`.
 
-- [ ] Failing tests: `test_user_left_course_line_resets_card` (card at reps 3, interval 15 →
+- [x] Failing tests: `test_user_left_course_line_resets_card` (card at reps 3, interval 15 →
   reps 0, ease 2.5, due in 10 min, one `ReviewLog(grade="again")`);
   `test_recheck_does_not_double_reset` (running the check on the same game again → still one
   log); `test_opponent_deviation_unchanged`.
-- [ ] Implement with `apply_answer(card, False)`. Tests pass. Commit `A course line forgotten in
+- [x] Implement with `apply_answer(card, False)`. Tests pass. Commit `A course line forgotten in
   a game starts its card over`.
 
 ### Task 4: Course page Review / Learn
@@ -102,16 +102,16 @@ builder (`/repertoire/{color}/next`, `/explore`, `PUT`/`DELETE /position`, `PUT 
 components, `OpeningPractice.tsx` (reused as the Review player, given `courseId`),
 `frontend/src/services/api.ts`; delete `BuilderView.tsx` and the `/openings/practice` route.
 
-- [ ] Failing tests: `test_line_restricted_to_course` (two courses, both with due cards →
+- [x] Failing tests: `test_line_restricted_to_course` (two courses, both with due cards →
   `?course_id=A` only returns A's variation); `test_course_summary_counts` (3 leaf variations, one
   with a due card → `due_variations == 1`); `test_line_unknown_course_404` (another user's course
   → 404).
-- [ ] Implement backend; tests pass.
-- [ ] Frontend: course page with Review (count + "Review N variations", plays them in a row until
+- [x] Implement backend; tests pass.
+- [x] Frontend: course page with Review (count + "Review N variations", plays them in a row until
   `null`) above Learn (existing flow); colour page lists due counts per course; remove builder UI.
   `npm run build` passes.
-- [ ] Browser check: a course with due variations shows Review first; finishing them leaves only
+- [x] Browser check: a course with due variations shows Review first; finishing them leaves only
   Learn; a second course's lines never appear in the first's review; the overview shows only
   course lines. Screenshots.
-- [ ] Commit `Course page: review your variations, learn new ones`; CLAUDE.md (architecture
+- [x] Commit `Course page: review your variations, learn new ones`; CLAUDE.md (architecture
   bullets for the builder's removal and `course_id`, log line); PR with auto-merge.
