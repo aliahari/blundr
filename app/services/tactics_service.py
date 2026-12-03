@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 # Bump when the detection rules change: games checked with an older version are checked
 # again by the backfill, their rows updated in place (D5).
-DETECTOR_VERSION = 1
+DETECTOR_VERSION = 2  # 2: material bar 1 pawn, forks whose forker is taken and won back
 
 MATE_CP = 10000
 _MATE_THRESHOLD = 9000

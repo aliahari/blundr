@@ -335,6 +335,11 @@ Newest first. What a fresh session needs to know that the code and specs don't a
   card climbs 1, 6, 15, 37.5… days. Old `ReviewLog` rows may still say "easy"; cards keep the ease
   they had until their next wrong answer.
 
+- **2026-12-03 · Pawn forks (#63).** A tactic now needs a net material gain of 1, not 2 (the
+  eval gap already says it matters), and a fork counts when a target worth more than the forker
+  takes it and is taken back (b4 Bxb4 cxb4). `DETECTOR_VERSION` 2: the backfill re-checks every
+  game once and updates tactics in place.
+
 - **2026-12-01 · Tactics trainer (#57).** Learn → Tactics replaces Blunders: missed and allowed
   tactics from the user's games, tagged by theme, drilled as `find` / `spot` / `avoid` cards;
   Weak themes shows miss rate per theme (`found` rows are the denominator). Thresholds are

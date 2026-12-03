@@ -39,7 +39,10 @@ from app.config import settings
 from app.services.tactic_themes import PIECE_VALUES, material_balance, tag
 from app.services.tactics_service import MATE_CP, Candidate
 
-TACTIC_MIN_GAIN = 2  # material (pawns) the winner must net over the line
+# Material (pawns) the winner must net over the line. Every candidate already costs or wins
+# >= TACTICS_GAP_CP by the engine's eval, so the material only has to show the gain is concrete:
+# a pawn fork answered by taking the pawn nets a piece for two pawns (+1) and is a tactic.
+TACTIC_MIN_GAIN = 1
 
 
 @dataclass
@@ -236,7 +239,8 @@ def _gap(best: int, played: int) -> int:
 
 
 def _material_phrase(gain: int) -> str:
-    return {3: "a piece", 5: "a rook", 9: "a queen"}.get(gain, f"material worth {gain} pawns")
+    return {1: "a pawn", 2: "two pawns", 3: "a piece", 5: "a rook", 9: "a queen"}.get(
+        gain, f"material worth {gain} pawns")
 
 
 def _fallback(line: _Line, outcome: str, gap: int) -> str:

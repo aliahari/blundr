@@ -268,18 +268,31 @@ def _cuts_defence(line: _Line, ply: int, targets: dict[chess.Square, chess.Piece
 
 
 def _wins_one(line: _Line, ply: int, targets: dict[chess.Square, chess.PieceType]) -> bool:
-    """Whether the forking piece later captures one of the (non-king) targets, following both
-    as they move; false once the forking piece is taken."""
-    forker = line.moves[ply].to_square
+    """Whether the fork wins one of the (non-king) targets, following both as they move: the
+    forking piece later captures one, or a target worth more than the forking piece takes it
+    and is taken back on that square (a pawn fork answered by Bxb4 cxb4), with the line ending
+    ahead. False once anything else takes the forking piece."""
+    forker: chess.Square | None = line.moves[ply].to_square
+    forker_value = PIECE_VALUES[line.boards[ply + 1].piece_type_at(forker)]
     where = {sq for sq, t in targets.items() if t != chess.KING}
+    taker: chess.Square | None = None  # a target that took the forking piece stands here
     for later in range(ply + 1, len(line.moves)):
         move = line.moves[later]
         if later % 2 == 1:  # the loser's move: a target may run, the forker may be taken
-            if move.to_square == forker:
-                return False
+            if forker is not None and move.to_square == forker:
+                taker_type = line.boards[later].piece_type_at(move.from_square)
+                if move.from_square not in where or PIECE_VALUES[taker_type] <= forker_value:
+                    return False  # taken by another piece, or only an exchange
+                taker, forker = move.to_square, None
+                continue
+            if taker is not None and move.from_square == taker:
+                return False  # the target that took the forker got away
             if move.from_square in where:
                 where.discard(move.from_square)
                 where.add(move.to_square)
+        elif taker is not None:
+            if move.to_square == taker:
+                return _gain(line) > 0
         elif move.from_square == forker:
             if move.to_square in where:
                 return True

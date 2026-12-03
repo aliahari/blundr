@@ -196,6 +196,24 @@ def test_fork_whose_forker_is_taken_is_not_a_fork():
     assert "fork" not in [h.theme for h in hits]
 
 
+PAWN_FORK_FEN = "rn3rk1/pp3ppp/2p1p3/q1b5/4P1b1/2P1BN2/PP2BPPP/R2Q1RK1 w - - 0 12"
+
+
+def test_pawn_fork_answered_by_taking_the_pawn_is_a_fork():
+    # b4 hits the queen and the bishop; Bxb4 cxb4 Qxb4 gives back two pawns for the piece.
+    hits = _themes(PAWN_FORK_FEN, ["b2b4", "c5b4", "c3b4", "a5b4"])
+    assert hits[0] == ThemeHit("fork", "b4 forks the queen and the bishop")
+
+
+def test_forker_taken_by_a_cheaper_target_is_only_an_exchange():
+    # Qxd1+ hits the king and the rook on d7, Rxd1 takes the queen and Rxd1 takes back:
+    # the rook is worth less than the queen, so this is a trade (an x-ray), not a fork.
+    board = chess.Board("3r4/p2b1ppk/1p2p2p/8/1Q1R4/4P3/PP2qPPP/3R2K1 w - - 4 22")
+    board.push_uci("d4d7")
+    line = [chess.Move.from_uci(u) for u in ["e2d1", "d7d1", "d8d1", "b4e1", "d1e1"]]
+    assert "fork" not in [h.theme for h in tag(board, line, chess.BLACK)]
+
+
 def test_pin_explanation():
     # Re1 pins the knight to the king; f4 attacks it and fxe5 wins it.
     hits = _themes("4k3/7p/8/4n3/8/8/5P2/K2R4 w - - 0 1", ["d1e1", "h7h6", "f2f4", "h6h5", "f4e5"])
