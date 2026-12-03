@@ -251,3 +251,17 @@ def test_found_needs_the_played_move_accepted():
     assert _run_stub(engine, board, "b5d6", "b5d6", Candidate(1, "found", 300, 290)) == []
     found = _run_stub(engine, board, "b5c7", "b5c7", Candidate(1, "found", 300, 290))
     assert [f.outcome for f in found] == ["found"]
+
+
+def test_pawn_fork_winning_a_piece_for_two_pawns():
+    # b4 forks queen and bishop; the best defence Bxb4 cxb4 Qxb4 nets White only +1 in
+    # material, but the engine rates it about +4: a missed fork, not "no clear theme".
+    board = chess.Board("rn3rk1/pp3ppp/2p1p3/q1b5/4P1b1/2P1BN2/PP2BPPP/R2Q1RK1 w - - 0 12")
+    findings = _run(board, "f3d4", "b2b4", Candidate(23, "gap", 431, 50))
+
+    missed = [f for f in findings if f.outcome == "missed"]
+    assert len(missed) == 1
+    f = missed[0]
+    assert f.themes[0] == "fork"
+    assert f.explanation == "b4 forks the queen and the bishop"
+    assert f.plies[0].uci == "b2b4"

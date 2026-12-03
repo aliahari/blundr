@@ -83,7 +83,9 @@ For each candidate, `services/tactics_engine.py` runs Stockfish at depth 18 (set
    capture, check or promotion in the last ply and no piece en prise, at most 12 plies
    (`TACTICS_MAX_PLIES`). The **winner** is the side whose tactic it is.
 2. **Is it a tactic?** Material (pawn 1, minor 3, rook 5, queen 9) at the end of the line minus at
-   the start ≥ 2 for the winner, or the line ends in mate. Otherwise the candidate has no tactic
+   the start ≥ 1 for the winner (2026-12-03, was ≥ 2: the candidate's ≥ 2-pawn eval gap already
+   says it matters, and a pawn fork answered by taking the pawn nets a piece for two pawns, +1),
+   or the line ends in mate. Otherwise the candidate has no tactic
    in that direction. A gap with no tactic in either direction is kept as `missed`/`allowed` with
    `themes = []` only if `gap ≥ 300` (a real drop worth training as "no clear theme"); below that
    it is dropped.
