@@ -408,3 +408,11 @@ def test_other_users_set_is_404():
     assert client.get(f"/api/woodpecker/sets/{sid}", headers=other).status_code == 404
     assert client.get(f"/api/woodpecker/sets/{sid}/next", headers=other).status_code == 404
     assert client.post(f"/api/woodpecker/sets/{sid}/stop", headers=other).status_code == 404
+
+
+def test_woodpecker_board_has_no_review_history():
+    headers, uid = _user("wp_history")
+    _tactics(uid, 12)
+    sid = _make(headers, source="recent", size=25).json()["id"]
+    nxt = client.get(f"/api/woodpecker/sets/{sid}/next", headers=headers).json()
+    assert nxt["practice"]["history"] is None

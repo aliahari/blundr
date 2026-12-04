@@ -1,4 +1,5 @@
 import { ReactNode, useState } from 'react';
+import { Link } from 'react-router-dom';
 
 export interface ComboPoint {
   date: string;
@@ -22,6 +23,10 @@ interface ComboChartProps {
   labelEvery?: number;
   /** Controls shown on the right of the title, e.g. a filter */
   actions?: ReactNode;
+  /** Makes the title a link to this path */
+  titleLink?: string;
+  /** x-axis / tooltip label for a point's date (default: "Nov 3" from a YYYY-MM-DD date) */
+  formatDate?: (date: string) => string;
 }
 
 const W = 560;
@@ -50,7 +55,8 @@ const fmtDate = (iso: string): string => {
  */
 function ComboChart({
   title, points, barLabel, lineLabel, barColor, lineColor,
-  lineMax = 'auto', lineSuffix = '', labelEvery = 7, actions,
+  lineMax = 'auto', lineSuffix = '', labelEvery = 7, actions, titleLink,
+  formatDate = fmtDate,
 }: ComboChartProps) {
   const [hover, setHover] = useState<number | null>(null);
 
@@ -68,18 +74,20 @@ function ComboChart({
   const yLine = (v: number) => PAD.top + plotH * (1 - v / yLineMax);
   const cx = (i: number) => PAD.left + slot * i + slot / 2;
 
-  // Line segments, broken at null gaps
+  // Line segments, broken at null gaps; a value with no neighbour is a dot
   const segments: string[] = [];
-  let current: string[] = [];
+  const dots: [number, number][] = [];
+  let current: [number, number][] = [];
+  const flush = () => {
+    if (current.length > 1) segments.push(current.map(([x, y]) => `${x},${y}`).join(' '));
+    else if (current.length === 1) dots.push(current[0]);
+    current = [];
+  };
   points.forEach((p, i) => {
-    if (p.line === null) {
-      if (current.length > 1) segments.push(current.join(' '));
-      current = [];
-    } else {
-      current.push(`${cx(i)},${yLine(p.line)}`);
-    }
+    if (p.line === null) flush();
+    else current.push([cx(i), yLine(p.line)]);
   });
-  if (current.length > 1) segments.push(current.join(' '));
+  flush();
 
   const isEmpty = points.every(p => p.bar === 0) && lineVals.length === 0;
   const labelIdx = new Set<number>();
@@ -91,7 +99,9 @@ function ComboChart({
   return (
     <div className="chart-card">
       <div className="chart-header">
-        <h4 className="chart-title">{title}</h4>
+        <h4 className="chart-title">
+          {titleLink ? <Link className="chart-title-link" to={titleLink}>{title}</Link> : title}
+        </h4>
         {actions}
       </div>
       <div className="chart-body">
@@ -153,6 +163,10 @@ function ComboChart({
             />
           ))}
 
+          {dots.map(([x, y]) => (
+            <circle key={`${x}`} cx={x} cy={y} r="3" fill={lineColor} />
+          ))}
+
           {/* Hover marker on the line (≥8px) */}
           {hover !== null && points[hover].line !== null && (
             <circle
@@ -175,7 +189,7 @@ function ComboChart({
           {/* Sparse x labels */}
           {points.map((p, i) => labelIdx.has(i) && (
             <text key={p.date} x={cx(i)} y={H - 18} textAnchor="middle" className="chart-axis-text">
-              {fmtDate(p.date)}
+              {formatDate(p.date)}
             </text>
           ))}
         </svg>
@@ -197,7 +211,7 @@ function ComboChart({
             className="chart-tooltip"
             style={{ left: `${(cx(hover) / W) * 100}%` }}
           >
-            <span className="chart-tooltip-date">{fmtDate(points[hover].date)}</span>
+            <span className="chart-tooltip-date">{formatDate(points[hover].date)}</span>
             <span className="chart-tooltip-value">
               <span className="chart-tooltip-swatch" style={{ background: barColor }} />
               {points[hover].bar}

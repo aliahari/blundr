@@ -128,6 +128,7 @@ first touches it. Don't add a second module-level `TestClient`.
   (`/stats/repertoire-depth`: of games that reached a prepared position on the user's turn, the %
   where they played another move; opponent exits don't count). The latter is replayed against
   the current repertoire on every request, never from the stored `repertoire_*` columns.
+  `month_of()` / `last_months()` / `local_date()`: calendar months and days in `User.timezone`.
 - `services/explanation_service.py` — opening explanations written by Claude (Anthropic SDK,
   Message Batches API at half price), grounded in engine and game data, in three short parts
   (`their_move` / `why_this_move` / `plan`, `PROMPT_VERSION` 4). Claude rows from an older
@@ -157,8 +158,9 @@ first touches it. Don't add a second module-level `TestClient`.
     restarts a dead engine. The first run after deploy re-analyses pre-Phase-1 games and re-points
     old blunder cards (below); a game without moves only gets its blunder cards moved onto
     fallback tactics (no engine), and is checked properly once the move backfill fills it.
-  - `routes/tactics.py` (`GET /tactics/themes`: per-theme miss rate and weakest themes) and
-    `GET /reviews/tactic` in `routes/reviews.py`.
+  - `GET /stats/tactic-themes` in `routes/stats.py` (per-theme totals and monthly miss rate,
+    specs/features/03-tactics/progress-stats.md; shown on `/stats/tactics`, `TacticsStatsPage`)
+    and `GET /reviews/tactic` in `routes/reviews.py` (with the tactic's review `history`).
   - `services/tactic_payload.py` — `tactic_payload(db, tactic, card_type, cards=None)`: the
     board payload of one tactic, shared by `/reviews/tactic` (with its cards) and Woodpecker
     (no cards: nothing graded).
@@ -276,8 +278,9 @@ so deep links work in production. `services/api.ts` is the sole fetch layer (JWT
 as `Authorization: Bearer`). Chessboard UI (`TacticsPractice.tsx`, `OpeningPractice.tsx`) uses `react-chessboard` +
 `chess.js`, distinct from the backend's `python-chess`. Every board's click-to-move comes from
 `utils/clickToMove.ts`; a board's own square highlights go in as its `squareStyles`, never as a
-`customSquareStyles` prop of its own (it would replace the selection; a test checks every board). `/tactics` is `TacticsPractice` +
-`WeakThemes`; every board's promotions go through `utils/promotion.ts` (modal dialog).
+`customSquareStyles` prop of its own (it would replace the selection; a test checks every board). `/tactics` is training
+only (`TacticsPractice`); its stats are `/stats/tactics`, reached from Home's tactics chart
+(`TacticRateChart`, shared by both). Every board's promotions go through `utils/promotion.ts` (modal dialog).
 
 **Config** (`app/config.py`): a single pydantic-settings `Settings` object read from `.env`.
 `CORS_ORIGINS` and `DEFAULT_GAME_TYPES` are comma-separated strings (not JSON arrays) via a custom
@@ -337,6 +340,12 @@ of a week-long session's usage was re-reading its own history). So:
 ## Project log
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
+
+- **2026-12-04 · Tactics progress stats (#74).** `/stats/tactics` (from Home's tactics chart):
+  the rate chart plus every theme's monthly miss rate (`GET /stats/tactic-themes`, null under 2
+  moments); `/tactics/themes` and `WeakThemes` are gone, the Tactics tab is training only. After
+  solving in review the board shows the game date and the tactic's review history (Woodpecker:
+  date only). `ComboChart` now draws a lone value as a dot. No schema change.
 
 - **2026-12-04 · Theory preferred only within 50 cp (#70).** A course prefers a theory move only within
   `COURSE_WINDOW_CP` of the best; 50–100 cp theory moves are also-good, never picked. The audit of

@@ -43,7 +43,7 @@ from ..services.explanation_service import preferred_explanation
 from ..services.masters_service import MastersBook, is_theory
 from ..services.repertoire_service import line_to, reachable
 from ..services.srs_service import apply_answer
-from ..services.tactic_payload import tactic_payload
+from ..services.tactic_payload import tactic_history, tactic_payload
 from ..services.theory_line import out_of_theory_at
 from .analysis import blunder_to_response
 from .deps import get_current_user
@@ -652,10 +652,13 @@ async def next_tactic(
             return None
         tactic, card_type = first[0].tactic, first[0].card_type
         try:
-            return await _tactic_practice(db, tactic, card_type)
+            payload = await _tactic_practice(db, tactic, card_type)
         except (ValueError, AssertionError, KeyError) as exc:
             logger.warning(f"Tactic {tactic.id} can't be replayed, skipped: {exc!r}")
             bad = bad | {tactic.id}
+            continue
+        payload.history = await tactic_history(db, user, tactic.id)
+        return payload
     return None
 
 

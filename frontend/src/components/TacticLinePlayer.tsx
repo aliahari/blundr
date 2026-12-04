@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
 import { answerCard, postTrainingRun } from '../services/api';
-import type { TacticCardType, TacticMove, TacticPractice } from '../types';
+import type { TacticCardType, TacticHistory, TacticMove, TacticPractice } from '../types';
 import BoardWithPanel from './BoardWithPanel';
 import { IconArrowRight } from './icons';
 import { useClickToMove } from '../utils/clickToMove';
@@ -83,6 +83,29 @@ function finalFen(tactic: TacticPractice): string {
   } catch {
     return last.fen_before;
   }
+}
+
+/** A naive-UTC time from the backend as a Date. */
+const utc = (iso: string) => new Date(/[zZ]|[+-]\d\d:\d\d$/.test(iso) ? iso : `${iso}Z`);
+
+/** "12 Nov 2026" (in the browser's locale): when the game was played. */
+export function formatGameDate(playedAt: string): string {
+  return utc(playedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/** "Before today: reviewed 4 times · 9 of 12 moves right · last wrong 2 Dec"
+ * (specs/features/03-tactics/progress-stats.md D4). */
+export function historyLine(h: TacticHistory): string {
+  if (h.answers === 0) return "First time you've seen this one.";
+  const parts = [
+    `Before today: reviewed ${h.times} time${h.times === 1 ? '' : 's'}`,
+    `${h.right} of ${h.answers} move${h.answers === 1 ? '' : 's'} right`,
+  ];
+  if (h.last_wrong_at) {
+    const day = utc(h.last_wrong_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    parts.push(`last wrong ${day}`);
+  }
+  return parts.join(' · ');
 }
 
 function isAsked(move: TacticMove, mode: Props['mode']): boolean {
@@ -273,9 +296,12 @@ export default function TacticLinePlayer({ practice: t, mode, onFinished, onNext
                   : t.explanation && <p className="tactic-explanation">{t.explanation}</p>}
                 <p className="tactic-game">
                   <a href={`https://lichess.org/${t.lichess_game_id}`} target="_blank" rel="noopener noreferrer">
-                    Your game vs {t.opponent}, move {t.move_number}
+                    Your game vs {t.opponent} · {formatGameDate(t.played_at)} · move {t.move_number}
                   </a>
                 </p>
+                {mode === 'review' && t.history && (
+                  <p className="tactic-history muted">{historyLine(t.history)}</p>
+                )}
                 <div className="review-grades">
                   <button type="button" className="btn btn-primary" onClick={onNext}>
                     <IconArrowRight size={16} /> {nextLabel ?? 'Next'}

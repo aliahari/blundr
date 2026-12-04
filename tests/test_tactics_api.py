@@ -1,4 +1,4 @@
-"""Phase 3, task 8: the tactic review endpoint and the weak-themes list
+"""Phase 3, task 8: the tactic review endpoint
 (specs/features/03-tactics/design.md D1, D6, D7; requirements R3, R4, R5).
 
 Rows are written straight into the test database. The position is the fork game's: after
@@ -276,44 +276,6 @@ def test_overview_counts_tactic_items_mastered():
     assert client.get("/api/stats/overview", headers=h).json()["tactics_mastered"] == 1
 
 
-def test_themes_min_three():
-    h, uid = _user("tac_themes")
-    game = _game(uid, "tacthem")
-    for ply, outcome in ((1, "missed"), (3, "missed"), (5, "found")):
-        _tactic(uid, game, outcome, ply=ply, themes=["fork"])
-    for ply in (7, 9):
-        _tactic(uid, game, "allowed", ply=ply, themes=["pin"])
-    r = client.get("/api/tactics/themes", headers=h)
-    assert r.status_code == 200, r.text
-    assert r.json() == [
-        {"theme": "fork", "missed": 2, "allowed": 0, "found": 1, "miss_rate": 0.67},
-    ]
-
-
-def test_themes_order_multi_theme_and_no_clear_theme_last():
-    h, uid = _user("tac_themes_order")
-    game = _game(uid, "tacthord")
-    ply = iter(range(1, 200, 2))
-    for _ in range(3):
-        _tactic(uid, game, "allowed", ply=next(ply), themes=["hanging_piece", "fork"])
-    _tactic(uid, game, "missed", ply=next(ply), themes=["hanging_piece"])
-    for _ in range(4):
-        _tactic(uid, game, "missed", ply=next(ply), themes=[])
-    body = client.get("/api/tactics/themes", headers=h).json()
-    assert body == [
-        {"theme": "hanging_piece", "missed": 1, "allowed": 3, "found": 0, "miss_rate": 1.0},
-        {"theme": "fork", "missed": 0, "allowed": 3, "found": 0, "miss_rate": None},
-        {"theme": None, "missed": 4, "allowed": 0, "found": 0, "miss_rate": 1.0},
-    ]
-
-
-def test_themes_empty_user():
-    h, _ = _user("tac_themes_empty")
-    r = client.get("/api/tactics/themes", headers=h)
-    assert r.status_code == 200
-    assert r.json() == []
-
-
 def _set(sql: str, params=()):
     con = _con()
     try:
@@ -419,3 +381,48 @@ def test_timeline_mastered_counts_only_served_cards():
         con.close()
     timeline = client.get("/api/stats/timeline", headers=h, params={"days": 7}).json()
     assert timeline[-1]["mastered_pct"] == 100.0
+
+
+def _log(uid: int, card_id: int, grade: str, at: str):
+    _set("INSERT INTO review_logs (user_id, card_id, grade, reviewed_at) VALUES (?, ?, ?, ?)",
+         (uid, card_id, grade, at))
+
+
+def test_history_of_a_never_reviewed_tactic():
+    h, uid = _user("tac_hist_new")
+    tid = _tactic(uid, _game(uid, "tachist0"), "missed", line=FIND_LINE)
+    _card(uid, tid, "find", 0)
+    body = _tactic_review(h)
+    assert body["tactic_id"] == tid
+    assert body["history"] == {"times": 0, "answers": 0, "right": 0, "last_wrong_at": None}
+
+
+def test_history_counts_every_card_of_the_tactic_only():
+    h, uid = _user("tac_hist")
+    game = _game(uid, "tachist1")
+    tid = _tactic(uid, game, "missed", line=FIND_LINE)
+    c0 = _card(uid, tid, "find", 0, reviewed=True)
+    c1 = _card(uid, tid, "find", 1, due=FUTURE, reviewed=True)
+    other = _tactic(uid, game, "missed", ply=9, line=FIND_LINE)
+    c_other = _card(uid, other, "find", 0, due=FUTURE, reviewed=True)
+    _log(uid, c0, "again", "2026-11-01 09:00:00")
+    _log(uid, c1, "good", "2026-11-01 09:00:30")  # same day: one time
+    _log(uid, c0, "easy", "2026-11-10 09:00:00")  # legacy grade, right
+    _log(uid, c1, "again", "2026-11-12 18:00:00")
+    _log(uid, c_other, "again", "2026-11-20 09:00:00")  # another tactic: not counted
+    body = _tactic_review(h)
+    assert body["tactic_id"] == tid
+    assert body["history"] == {"times": 3, "answers": 4, "right": 2,
+                               "last_wrong_at": "2026-11-12T18:00:00"}
+
+
+def test_history_days_in_the_users_timezone():
+    h, uid = _user("tac_hist_tz")
+    tid = _tactic(uid, _game(uid, "tachist2"), "missed", line=FIND_LINE)
+    c0 = _card(uid, tid, "find", 0, reviewed=True)
+    # 22:30 and 23:30 UTC on Nov 1: one day in UTC, two in Zurich (00:30 Nov 2)
+    _log(uid, c0, "good", "2026-11-01 22:30:00")
+    _log(uid, c0, "good", "2026-11-01 23:30:00")
+    assert _tactic_review(h)["history"]["times"] == 1
+    _set("UPDATE users SET timezone = 'Europe/Zurich' WHERE id = ?", (uid,))
+    assert _tactic_review(h)["history"]["times"] == 2

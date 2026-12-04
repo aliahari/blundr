@@ -10,6 +10,7 @@ import {
   CourseLearnPage, CoursePage, CourseReviewPage, OpeningsColourPage, OpeningsLayout, RepertoirePage,
 } from './pages/OpeningsPage';
 import TacticsPage from './pages/TacticsPage';
+import TacticsStatsPage from './pages/TacticsStatsPage';
 import TacticsLayout from './pages/TacticsLayout';
 import WoodpeckerDrill from './pages/WoodpeckerDrill';
 import WoodpeckerPage from './pages/WoodpeckerPage';
@@ -170,6 +171,7 @@ function App() {
               <Route path="woodpecker" element={<WoodpeckerPage />} />
               <Route path="woodpecker/:setId" element={<WoodpeckerDrill />} />
             </Route>
+            <Route path="/stats/tactics" element={<TacticsStatsPage />} />
             <Route path="/strategy" element={<ComingSoonPage area="strategy" />} />
             <Route path="/endgames" element={<ComingSoonPage area="endgames" />} />
             <Route path="/settings" element={<SettingsPage onSaved={refreshUser} />} />

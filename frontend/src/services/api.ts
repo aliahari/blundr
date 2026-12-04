@@ -27,7 +27,7 @@ import {
   SettingsUpdate,
   StatsOverview,
   TacticPractice,
-  ThemeStat,
+  TacticThemes,
   TacticRatePoint,
   TimelinePoint,
   WoodpeckerAttemptOut,
@@ -374,8 +374,9 @@ export const stopWoodpeckerSet = async (id: number): Promise<WoodpeckerSet> =>
   authFetch<WoodpeckerSet>(`/woodpecker/sets/${id}/stop`, { method: 'POST' });
 
 /** The user's weak themes: themes that came up 3+ times, most missed + allowed first. */
-export const getThemeStats = async (): Promise<ThemeStat[]> =>
-  authFetch<ThemeStat[]>('/tactics/themes');
+/** Every theme's totals and monthly miss rate (progress-stats D3). */
+export const getTacticThemes = async (months: number = 12): Promise<TacticThemes> =>
+  authFetch<TacticThemes>(`/stats/tactic-themes?months=${months}`);
 
 /** A right or wrong answer; a wrong one starts the card over. */
 export const answerCard = async (cardId: number, correct: boolean): Promise<ReviewCardInfo> =>

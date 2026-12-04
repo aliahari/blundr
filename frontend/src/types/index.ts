@@ -461,7 +461,16 @@ export interface TacticPractice {
   lichess_game_id: string;
   move_number: number; // full-move number of the user's move in the game
   opponent: string;
-  played_at: string;
+  played_at: string; // naive UTC
+  history?: TacticHistory | null; // review queue only; null in Woodpecker
+}
+
+/** The tactic's review history before this review (progress-stats D4). */
+export interface TacticHistory {
+  times: number; // distinct days with at least one answer
+  answers: number;
+  right: number;
+  last_wrong_at: string | null; // naive UTC ISO
 }
 
 // --- Woodpecker drills (specs/features/03-tactics/woodpecker.md) ---
@@ -533,4 +542,23 @@ export interface ThemeStat {
   allowed: number;
   found: number;
   miss_rate: number | null; // 0..1, missed / (missed + found)
+}
+
+/** One theme in one calendar month (progress-stats D2). */
+export interface ThemeMonth {
+  month: string; // "2026-11"
+  missed: number;
+  allowed: number;
+  found: number;
+  miss_rate: number | null; // null under 2 moments (missed + found)
+}
+
+export interface ThemeTrend extends ThemeStat {
+  by_month: ThemeMonth[]; // one per TacticThemes.months, in order
+}
+
+/** GET /stats/tactic-themes */
+export interface TacticThemes {
+  months: string[]; // oldest first
+  themes: ThemeTrend[];
 }

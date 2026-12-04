@@ -13,7 +13,8 @@ Progress measures computed from stored game data.
 """
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import chess
 
@@ -28,6 +29,34 @@ class GameMoves:
     user_color: str  # "white" | "black"
     positions: list[dict]  # AnalyzedGame.positions, decoded
     plies: set[int] = field(default_factory=set)  # the user's plies to count (1-based)
+
+
+def _zone(tz_name: str | None) -> ZoneInfo:
+    """The user's timezone; UTC when unset or unknown."""
+    try:
+        return ZoneInfo(tz_name or "UTC")
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("UTC")
+
+
+def local_date(at: datetime, tz_name: str | None) -> date:
+    """The calendar day of a naive-UTC time in the user's timezone."""
+    return at.replace(tzinfo=UTC).astimezone(_zone(tz_name)).date()
+
+
+def month_of(played_at: datetime, tz_name: str | None) -> str:
+    """A naive-UTC time's calendar month ("YYYY-MM") in the user's timezone."""
+    return local_date(played_at, tz_name).strftime("%Y-%m")
+
+
+def last_months(now_utc: datetime, tz_name: str | None, n: int) -> list[str]:
+    """The `n` calendar months ending with the current one in the user's timezone,
+    oldest first. `now_utc` may be naive (UTC) or aware."""
+    if now_utc.tzinfo is not None:
+        now_utc = now_utc.astimezone(UTC).replace(tzinfo=None)
+    today = local_date(now_utc, tz_name)
+    index = today.year * 12 + today.month - 1
+    return [f"{i // 12:04d}-{i % 12 + 1:02d}" for i in range(index - n + 1, index + 1)]
 
 
 def week_start(day: date) -> date:
