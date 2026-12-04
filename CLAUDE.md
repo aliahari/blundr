@@ -347,6 +347,12 @@ Newest first. What a fresh session needs to know that the code and specs don't a
   solving in review the board shows the game date and the tactic's review history (Woodpecker:
   date only). `ComboChart` now draws a lone value as a dot. No schema change.
 
+- **2026-12-04 · Courses reach their own moves.** W3's backfill only claimed `source="course"` rows,
+  so builder moves a course had taught (1...d5, 2...Nf6 in the Scandinavian) were hidden while the
+  course moves below them stayed trained: the course saw a gap, picked another move and pruned the
+  line. `db._adopt_hidden_ancestors` (every start) gives such a row the course below it;
+  `repertoire_service.cut_off()` finds course moves not reached through course moves (logged).
+
 - **2026-12-04 · Theory preferred only within 50 cp (#70).** A course prefers a theory move only within
   `COURSE_WINDOW_CP` of the best; 50–100 cp theory moves are also-good, never picked. The audit of
   production courses found the Vienna course's own picks mostly fine; moves aren't changed by

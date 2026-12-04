@@ -5,6 +5,7 @@ A single async engine + sessionmaker for the whole app. Tables are created
 at startup (see main.py lifespan) — fine for SQLite; if this ever moves to
 Postgres, swap create_all for Alembic migrations.
 """
+import logging
 from datetime import UTC, datetime
 
 import chess
@@ -13,6 +14,8 @@ from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy.schema import CreateTable
 
 from .config import settings
+
+logger = logging.getLogger(__name__)
 
 
 class Base(DeclarativeBase):
@@ -151,6 +154,7 @@ async def create_tables() -> None:
             " ON repertoire_moves (course_id)"
         )
         await conn.run_sync(_backfill_course_ids)
+        await conn.run_sync(_adopt_hidden_ancestors)
         # Woodpecker drills: at most one active set per user
         # (specs/features/03-tactics/woodpecker.md)
         await conn.exec_driver_sql(
@@ -222,6 +226,36 @@ def _backfill_course_ids(conn) -> None:
             if owner is not None:
                 conn.exec_driver_sql(
                     "UPDATE repertoire_moves SET course_id = ? WHERE id = ?", (owner, row_id))
+
+
+def _adopt_hidden_ancestors(conn) -> None:
+    """
+    A hidden move (no course) on the line to a course move joins that course:
+    courses taught builder moves before course_id existed, and the backfill
+    above only claimed "course" rows, so the course saw a gap there, picked
+    another move and cut off what it had taught below. Runs every start; a
+    second run changes nothing. Course moves still cut off are logged.
+    """
+    from .services.repertoire_service import cut_off, hidden_ancestors
+
+    pending = conn.exec_driver_sql(
+        "SELECT DISTINCT user_id, color FROM repertoire_moves WHERE course_id IS NOT NULL"
+    ).fetchall()
+    for user_id, color in pending:
+        rows = conn.exec_driver_sql(
+            "SELECT id, position_key, move_uci, course_id FROM repertoire_moves"
+            " WHERE user_id = ? AND color = ?", (user_id, color)).fetchall()
+        moves = {key: uci for _, key, uci, _ in rows}
+        course_ids = {key: cid for _, key, _, cid in rows}
+        ids = {key: row_id for row_id, key, _, _ in rows}
+        for key, cid in hidden_ancestors(color, moves, course_ids).items():
+            conn.exec_driver_sql(
+                "UPDATE repertoire_moves SET course_id = ? WHERE id = ?", (cid, ids[key]))
+            course_ids[key] = cid
+        lost = cut_off(color, moves, course_ids)
+        if lost:
+            logger.warning("user %s %s: %d course moves not reached from the start",
+                           user_id, color, len(lost))
 
 
 def _rebuild_review_cards(conn) -> None:

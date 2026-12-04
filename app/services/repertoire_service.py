@@ -301,6 +301,38 @@ def reachable(color: str, accepted: Mapping[str, str]) -> dict[str, str | None]:
     return parents
 
 
+def hidden_ancestors(
+    color: str, moves: Mapping[str, str], course_ids: Mapping[str, int | None]
+) -> dict[str, int]:
+    """
+    Hidden moves (no course) that a course move's line passes through, each
+    with the course to adopt it: a course's moves must be reached through its
+    own moves, or the course plays something else there and cuts off what it
+    taught below. `moves` is every repertoire row's key -> uci (hidden ones
+    included), `course_ids` key -> course id or None. Where several courses'
+    moves lie below one, the lowest course id (the oldest) takes it.
+    """
+    parents = reachable(color, moves)
+    adopt: dict[str, int] = {}
+    trained = sorted((cid, key) for key, cid in course_ids.items() if cid is not None)
+    for cid, key in trained:
+        node = parents.get(key)
+        while node is not None:
+            if course_ids.get(node) is None:
+                adopt.setdefault(node, cid)
+            node = parents[node]
+    return adopt
+
+
+def cut_off(
+    color: str, moves: Mapping[str, str], course_ids: Mapping[str, int | None]
+) -> list[str]:
+    """Course moves the course moves alone don't reach from the start (should be none)."""
+    trained = {key: moves[key] for key, cid in course_ids.items() if cid is not None}
+    reached = reachable(color, trained)
+    return sorted(key for key in trained if key not in reached)
+
+
 def line_to(
     key: str, accepted: Mapping[str, str], parents: Mapping[str, str | None]
 ) -> list[str] | None:
