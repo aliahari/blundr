@@ -335,9 +335,8 @@ of a week-long session's usage was re-reading its own history). So:
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
 
-- **2026-12-04 · Course Review / Learn screens, also-good moves (specs/features/app-structure/
-  course-review-learn.md).** Courses pick the engine's top move (theory up to 100 cp behind), only
-  new picks change. A course's home has Review (due badge) and Learn as their own routes
+- **2026-12-04 · Course Review / Learn screens, also-good moves (#68).** Courses pick
+  the engine's top move (theory up to 100 cp behind), only new picks change. A course's home has Review (due badge) and Learn as their own routes
   (`…/courses/:id/review`, `…/learn`), colour tabs hidden on both. "Why they played" shows in
   review and drill runs only after a wrong move. No schema change; four `COURSE_*` settings (also
   in docker-compose). `tests/test_course_steps.py::test_step_yours_on_spine` fails when run right
