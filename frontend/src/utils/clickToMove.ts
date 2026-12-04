@@ -12,6 +12,11 @@ import { Chess } from 'chess.js';
  * function gives into <Chessboard>, with this render's position and handler:
  *   const clickToMove = useClickToMove();
  *   <Chessboard {...clickToMove({ fen, side, enabled, tryMove: onPieceDrop })} />
+ *
+ * The spread sets the board's `customSquareStyles`. A board with square
+ * highlights of its own passes them as `squareStyles` here and never sets
+ * `customSquareStyles` itself: a second prop after the spread replaces the
+ * selection and its dots (clickToMove.test.ts checks every board).
  */
 
 export interface ClickToMoveOptions {
@@ -23,6 +28,8 @@ export interface ClickToMoveOptions {
   enabled: boolean;
   /** The board's drop handler; true when the move was played. */
   tryMove: (from: string, to: string, piece: string) => boolean;
+  /** The board's own square highlights, shown under the selection and its targets. */
+  squareStyles?: Record<string, CSSProperties>;
 }
 
 const SELECTED: CSSProperties = { background: 'rgba(212, 163, 74, 0.55)' };
@@ -45,7 +52,7 @@ export function useClickToMove() {
   // The selected square, with the position it was selected in
   const [selected, setSelected] = useState<{ square: string; fen: string } | null>(null);
 
-  return ({ fen, side, enabled, tryMove }: ClickToMoveOptions) => {
+  return ({ fen, side, enabled, tryMove, squareStyles }: ClickToMoveOptions) => {
     // A selection belongs to the position it was made in: a new position
     // (the next move, the next card) starts with none.
     const active = enabled && selected?.fen === fen && ownPiece(fen, selected.square, side)
@@ -67,7 +74,7 @@ export function useClickToMove() {
       select(ownPiece(fen, square, side) ? square : null);
     };
 
-    const customSquareStyles: Record<string, CSSProperties> = {};
+    const customSquareStyles: Record<string, CSSProperties> = { ...squareStyles };
     if (active) {
       customSquareStyles[active] = SELECTED;
       try {
