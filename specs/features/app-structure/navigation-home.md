@@ -16,7 +16,9 @@ shows stats and charts from `/stats/overview`, `/stats/timeline`, `/stats/blunde
 | `/` | Home: stats, rings slot (W4 fills it) |
 | `/openings` | redirects to `/openings/white` |
 | `/openings/:color` | the colour page (today's `ColourHome` and course list; W3 reworks it) |
-| `/openings/:color/courses/:courseId` | a course (today's `CourseView`; W3 adds Review / Learn) |
+| `/openings/:color/courses/:courseId` | a course's home: progress, Review (due badge) and Learn (course-review-learn.md) |
+| `/openings/:color/courses/:courseId/review` | the course's line review (`OpeningPractice`), no colour tabs |
+| `/openings/:color/courses/:courseId/learn` | the course board (`CourseView`), no colour tabs |
 | `/openings/:color/repertoire` | the repertoire overview (today's `OverviewView`) |
 | `/openings/practice` | today's whole-line practice (`OpeningPractice`), until W3 moves review into courses |
 | `/tactics` | the tactics trainer and weak themes (from #57) |

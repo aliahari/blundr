@@ -102,13 +102,22 @@ first touches it. Don't add a second module-level `TestClient`.
   moves (in memory), search, entry point. `services/course_walk.py` — pure: the builder's `walk()`
   started at the entry point (floor 1 in 100 from there), spine replies always followed, spine
   gaps first; a spine move is learned only once it's in the repertoire. `services/course_service.py`
-  + `routes/courses.py` — recommendation (engine moves within 50 cp, best score at the user's
-  level, else masters, else engine best), the step / play / go-deeper endpoints, conflicts as a 409
+  + `routes/courses.py` — recommendation off the spine (`recommend()`, specs/features/app-structure/
+  course-review-learn.md C1: engine moves within `COURSE_WINDOW_CP` 50, theory within
+  `COURSE_THEORY_WINDOW_CP` 100; the engine's top theory move, else its top move, switched only for
+  a move scoring `COURSE_LEVEL_GAP` more at the user's level with `COURSE_LEVEL_MIN_GAMES` on both),
+  the step / play / go-deeper endpoints, conflicts as a 409
   with the count `_prune` would remove. A variation with a new move is then drilled: replayed from
   the start until 2 clean runs in a row (`POST /courses/{id}/drill`; the client says whether a run
   was clean), and steps follow the drilled line until then. `builder_prefetch.schedule_course_prefetch` works 4 user
   moves ahead and calls `explanation_service.explain_now` (direct Claude calls, at most
   `COURSE_EXPLANATIONS_PER_DAY` a day, counted in memory, shielded from job cancellation).
+- Also-good moves (course-review-learn C2): `course_service.also_good()` — the other moves
+  `allowed_moves()` accepts, from stored engine lines only (`cached_engine_lines`, never a new run).
+  Sent as `also_good` on each user move of `/reviews/line` and on a course's "yours" step; the
+  boards show them in blue, take them back and don't grade or reveal the course move.
+- `services/theory_line.py` — `out_of_theory_at()`, pure: the first move of a line that isn't
+  `is_theory()`, sent with a line and a course step for the "Out of theory" marker.
 - `services/repertoire_graph.py` — `build_graph()`, pure: a colour's game tree merged with the
   trained repertoire, master moves and dataset theory, folded; the one mark is "you left theory".
   Behind `/repertoire/{color}/graph`, the read-only overview at `/openings/:color/repertoire`.
@@ -325,6 +334,15 @@ of a week-long session's usage was re-reading its own history). So:
 ## Project log
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
+
+- **2026-12-04 · Course Review / Learn screens, also-good moves (specs/features/app-structure/
+  course-review-learn.md).** Courses pick the engine's top move (theory up to 100 cp behind), only
+  new picks change. A course's home has Review (due badge) and Learn as their own routes
+  (`…/courses/:id/review`, `…/learn`), colour tabs hidden on both. "Why they played" shows in
+  review and drill runs only after a wrong move. No schema change; four `COURSE_*` settings (also
+  in docker-compose). `tests/test_course_steps.py::test_step_yours_on_spine` fails when run right
+  after `test_line_practice.py` alone (an owner explanation at the start position leaks; also on
+  `main`); the full suite passes.
 
 - **2026-12-04 · Woodpecker drills (Phase 3 F3, #66).** A Woodpecker tab under Tactics:
   fixed mixed sets from your games, solved cycle after cycle against the clock. New tables only
