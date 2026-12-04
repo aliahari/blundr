@@ -2,12 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getReviewStats, getTacticPractice, REVIEW_MORE_STEP } from '../services/api';
 import type { ReviewStats, TacticPractice } from '../types';
 import TacticLinePlayer from './TacticLinePlayer';
-import WeakThemes from './WeakThemes';
 
 /**
  * Practising tactics from your games (specs/features/03-tactics, D7, R3): the
  * review queue. The board itself is TacticLinePlayer in review mode; this keeps
- * loading, the empty states, "Review more" and Weak themes.
+ * loading, the empty states and "Review more". Stats are on /stats/tactics.
  */
 export default function TacticsPractice() {
   const [tactic, setTactic] = useState<TacticPractice | null>(null);
@@ -87,7 +86,6 @@ export default function TacticsPractice() {
 
   return (
     <div>
-      <WeakThemes />
       {content}
     </div>
   );

@@ -1,4 +1,5 @@
 import { ReactNode, useState } from 'react';
+import { Link } from 'react-router-dom';
 
 export interface ComboPoint {
   date: string;
@@ -22,6 +23,10 @@ interface ComboChartProps {
   labelEvery?: number;
   /** Controls shown on the right of the title, e.g. a filter */
   actions?: ReactNode;
+  /** Makes the title a link to this path */
+  titleLink?: string;
+  /** x-axis / tooltip label for a point's date (default: "Nov 3" from a YYYY-MM-DD date) */
+  formatDate?: (date: string) => string;
 }
 
 const W = 560;
@@ -50,7 +55,8 @@ const fmtDate = (iso: string): string => {
  */
 function ComboChart({
   title, points, barLabel, lineLabel, barColor, lineColor,
-  lineMax = 'auto', lineSuffix = '', labelEvery = 7, actions,
+  lineMax = 'auto', lineSuffix = '', labelEvery = 7, actions, titleLink,
+  formatDate = fmtDate,
 }: ComboChartProps) {
   const [hover, setHover] = useState<number | null>(null);
 
@@ -91,7 +97,9 @@ function ComboChart({
   return (
     <div className="chart-card">
       <div className="chart-header">
-        <h4 className="chart-title">{title}</h4>
+        <h4 className="chart-title">
+          {titleLink ? <Link className="chart-title-link" to={titleLink}>{title}</Link> : title}
+        </h4>
         {actions}
       </div>
       <div className="chart-body">
@@ -175,7 +183,7 @@ function ComboChart({
           {/* Sparse x labels */}
           {points.map((p, i) => labelIdx.has(i) && (
             <text key={p.date} x={cx(i)} y={H - 18} textAnchor="middle" className="chart-axis-text">
-              {fmtDate(p.date)}
+              {formatDate(p.date)}
             </text>
           ))}
         </svg>
@@ -197,7 +205,7 @@ function ComboChart({
             className="chart-tooltip"
             style={{ left: `${(cx(hover) / W) * 100}%` }}
           >
-            <span className="chart-tooltip-date">{fmtDate(points[hover].date)}</span>
+            <span className="chart-tooltip-date">{formatDate(points[hover].date)}</span>
             <span className="chart-tooltip-value">
               <span className="chart-tooltip-swatch" style={{ background: barColor }} />
               {points[hover].bar}

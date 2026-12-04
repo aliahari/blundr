@@ -9,6 +9,7 @@ import {
 } from '../types';
 import ComboChart from '../components/ComboChart';
 import Rings from '../components/Rings';
+import TacticRateChart, { RATE_WEEKS } from '../components/TacticRateChart';
 import { IconRefresh } from '../components/icons';
 
 interface HomePageProps {
@@ -21,18 +22,10 @@ const TACTIC_KINDS = ['tactic'];
 
 const POLL_MS = 2500;
 
-// Tactical-mistake rate chart (Phase 1 R4.4, app-structure W2). A rate from a handful of games is
-// noise, so the line only appears once there are RATE_MIN_WEEKS weeks with
-// at least RATE_MIN_GAMES games each.
-const RATE_WEEKS = 12;
+// The repertoire chart's "enough data" rule, the same as the tactical-mistake rate's
+// (TacticRateChart): RATE_MIN_WEEKS weeks with at least RATE_MIN_GAMES games each.
 const RATE_MIN_WEEKS = 4;
 const RATE_MIN_GAMES = 5;
-const RATE_PHASES: { id: RatePhase; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'opening', label: 'Opening' },
-  { id: 'middlegame', label: 'Middlegame' },
-  { id: 'endgame', label: 'Endgame' },
-];
 
 /** "2h ago" / "5m ago" style formatting for the last-sync timestamp. */
 const relativeTime = (iso: string | null | undefined): string => {
@@ -101,9 +94,6 @@ function HomePage({ hasLichessAccount }: HomePageProps) {
     }
   };
 
-  // The game count per week is the same whatever the phase filter, so
-  // "enough data" doesn't flicker when switching phases.
-  const solidWeeks = rate.filter(p => p.games >= RATE_MIN_GAMES).length;
   // How often you leave your repertoire (Phase 2, progress-measure.md) follows
   // the same "enough games" rule, counting only games that reached it.
   const depthSolidWeeks = depth.filter(p => p.games >= RATE_MIN_GAMES).length;
@@ -296,43 +286,12 @@ function HomePage({ hasLichessAccount }: HomePageProps) {
           lineMax={100}
           lineSuffix="%"
         />
-        {solidWeeks >= RATE_MIN_WEEKS ? (
-          <ComboChart
-            title="Tactical mistakes per 100 moves"
-            points={rate.map(p => ({ date: p.week, bar: p.games, line: p.rate }))}
-            barLabel="Games"
-            lineLabel="Tactics missed or allowed per 100 of your moves"
-            barColor="#8a7f6f"
-            lineColor="#d96b52"
-            labelEvery={3}
-            actions={
-              <div className="chart-filter" role="group" aria-label="Game phase">
-                {RATE_PHASES.map(ph => (
-                  <button
-                    key={ph.id}
-                    type="button"
-                    className={`btn btn-secondary ${ratePhase === ph.id ? 'btn-active' : ''}`}
-                    aria-pressed={ratePhase === ph.id}
-                    onClick={() => changeRatePhase(ph.id)}
-                  >
-                    {ph.label}
-                  </button>
-                ))}
-              </div>
-            }
-          />
-        ) : (
-          <div className="chart-card">
-            <div className="chart-header">
-              <h4 className="chart-title">Tactical mistakes per 100 moves</h4>
-            </div>
-            <p className="chart-note">
-              Not enough games yet. This chart appears once you have {RATE_MIN_WEEKS} weeks
-              with at least {RATE_MIN_GAMES} analyzed games each
-              ({solidWeeks} so far).
-            </p>
-          </div>
-        )}
+        <TacticRateChart
+          points={rate}
+          phase={ratePhase}
+          onPhaseChange={changeRatePhase}
+          titleLink="/stats/tactics"
+        />
         {depthSolidWeeks >= RATE_MIN_WEEKS ? (
           <ComboChart
             title="How often you leave your repertoire"
