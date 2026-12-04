@@ -312,7 +312,11 @@ export default function CourseView({ course, onExit, exitLabel }: {
           promotionDialogVariant="modal"
           position={viewed ? viewed.fen : fen}
           onPieceDrop={onPieceDrop}
-          {...clickToMove({ fen: step?.fen ?? fen, side: course.color, enabled: yourTurn, tryMove: onPieceDrop })}
+          {...clickToMove({
+            fen: step?.fen ?? fen, side: course.color, enabled: yourTurn, tryMove: onPieceDrop,
+            squareStyles: alsoGood && !viewed
+              ? { [alsoGood.from]: ALSO_GOOD_SQUARE, [alsoGood.to]: ALSO_GOOD_SQUARE } : undefined,
+          })}
           boardOrientation={course.color}
           arePiecesDraggable={yourTurn}
           isDraggablePiece={({ piece }) => piece[0] === ownColor}
@@ -321,8 +325,6 @@ export default function CourseView({ course, onExit, exitLabel }: {
           customLightSquareStyle={{ backgroundColor: BOARD_LIGHT }}
           customDarkSquareStyle={{ backgroundColor: BOARD_DARK }}
           customArrows={arrows}
-          customSquareStyles={alsoGood && !viewed
-            ? { [alsoGood.from]: ALSO_GOOD_SQUARE, [alsoGood.to]: ALSO_GOOD_SQUARE } : {}}
         />
       </div>
       <MoveList sans={lineSans(line)} outOfTheoryAt={step?.out_of_theory_at ?? null} />

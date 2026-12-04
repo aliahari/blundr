@@ -221,6 +221,7 @@ export default function OpeningPractice({ isOwner, courseId, onEmpty }: Props) {
                 side: line.color,
                 enabled: phase === 'ask' || phase === 'learn' || phase === 'wrong',
                 tryMove: onPieceDrop,
+                squareStyles,
               })}
               boardOrientation={line.color}
               arePiecesDraggable={phase === 'ask' || phase === 'learn' || phase === 'wrong'}
@@ -230,7 +231,6 @@ export default function OpeningPractice({ isOwner, courseId, onEmpty }: Props) {
               customLightSquareStyle={{ backgroundColor: BOARD_LIGHT }}
               customDarkSquareStyle={{ backgroundColor: BOARD_DARK }}
               customArrows={arrows}
-              customSquareStyles={squareStyles}
             />
           </div>
 

@@ -37,8 +37,9 @@ make lint          # uv run ruff check app tests
 make lint-fix
 make format
 
-# Frontend build check (no test framework configured for frontend)
+# Frontend build check and tests (Vitest + jsdom, `src/**/*.test.ts(x)`; CI runs both)
 cd frontend && npm run build
+cd frontend && npm test
 ```
 
 Stockfish must be on `PATH` (`brew install stockfish`) for analysis to run — `run_analysis_job` /
@@ -273,7 +274,9 @@ shows the landing page. `App.tsx` reads the `#auth=` / `#auth_error=` fragment o
 after signing in with Lichess, then replaces the URL with `/`. nginx falls back to `index.html`,
 so deep links work in production. `services/api.ts` is the sole fetch layer (JWT from storage, attached
 as `Authorization: Bearer`). Chessboard UI (`TacticsPractice.tsx`, `OpeningPractice.tsx`) uses `react-chessboard` +
-`chess.js`, distinct from the backend's `python-chess`. `/tactics` is `TacticsPractice` +
+`chess.js`, distinct from the backend's `python-chess`. Every board's click-to-move comes from
+`utils/clickToMove.ts`; a board's own square highlights go in as its `squareStyles`, never as a
+`customSquareStyles` prop of its own (it would replace the selection; a test checks every board). `/tactics` is `TacticsPractice` +
 `WeakThemes`; every board's promotions go through `utils/promotion.ts` (modal dialog).
 
 **Config** (`app/config.py`): a single pydantic-settings `Settings` object read from `.env`.
