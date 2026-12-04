@@ -6,7 +6,9 @@ import {
 import { UserInfo } from './types';
 import LandingPage from './components/LandingPage';
 import HomePage from './pages/HomePage';
-import { CoursePage, OpeningsColourPage, OpeningsLayout, RepertoirePage } from './pages/OpeningsPage';
+import {
+  CourseLearnPage, CoursePage, CourseReviewPage, OpeningsColourPage, OpeningsLayout, RepertoirePage,
+} from './pages/OpeningsPage';
 import TacticsPage from './pages/TacticsPage';
 import TacticsLayout from './pages/TacticsLayout';
 import WoodpeckerDrill from './pages/WoodpeckerDrill';
@@ -159,6 +161,8 @@ function App() {
             <Route path="/openings/:color" element={<OpeningsLayout isOwner={user.is_owner} />}>
               <Route index element={<OpeningsColourPage />} />
               <Route path="courses/:courseId" element={<CoursePage />} />
+              <Route path="courses/:courseId/review" element={<CourseReviewPage />} />
+              <Route path="courses/:courseId/learn" element={<CourseLearnPage />} />
               <Route path="repertoire" element={<RepertoirePage />} />
             </Route>
             <Route path="/tactics" element={<TacticsLayout />}>

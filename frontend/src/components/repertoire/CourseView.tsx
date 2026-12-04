@@ -65,7 +65,11 @@ function fenAfter(fen: string, uci: string): string {
   return chess.fen();
 }
 
-export default function CourseView({ course, onExit }: { course: CourseOut; onExit: () => void }) {
+export default function CourseView({ course, onExit, exitLabel }: {
+  course: CourseOut;
+  onExit: () => void;
+  exitLabel?: string; // the exit link's text; the colour's openings by default
+}) {
   const [line, setLine] = useState<string[]>([]);
   const [step, setStep] = useState<CourseStep | null>(null);
   const [fen, setFen] = useState(new Chess().fen());
@@ -360,7 +364,7 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
     <div className="course-panel">
       <div className="course-panel-head">
         <button type="button" className="link-button" onClick={onExit}>
-          ← {course.color === 'white' ? 'White' : 'Black'} openings
+          ← {exitLabel ?? `${course.color === 'white' ? 'White' : 'Black'} openings`}
         </button>
         <h3>{course.name}</h3>
         {variationName && (
