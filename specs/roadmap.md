@@ -140,12 +140,10 @@ mates") and train the player's weakest themes.
 **Open questions**
 - How to classify themes: rule-based detection with python-chess, borrowing the Lichess puzzle
   theme definitions, or both.
-- Woodpecker cycle rules: a set size (the method's authors use hundreds of puzzles; your own
-  games may give fewer), whether each cycle has a target time (such as half the previous one),
-  and when a set counts as done.
-- Should a Woodpecker attempt also update the position's spaced-repetition card? Suggestion:
-  log every attempt (with time taken), but don't reschedule the card. The two modes then stay
-  independent, and the review history still shows the practice.
+- ~~Woodpecker cycle rules and SM-2~~ settled 2026-12-04 (owner), see
+  [woodpecker.md](features/03-tactics/woodpecker.md): sets of 25 / 50 / 100, a soft target of
+  half the previous cycle, done at ≥ 90% right under 10 s a position; attempts are logged in
+  their own table and never reschedule a card. Opening positions join later.
 
 **Done when:** a player's miss rate goes down, theme by theme, over the themes they miss most.
 
