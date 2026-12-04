@@ -10,7 +10,6 @@ import logging
 import random
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.sqlite import insert
@@ -27,6 +26,7 @@ from ..models.db_models import (
     WoodpeckerSet,
 )
 from ..models.schemas import TacticPractice
+from .progress_service import month_of
 from .tactic_payload import tactic_payload
 
 logger = logging.getLogger(__name__)
@@ -120,15 +120,6 @@ def _naive_utc() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
-def _month_of(played_at: datetime, tz_name: str) -> str:
-    """A game's calendar month in the user's timezone (played_at is naive UTC)."""
-    try:
-        tz = ZoneInfo(tz_name or "UTC")
-    except (ZoneInfoNotFoundError, ValueError):
-        tz = ZoneInfo("UTC")
-    return played_at.replace(tzinfo=UTC).astimezone(tz).strftime("%Y-%m")
-
-
 async def qualifying(db: AsyncSession, user: User) -> list[tuple[Tactic, AnalyzedGame]]:
     """The user's missed and allowed tactics with a trainee step, newest game first."""
     rows = (await db.execute(
@@ -144,7 +135,7 @@ async def available_months(db: AsyncSession, user: User) -> list[tuple[str, int]
     """Months with qualifying tactics and their counts, newest first."""
     counts: dict[str, int] = {}
     for _, game in await qualifying(db, user):
-        month = _month_of(game.played_at, user.timezone)
+        month = month_of(game.played_at, user.timezone)
         counts[month] = counts.get(month, 0) + 1
     return sorted(counts.items(), reverse=True)
 
@@ -166,7 +157,7 @@ async def create_set(db: AsyncSession, user: User, source: str, month: str | Non
         raise ActiveSetExists()
     pool = await qualifying(db, user)
     if source == "month":
-        pool = [(t, g) for t, g in pool if _month_of(g.played_at, user.timezone) == month]
+        pool = [(t, g) for t, g in pool if month_of(g.played_at, user.timezone) == month]
     if len(pool) < MIN_POSITIONS:
         raise TooFewPositions(len(pool))
     chosen = pool[:size]

@@ -468,6 +468,15 @@ class TacticMove(BaseModel):
     accepted: list[str] | None  # UCIs accepted on a trainee move (None for the other side)
 
 
+class TacticHistory(BaseModel):
+    """The tactic's review history before this review (progress-stats D4): answers on any
+    of its cards."""
+    times: int  # distinct days (user's timezone) with at least one answer
+    answers: int
+    right: int  # answers graded good (or the legacy easy)
+    last_wrong_at: str | None  # ISO time of the latest wrong answer
+
+
 class TacticPractice(BaseModel):
     """One tactic and card type to practise: find / spot as the whole line, avoid as one move."""
     tactic_id: int
@@ -482,6 +491,7 @@ class TacticPractice(BaseModel):
     move_number: int  # full-move number of the user's move in the game
     opponent: str
     played_at: str
+    history: TacticHistory | None = None  # review queue only; None in Woodpecker
 
 
 class ThemeStat(BaseModel):
@@ -491,6 +501,24 @@ class ThemeStat(BaseModel):
     allowed: int
     found: int
     miss_rate: float | None  # missed / (missed + found), None when both are 0
+
+
+class ThemeMonth(BaseModel):
+    """One theme in one calendar month (user's timezone) (progress-stats D2)."""
+    month: str  # "2026-11"
+    missed: int
+    allowed: int
+    found: int
+    miss_rate: float | None  # None when missed + found < 2
+
+
+class ThemeTrend(ThemeStat):
+    by_month: list[ThemeMonth]  # one per TacticThemesOut.months, in order
+
+
+class TacticThemesOut(BaseModel):
+    months: list[str]  # oldest first, ending with the current month
+    themes: list[ThemeTrend]
 
 
 # --- Woodpecker drills (specs/features/03-tactics/woodpecker.md) ------------

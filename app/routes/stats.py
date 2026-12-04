@@ -3,6 +3,7 @@ Dashboard statistics routes.
 """
 import json
 import logging
+from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query
@@ -23,13 +24,19 @@ from ..models.schemas import (
     RepertoireDepthPoint,
     StatsOverviewResponse,
     TacticRatePoint,
+    TacticThemesOut,
+    ThemeMonth,
+    ThemeStat,
+    ThemeTrend,
     TimelinePoint,
 )
 from ..services.progress_service import (
     GameMoves,
     RepertoireGame,
+    last_months,
     left_by_week,
     left_repertoire,
+    month_of,
     rate_by_week,
     week_start,
 )
@@ -195,6 +202,76 @@ async def stats_timeline(
             mastered_pct=mastered_pcts[i],
         ))
     return points
+
+
+# A theme is listed once it came up this often (R4.2: patterns, not single mistakes)
+MIN_MOMENTS = 3
+# A month's miss rate needs this many moments (missed + found); fewer is noise, shown as a gap
+MIN_MONTH_MOMENTS = 2
+
+
+def _miss_rate(counts: Counter, minimum: int = 1) -> float | None:
+    moments = counts["missed"] + counts["found"]
+    return round(counts["missed"] / moments, 2) if moments >= minimum else None
+
+
+def _theme_stat(theme: str | None, counts: Counter) -> ThemeStat:
+    return ThemeStat(theme=theme, missed=counts["missed"], allowed=counts["allowed"],
+                     found=counts["found"], miss_rate=_miss_rate(counts))
+
+
+@router.get("/tactic-themes", response_model=TacticThemesOut)
+async def tactic_themes(
+    months: int = Query(12, ge=1, le=36, description="How many months back, including this one"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> TacticThemesOut:
+    """
+    Per theme, how often the user missed, allowed and found it (all time) and the miss
+    rate (missed / (missed + found)), plus the same per calendar month (user's timezone)
+    over the last `months` months (specs/features/03-tactics/progress-stats.md D2, D3).
+    Only themes with 3+ moments, most missed + allowed first; a tactic with several themes
+    counts toward each. The "no clear theme" row (theme None) comes last, same rule. A
+    month's miss rate is None under 2 moments.
+    """
+    month_keys = last_months(_utcnow_naive(), user.timezone, months)
+    in_window = set(month_keys)
+    rows = (await db.execute(
+        select(Tactic.themes, Tactic.outcome, AnalyzedGame.played_at)
+        .join(AnalyzedGame, AnalyzedGame.id == Tactic.game_id)
+        .where(Tactic.user_id == user.id)
+    )).all()
+    totals: dict[str | None, Counter] = {}
+    monthly: dict[str | None, dict[str, Counter]] = {}
+    for themes_json, outcome, played_at in rows:
+        month = month_of(played_at, user.timezone)
+        for theme in json.loads(themes_json) or [None]:
+            totals.setdefault(theme, Counter())[outcome] += 1
+            if month in in_window:
+                monthly.setdefault(theme, {}).setdefault(month, Counter())[outcome] += 1
+
+    def trend(theme: str | None) -> ThemeTrend:
+        by_month = monthly.get(theme, {})
+        return ThemeTrend(
+            **_theme_stat(theme, totals[theme]).model_dump(),
+            by_month=[
+                ThemeMonth(month=m, missed=c["missed"], allowed=c["allowed"], found=c["found"],
+                           miss_rate=_miss_rate(c, MIN_MONTH_MOMENTS))
+                for m in month_keys for c in [by_month.get(m, Counter())]
+            ],
+        )
+
+    def enough(counts: Counter) -> bool:
+        return counts.total() >= MIN_MOMENTS
+
+    named = sorted(
+        (t for t, c in totals.items() if t is not None and enough(c)),
+        key=lambda t: (-(totals[t]["missed"] + totals[t]["allowed"]), t),
+    )
+    themes = [trend(t) for t in named]
+    if None in totals and enough(totals[None]):
+        themes.append(trend(None))
+    return TacticThemesOut(months=month_keys, themes=themes)
 
 
 @router.get("/tactic-rate", response_model=list[TacticRatePoint])

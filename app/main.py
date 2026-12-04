@@ -30,7 +30,6 @@ from .routes import (
     reviews_router,
     settings_router,
     stats_router,
-    tactics_router,
     training_router,
     woodpecker_router,
 )
@@ -169,7 +168,6 @@ app.include_router(stats_router, prefix="/api")
 app.include_router(repertoire_router, prefix="/api")
 app.include_router(openings_router, prefix="/api")
 app.include_router(courses_router, prefix="/api")
-app.include_router(tactics_router, prefix="/api")
 app.include_router(training_router, prefix="/api")
 app.include_router(woodpecker_router, prefix="/api")
 

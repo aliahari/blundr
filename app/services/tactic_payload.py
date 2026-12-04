@@ -5,10 +5,15 @@ review queue (`/reviews/tactic`, with the tactic's cards) and Woodpecker drills 
 import json
 
 import chess
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models.db_models import AnalyzedGame, ReviewCard, Tactic
-from ..models.schemas import TacticMove, TacticPractice
+from ..models.db_models import AnalyzedGame, ReviewCard, ReviewLog, Tactic, User
+from ..models.schemas import TacticHistory, TacticMove, TacticPractice
+from .progress_service import local_date
+
+# Grades that count as a right answer ("easy" is from before right/wrong answers)
+RIGHT_GRADES = ("good", "easy")
 
 
 def push_legal(board: chess.Board, uci: str) -> None:
@@ -59,6 +64,23 @@ def tactic_moves(
         push_legal(board, ply["uci"])
     return start, out
 
+
+async def tactic_history(db: AsyncSession, user: User, tactic_id: int) -> TacticHistory:
+    """The user's answers so far on any card of this tactic (any card type, any step), for
+    the review board (specs/features/03-tactics/progress-stats.md D4)."""
+    logs = (await db.execute(
+        select(ReviewLog.grade, ReviewLog.reviewed_at)
+        .join(ReviewCard, ReviewCard.id == ReviewLog.card_id)
+        .where(ReviewLog.user_id == user.id, ReviewCard.kind == "tactic",
+               ReviewCard.tactic_id == tactic_id)
+    )).all()
+    wrong = [at for grade, at in logs if grade == "again"]
+    return TacticHistory(
+        times=len({local_date(at, user.timezone) for _, at in logs}),
+        answers=len(logs),
+        right=sum(1 for grade, _ in logs if grade in RIGHT_GRADES),
+        last_wrong_at=max(wrong).isoformat() if wrong else None,
+    )
 
 
 async def tactic_payload(
