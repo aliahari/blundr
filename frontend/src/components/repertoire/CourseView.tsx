@@ -12,6 +12,7 @@ import ConflictDialog from './ConflictDialog';
 import { pct } from './cells';
 import { useClickToMove } from '../../utils/clickToMove';
 import { promotionFor } from '../../utils/promotion';
+import MoveList, { ALSO_GOOD_SQUARE, OutOfTheoryTag } from '../MoveList';
 
 /**
  * Playing a course (specs/features/02-openings/opening-course.md): the server
@@ -30,6 +31,7 @@ const BOARD_DARK = '#8b6b4a';
 const OPPONENT_MS = 450;
 const BUSY_RETRY_MS = 1500;
 const BUSY_TRIES = 10;
+const ALSO_GOOD_MS = 600; // an also-good move stays on the board this long
 
 type Status = 'loading' | 'thinking' | 'ready' | 'error';
 type LastRun = 'clean' | 'mistake' | 'learned' | null;
@@ -42,12 +44,9 @@ function numberedMove(fen: string, san: string): string {
   return `${full}${turn === 'w' ? '.' : '...'}${san}`;
 }
 
-function lineSans(line: string[]): string {
+function lineSans(line: string[]): string[] {
   const chess = new Chess();
-  return line.map((uci, i) => {
-    const m = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
-    return i % 2 === 0 ? `${i / 2 + 1}. ${m.san}` : m.san;
-  }).join(' ');
+  return line.map((uci) => chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san);
 }
 
 /** "3...Nf6": the last move of `line` numbered on its own, or null at the start. */
@@ -81,6 +80,9 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
   const [runClean, setRunClean] = useState(true);
   const [lastRun, setLastRun] = useState<LastRun>(null);
   const [theirs, setTheirs] = useState<Theirs | null>(null);
+  // A sound move that isn't the course's, just played (course-review-learn C2)
+  const [alsoGood, setAlsoGood] = useState<{ san: string; from: string; to: string } | null>(null);
+  const resetTimer = useRef<number | undefined>(undefined);
   // Looking back over the variation: the ply being viewed (null = playing), and
   // each ply's step as it was shown
   const [view, setView] = useState<number | null>(null);
@@ -115,6 +117,8 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
         if (s.kind === 'end' && next.length > 0) postTrainingRun('openings', course.id);
         setLine(next);
         setStep(s);
+        window.clearTimeout(resetTimer.current);
+        setAlsoGood(null);
         setFen(s.fen);
         setWrong(false);
         setStatus('ready');
@@ -149,7 +153,7 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
 
   useEffect(() => {
     load([]);
-    return () => { run.current++; window.clearTimeout(timer.current); };
+    return () => { run.current++; window.clearTimeout(timer.current); window.clearTimeout(resetTimer.current); };
   }, [load]);
 
   // The opponent's reply plays itself, then the next step is fetched
@@ -244,6 +248,17 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
     }
     const uci = tried.from + tried.to + (tried.promotion ?? '');
     setLastRun(null); // the last run's note goes with the next move tried
+    window.clearTimeout(resetTimer.current);
+    setAlsoGood(null);
+    if (uci !== step.move_uci && step.known && step.also_good.includes(uci)) {
+      // Asked from memory, a sound move that isn't the course's: shown, then
+      // taken back; not a mistake, and the course move isn't revealed
+      const back = step.fen;
+      setAlsoGood({ san: tried.san, from: tried.from, to: tried.to });
+      setFen(game.fen());
+      resetTimer.current = window.setTimeout(() => setFen(back), ALSO_GOOD_MS);
+      return true;
+    }
     if (uci !== step.move_uci) {
       setWrong(true);
       if (drilling) setRunClean(false);
@@ -302,9 +317,11 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
           customLightSquareStyle={{ backgroundColor: BOARD_LIGHT }}
           customDarkSquareStyle={{ backgroundColor: BOARD_DARK }}
           customArrows={arrows}
+          customSquareStyles={alsoGood && !viewed
+            ? { [alsoGood.from]: ALSO_GOOD_SQUARE, [alsoGood.to]: ALSO_GOOD_SQUARE } : {}}
         />
       </div>
-      <p className="line-moves">{line.length ? lineSans(line) : 'Starting position'}</p>
+      <MoveList sans={lineSans(line)} outOfTheoryAt={step?.out_of_theory_at ?? null} />
       {canBrowse && (
         <div className="course-nav">
           <button type="button" className="btn btn-secondary btn-sm" onClick={back}
@@ -361,6 +378,9 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
             </div>
           </div>
         )}
+        {step && step.out_of_theory_at !== null && line.length > step.out_of_theory_at && (
+          <p className="course-drill"><OutOfTheoryTag /></p>
+        )}
         {drill && drilling && (
           <p className="course-drill">
             Replay {Math.min(drill.clean_runs + 1, drill.needed)} of {drill.needed}
@@ -403,7 +423,8 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
 
       {!viewed && step && status !== 'error' && status !== 'thinking' && (
         <>
-          {(step.kind === 'theirs' || step.kind === 'yours') && theirMove}
+          {/* In a replay, why they played it only after a mistake (course-review-learn C4) */}
+          {(step.kind === 'theirs' || step.kind === 'yours') && (!drilling || wrong) && theirMove}
 
           {step.kind === 'yours' && step.move_san && !sentMove && (
             <>
@@ -414,6 +435,10 @@ export default function CourseView({ course, onExit }: { course: CourseOut; onEx
                   </p>
                   {drilling && <p className="muted">Mistake — this run doesn't count.</p>}
                 </>
+              ) : alsoGood ? (
+                <p className="attempt-alt" role="status">
+                  {alsoGood.san} is a good move, but not this course's. Find the course move.
+                </p>
               ) : step.known ? (
                 <p>Your move.</p>
               ) : (
