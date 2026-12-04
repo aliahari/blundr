@@ -1,7 +1,7 @@
 """
 Pydantic schemas for API requests and responses.
 """
-from datetime import date
+from datetime import date, datetime
 from enum import Enum
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -488,6 +488,87 @@ class ThemeStat(BaseModel):
     allowed: int
     found: int
     miss_rate: float | None  # missed / (missed + found), None when both are 0
+
+
+# --- Woodpecker drills (specs/features/03-tactics/woodpecker.md) ------------
+
+
+class MonthCount(BaseModel):
+    month: str  # "2026-11", in the user's timezone
+    count: int
+
+
+class WoodpeckerSourcesOut(BaseModel):
+    """What a new set can be made from: months with qualifying tactics (newest first)
+    and how many qualify in all."""
+    months: list[MonthCount]
+    recent: int
+
+
+class CreateSetRequest(BaseModel):
+    source: Literal["month", "recent"]
+    month: str | None = Field(None, pattern=r"^\d{4}-\d{2}$")
+    size: Literal[25, 50, 100] = 50
+
+
+class SlowPosition(BaseModel):
+    item_id: int
+    seconds: float
+    san: str  # the first trainee move of the line
+    themes: list[str]
+
+
+class CycleOut(BaseModel):
+    cycle: int
+    positions: int
+    correct: int
+    accuracy: float  # 0..1
+    total_seconds: float
+    avg_seconds: float
+    slowest: list[SlowPosition]  # up to 5, slowest first
+
+
+class SetOut(BaseModel):
+    id: int
+    name: str
+    source: Literal["month", "recent"]
+    source_month: str | None
+    size: int
+    positions: int  # the set's positions, skipped ones left out
+    status: Literal["active", "done", "stopped"]
+    cycle: int
+    done_in_cycle: int  # positions with an attempt in the current cycle
+    cycle_seconds: float  # solving time so far in the current cycle
+    cycle_complete: bool
+    last_cycle: CycleOut | None  # the most recent complete cycle
+    target_seconds: float | None  # half the previous cycle's total; None in cycle 1
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class SetDetailOut(SetOut):
+    cycles: list[CycleOut]  # complete cycles, oldest first
+
+
+class WoodpeckerPosition(BaseModel):
+    item_id: int
+    set_id: int
+    cycle: int
+    index: int  # 0-based in the cycle
+    positions: int
+    practice: TacticPractice
+
+
+class AttemptRequest(BaseModel):
+    item_id: int
+    cycle: int
+    correct: bool  # right first time
+    seconds: float = Field(..., gt=0, le=600)
+
+
+class AttemptOut(BaseModel):
+    cycle_end: CycleOut | None  # set when this attempt completed the cycle
+    set: SetOut
 
 
 class DeviationCardPayload(BaseModel):
