@@ -47,9 +47,11 @@ interface Props {
   courseId?: number;
   /** Called (with how many lines were done) when a course has nothing more to review. */
   onEmpty?: (linesDone: number) => void;
+  /** A course's Review: how many of its lines were due when it opened, for the progress bar. */
+  linesDue?: number;
 }
 
-export default function OpeningPractice({ isOwner, courseId, onEmpty }: Props) {
+export default function OpeningPractice({ isOwner, courseId, onEmpty, linesDue }: Props) {
   const [line, setLine] = useState<LinePractice | null>(null);
   const [index, setIndex] = useState(0);
   const [phase, setPhase] = useState<Phase>('opponent');
@@ -205,6 +207,8 @@ export default function OpeningPractice({ isOwner, courseId, onEmpty }: Props) {
   const theirMove = theirs?.by === 'opponent' && reply?.by === 'user' && reply.explanation?.their_move
     ? { label: numberedAt(theirPly, theirs.san), text: reply.explanation.their_move } : null;
   const leftTheory = line.out_of_theory_at !== null && index > line.out_of_theory_at;
+  // Lines in this review: those due when it opened, never fewer than reached so far
+  const linesTotal = Math.max(linesDue ?? 0, linesDone + 1);
   const squareStyles = alsoGood ? { [alsoGood.from]: ALSO_GOOD_SQUARE, [alsoGood.to]: ALSO_GOOD_SQUARE } : {};
 
   return (
@@ -239,10 +243,26 @@ export default function OpeningPractice({ isOwner, courseId, onEmpty }: Props) {
       )}
       panel={(
         <div className="practice-panel">
+          {courseId !== undefined && (
+            <div className="course-progress review-lines-progress">
+              <span className="progress-label">
+                Line {linesDone + 1} of {linesTotal}
+              </span>
+              <div className="progress-bar" role="progressbar" aria-label="Lines reviewed"
+                aria-valuemin={0} aria-valuemax={linesTotal} aria-valuenow={linesDone}>
+                <div className="progress-fill" style={{ width: `${Math.round((linesDone / linesTotal) * 100)}%` }} />
+              </div>
+            </div>
+          )}
           <div className="review-meta">
-            <span>
+            <span className="line-meta">
               <span className="card-type-badge card-type-avoid">LINE</span>
-              {yoursDone} of {yours.length} moves
+              <span className="progress-bar line-moves-progress" role="progressbar"
+                title={`${yoursDone} of ${yours.length} moves`} aria-label="Moves played in this line"
+                aria-valuemin={0} aria-valuemax={yours.length} aria-valuenow={yoursDone}>
+                <span className="progress-fill"
+                  style={{ display: 'block', width: `${yours.length ? Math.round((yoursDone / yours.length) * 100) : 0}%` }} />
+              </span>
               {leftTheory && <OutOfTheoryTag />}
             </span>
             <span title={line.title ?? undefined}>{line.title ?? 'Your repertoire'}</span>

@@ -1809,6 +1809,9 @@ body {
 .course-panel-head h3 { margin: 0.25rem 0 0.5rem; overflow-wrap: anywhere; }
 .course-progress { display: flex; align-items: center; gap: 0.75rem; }
 .course-progress .muted { font-size: 0.8rem; }
+.review-lines-progress { margin-bottom: 0.75rem; }
+.line-meta { display: inline-flex; align-items: center; gap: 0.5rem; }
+.line-moves-progress { flex: none; width: 5rem; height: 6px; }
 .course-why { color: var(--text-secondary); }
 .their-move-note { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--text-secondary); }
 .course-nav { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.25rem; }
