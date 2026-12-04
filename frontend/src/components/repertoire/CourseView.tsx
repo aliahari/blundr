@@ -305,6 +305,9 @@ export default function CourseView({ course, onExit, exitLabel }: {
   const total = step?.total ?? course.total;
   const others = step && !step.on_spine ? step.options.filter((o) => o.uci !== step.move_uci) : [];
 
+  // One customSquareStyles for the board: click-to-move's selection and dots, plus the also-good squares
+  const clicks = clickToMove({ fen: step?.fen ?? fen, side: course.color, enabled: yourTurn, tryMove: onPieceDrop });
+
   const board = (
     <>
       <div className="review-board">
@@ -312,7 +315,7 @@ export default function CourseView({ course, onExit, exitLabel }: {
           promotionDialogVariant="modal"
           position={viewed ? viewed.fen : fen}
           onPieceDrop={onPieceDrop}
-          {...clickToMove({ fen: step?.fen ?? fen, side: course.color, enabled: yourTurn, tryMove: onPieceDrop })}
+          {...clicks}
           boardOrientation={course.color}
           arePiecesDraggable={yourTurn}
           isDraggablePiece={({ piece }) => piece[0] === ownColor}
@@ -321,8 +324,10 @@ export default function CourseView({ course, onExit, exitLabel }: {
           customLightSquareStyle={{ backgroundColor: BOARD_LIGHT }}
           customDarkSquareStyle={{ backgroundColor: BOARD_DARK }}
           customArrows={arrows}
-          customSquareStyles={alsoGood && !viewed
-            ? { [alsoGood.from]: ALSO_GOOD_SQUARE, [alsoGood.to]: ALSO_GOOD_SQUARE } : {}}
+          customSquareStyles={{
+            ...clicks.customSquareStyles,
+            ...(alsoGood && !viewed ? { [alsoGood.from]: ALSO_GOOD_SQUARE, [alsoGood.to]: ALSO_GOOD_SQUARE } : {}),
+          }}
         />
       </div>
       <MoveList sans={lineSans(line)} outOfTheoryAt={step?.out_of_theory_at ?? null} />

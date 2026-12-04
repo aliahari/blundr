@@ -206,6 +206,13 @@ export default function OpeningPractice({ isOwner, courseId, onEmpty }: Props) {
     ? { label: numberedAt(theirPly, theirs.san), text: reply.explanation.their_move } : null;
   const leftTheory = line.out_of_theory_at !== null && index > line.out_of_theory_at;
   const squareStyles = alsoGood ? { [alsoGood.from]: ALSO_GOOD_SQUARE, [alsoGood.to]: ALSO_GOOD_SQUARE } : {};
+  // One customSquareStyles for the board: click-to-move's selection and dots, plus the also-good squares
+  const clicks = clickToMove({
+    fen: move.fen_before,
+    side: line.color,
+    enabled: phase === 'ask' || phase === 'learn' || phase === 'wrong',
+    tryMove: onPieceDrop,
+  });
 
   return (
     <BoardWithPanel
@@ -216,12 +223,7 @@ export default function OpeningPractice({ isOwner, courseId, onEmpty }: Props) {
               promotionDialogVariant="modal"
               position={fen}
               onPieceDrop={onPieceDrop}
-              {...clickToMove({
-                fen: move.fen_before,
-                side: line.color,
-                enabled: phase === 'ask' || phase === 'learn' || phase === 'wrong',
-                tryMove: onPieceDrop,
-              })}
+              {...clicks}
               boardOrientation={line.color}
               arePiecesDraggable={phase === 'ask' || phase === 'learn' || phase === 'wrong'}
               isDraggablePiece={({ piece }) => piece[0] === ownColor}
@@ -230,7 +232,7 @@ export default function OpeningPractice({ isOwner, courseId, onEmpty }: Props) {
               customLightSquareStyle={{ backgroundColor: BOARD_LIGHT }}
               customDarkSquareStyle={{ backgroundColor: BOARD_DARK }}
               customArrows={arrows}
-              customSquareStyles={squareStyles}
+              customSquareStyles={{ ...clicks.customSquareStyles, ...squareStyles }}
             />
           </div>
 
