@@ -101,6 +101,10 @@ over a month of use.
 
 **Spec:** [features/03-tactics](features/03-tactics/requirements.md)
 
+**Status:** both features built: the tactics trainer (#57, 2026-12-01) and Woodpecker drills
+([woodpecker.md](features/03-tactics/woodpecker.md), 2026-12-04, tactics only). Left: opening
+positions in Woodpecker, and the "done when" below, which needs about a month of games.
+
 **Reframed 2026-11-30 (owner):** tactics replace blunder training. Every flagged mistake is a
 tactic you **missed** (yours to play) or **allowed** (theirs), filed under a theme, with "hanging
 piece" one theme among fork, pin and the rest; missed tactics count even when already winning.

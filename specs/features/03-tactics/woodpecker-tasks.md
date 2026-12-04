@@ -75,7 +75,7 @@ class WoodpeckerAttempt(Base):   # "woodpecker_attempts"
     UniqueConstraint(item_id, cycle)
 ```
 
-- [ ] Failing tests in `tests/test_woodpecker_model.py`:
+- [x] Failing tests in `tests/test_woodpecker_model.py`:
   - `test_tables_exist`: `PRAGMA table_info` on the three tables lists every column above.
   - `test_one_active_set_per_user_index`: inserting two `status='active'` rows for one user via
     sqlite3 raises `sqlite3.IntegrityError`; an active plus a done row is fine; two users can each
@@ -84,8 +84,8 @@ class WoodpeckerAttempt(Base):   # "woodpecker_attempts"
     `IntegrityError`; the same item in cycle 2 is fine.
   - `test_settings_defaults`: `settings.WOODPECKER_DONE_SECONDS == 10.0`,
     `settings.WOODPECKER_DONE_ACCURACY == 0.9`.
-- [ ] Implement; tests pass; `make lint`.
-- [ ] Commit `Woodpecker: tables and settings`.
+- [x] Implement; tests pass; `make lint`.
+- [x] Commit `Woodpecker: tables and settings`.
 
 ### Task 2: Pure helpers
 
@@ -111,7 +111,7 @@ def card_type_for(outcome: str) -> str  # "missed" → "find", "allowed" → "sp
 
 `cycle_order` uses `random.Random(f"{set_id}:{cycle}").shuffle` on a sorted copy.
 
-- [ ] Failing tests:
+- [x] Failing tests:
   - `test_cycle_order_is_a_permutation_and_stable`: same args → same list; it's a permutation.
   - `test_cycle_order_differs_between_cycles`: for ids 1..12, set 7, cycles 1 and 2 differ.
   - `test_cycle_summary`: `[(1,True,4),(2,False,20),(3,True,6)]` → positions 3, correct 2,
@@ -120,7 +120,7 @@ def card_type_for(outcome: str) -> str  # "missed" → "find", "allowed" → "sp
     → False (strictly under); empty → False.
   - `test_set_name`, `test_has_trainee_step` (find line, loser-only line → False, `"{"` → False),
     `test_card_type_for` (found → ValueError).
-- [ ] Implement; pass; lint. Commit `Woodpecker: cycle helpers`.
+- [x] Implement; pass; lint. Commit `Woodpecker: cycle helpers`.
 
 ### Task 3: Share the tactic payload builder
 
@@ -139,11 +139,11 @@ async def tactic_payload(db, tactic: Tactic, card_type: str,
 `reviews._tactic_practice` keeps its card lookup and calls `tactic_payload(db, tactic, card_type,
 cards, due_ids)`. With `cards=None`, every move's `card_id` is None and `graded` False.
 
-- [ ] Failing test `test_tactic_payload_without_cards` (in `tests/test_woodpecker_api.py`, new): a
+- [x] Failing test `test_tactic_payload_without_cards` (in `tests/test_woodpecker_api.py`, new): a
   find tactic with `FIND_LINE` (copy the fixture constants from `tests/test_tactics_api.py`) →
   2 trainee moves, both `card_id None`, `graded False`, `start_fen == FEN`.
-- [ ] Refactor; `uv run pytest tests/test_tactics_api.py tests/test_woodpecker_api.py` passes.
-- [ ] Commit `Tactic payload shared by review and drill`.
+- [x] Refactor; `uv run pytest tests/test_tactics_api.py tests/test_woodpecker_api.py` passes.
+- [x] Commit `Tactic payload shared by review and drill`.
 
 ### Task 4: Service DB functions and the API
 
@@ -184,7 +184,7 @@ that isn't active → null. `record_attempt` uses sqlite `insert(...).on_conflic
 `(item_id, cycle)` and returns a cycle end only if this call inserted the row and completed the
 cycle. If the completed cycle `is_done`, the set becomes `done` with `finished_at`.
 
-- [ ] Failing tests in `tests/test_woodpecker_api.py` (build tactics with the `FIND_LINE` /
+- [x] Failing tests in `tests/test_woodpecker_api.py` (build tactics with the `FIND_LINE` /
   `SPOT_LINE` fixtures; games with chosen `played_at`):
   - `test_sources_months_in_user_timezone`: user `America/New_York`, one game 2026-12-01 03:00
     UTC with 1 tactic, one 2026-12-02 12:00 with 1 → months `[("2026-12",1),("2026-11",1)]`.
@@ -211,8 +211,8 @@ cycle. If the completed cycle `is_done`, the set becomes `done` with `finished_a
   - `test_unreplayable_item_is_skipped`: one item whose tactic has an illegal line → never
     served, `skip` set, cycle completes with the others, `positions` excludes it.
   - `test_other_users_set_is_404`.
-- [ ] Implement; pass; lint; full `uv run pytest`.
-- [ ] Commit `Woodpecker: sets, cycles and attempts API`.
+- [x] Implement; pass; lint; full `uv run pytest`.
+- [x] Commit `Woodpecker: sets, cycles and attempts API`.
 
 ### Task 5: Shared player
 
@@ -241,10 +241,10 @@ it when the last trainee move is played right, and calls `onFinished({correct: n
 seconds: min(elapsed, 600)})`. The done panel in drill mode shows "Solved in 6.2 s" or "Missed
 … · 14.0 s". `TacticsPractice.tsx` keeps loading, empty states, review-more and `WeakThemes`.
 
-- [ ] Implement; `npm run build` passes.
-- [ ] Browser check (dev servers per `CLAUDE.md`): the Review tab still plays a due tactic, grades
+- [x] Implement; `npm run build` passes.
+- [x] Browser check (dev servers per `CLAUDE.md`): the Review tab still plays a due tactic, grades
   it and moves the ring, as before.
-- [ ] Commit `Tactics: board player shared by review and drill`.
+- [x] Commit `Tactics: board player shared by review and drill`.
 
 ### Task 6: Tactics tabs, sets page, drill page
 
@@ -270,12 +270,12 @@ seconds: min(elapsed, 600)})`. The done panel in drill mode shows "Solved in 6.2
   done." Stop set with `window.confirm`.
 - Durations: `m:ss` under an hour, `h:mm:ss` above (a small helper in the page or `utils/`).
 
-- [ ] Implement; `npm run build` passes.
-- [ ] Browser check, with screenshots: make a set from a month; drill 3 positions (one wrong);
+- [x] Implement; `npm run build` passes.
+- [x] Browser check, with screenshots: make a set from a month; drill 3 positions (one wrong);
   leave and Continue resumes at the 4th; the tactics ring moved by exactly 1; finish a small
   cycle (make a set where few tactics exist, or shrink one in the dev DB) and see the summary and
   "Start cycle 2" with a target; stop the set; 375 px width.
-- [ ] Commit `Tactics: Woodpecker tab, sets and drill`.
+- [x] Commit `Tactics: Woodpecker tab, sets and drill`.
 
 ### Task 7: Docs and PR
 
@@ -285,6 +285,6 @@ migration of existing ones", follow-ups: opening positions in Woodpecker, tuning
 `WOODPECKER_DONE_SECONDS` once real times exist), `specs/roadmap.md` (Phase 3: Woodpecker
 shipped).
 
-- [ ] Full `uv run pytest`, `make lint`, `npm run build` pass.
-- [ ] Commit `docs: Woodpecker shipped`; push the branch; open a PR against `main`; turn on
+- [x] Full `uv run pytest`, `make lint`, `npm run build` pass.
+- [x] Commit `docs: Woodpecker shipped`; push the branch; open a PR against `main`; turn on
   auto-merge.

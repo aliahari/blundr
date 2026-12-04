@@ -149,6 +149,21 @@ first touches it. Don't add a second module-level `TestClient`.
     fallback tactics (no engine), and is checked properly once the move backfill fills it.
   - `routes/tactics.py` (`GET /tactics/themes`: per-theme miss rate and weakest themes) and
     `GET /reviews/tactic` in `routes/reviews.py`.
+  - `services/tactic_payload.py` — `tactic_payload(db, tactic, card_type, cards=None)`: the
+    board payload of one tactic, shared by `/reviews/tactic` (with its cards) and Woodpecker
+    (no cards: nothing graded).
+  - Woodpecker drills (specs/features/03-tactics/woodpecker.md): `services/woodpecker_service.py`
+    + `routes/woodpecker.py` (`/woodpecker/...`). A fixed, mixed set of 25/50/100 missed
+    (`find`) / allowed (`spot`) tactics from a month (in `User.timezone`) or the most recent,
+    solved cycle after cycle in a per-cycle shuffled order (`cycle_order`, seeded by set and
+    cycle); done when a cycle is ≥ `WOODPECKER_DONE_ACCURACY` right first time at under
+    `WOODPECKER_DONE_SECONDS` a position. One active set per user (partial unique index
+    `ux_woodpecker_sets_active`, made in `create_tables()`). Attempts (`woodpecker_attempts`,
+    one per item per cycle, first wins) **never touch `review_cards` / `review_logs`**. An item
+    whose line can't be replayed is marked `skip` and left out of every cycle. Frontend: `/tactics`
+    is `TacticsLayout` (tabs Review | Woodpecker), `WoodpeckerPage` and `WoodpeckerDrill`; the
+    board is `components/TacticLinePlayer.tsx` (`mode` review | drill), shared with the review
+    queue. A drill visit posts one tactics ring run (`woodpecker:<set id>`).
 - `services/srs_service.py` — SM-2 scheduling, right or wrong (no grade buttons).
   `apply_answer(card, correct)` mutates a `ReviewCard` in place: right is SM-2 quality 4 (1 day →
   6 days → `interval × ease`, ease unchanged); wrong starts the card over (repetitions 0,
@@ -310,6 +325,14 @@ of a week-long session's usage was re-reading its own history). So:
 ## Project log
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
+
+- **2026-12-04 · Woodpecker drills (Phase 3 F3, PR_NUMBER).** A Woodpecker tab under Tactics:
+  fixed mixed sets from your games, solved cycle after cycle against the clock. New tables only
+  (`woodpecker_sets`, `woodpecker_set_items`, `woodpecker_attempts`), no migration of existing
+  ones. The drill reloads the set and next position after each solve, so finishing, resuming and
+  a cycle completed by skipping an unreplayable position share one path. Follow-ups: opening
+  positions in Woodpecker (the tables have a `kind` column for it); tune
+  `WOODPECKER_DONE_SECONDS` once real times exist.
 
 - **2026-12-02 · Daily rings (W4 of specs/features/app-structure).** Home's rings count finished
   runs per area since the user's midnight. Runs are posted by the players, not derived from
