@@ -335,7 +335,7 @@ of a week-long session's usage was re-reading its own history). So:
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
 
-- **2026-12-04 · Theory preferred only within 50 cp.** A course prefers a theory move only within
+- **2026-12-04 · Theory preferred only within 50 cp (#70).** A course prefers a theory move only within
   `COURSE_WINDOW_CP` of the best; 50–100 cp theory moves are also-good, never picked. The audit of
   production courses found the Vienna course's own picks mostly fine; moves aren't changed by
   code, the owner swaps them in Learn (Other options).
