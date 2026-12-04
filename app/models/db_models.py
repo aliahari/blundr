@@ -348,6 +348,62 @@ class TrainingRun(Base):
     finished_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
 
+# --- Phase 3 F3: Woodpecker drills (specs/features/03-tactics/woodpecker.md) --
+
+
+class WoodpeckerSet(Base):
+    """A fixed set of positions from the user's games, solved cycle after cycle.
+    At most one "active" set per user (partial unique index made in
+    create_tables())."""
+
+    __tablename__ = "woodpecker_sets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    source: Mapped[str] = mapped_column(String(10))  # "month" | "recent"
+    source_month: Mapped[str | None] = mapped_column(String(7), nullable=True)  # "2026-11"
+    size: Mapped[int] = mapped_column(Integer)  # the size asked for: 25 / 50 / 100
+    status: Mapped[str] = mapped_column(String(10), default="active")  # active | done | stopped
+    cycle: Mapped[int] = mapped_column(Integer, default=1)  # current cycle, 1-based
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class WoodpeckerItem(Base):
+    """One position of a set. One source column per kind, like ReviewCard
+    (tactics only for now). `skip`: the line can't be replayed, so the item is
+    left out of every cycle."""
+
+    __tablename__ = "woodpecker_set_items"
+    __table_args__ = (UniqueConstraint("set_id", "tactic_id", "card_type"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    set_id: Mapped[int] = mapped_column(ForeignKey("woodpecker_sets.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(10), default="tactic")
+    tactic_id: Mapped[int | None] = mapped_column(ForeignKey("tactics.id"), nullable=True)
+    card_type: Mapped[str] = mapped_column(String(10))  # "find" | "spot"
+    position: Mapped[int] = mapped_column(Integer)  # 0-based order of creation
+    skip: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+
+
+class WoodpeckerAttempt(Base):
+    """One solve of one position in one cycle. Append-only, never in ReviewLog;
+    the first attempt recorded for (item, cycle) wins."""
+
+    __tablename__ = "woodpecker_attempts"
+    __table_args__ = (UniqueConstraint("item_id", "cycle"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    set_id: Mapped[int] = mapped_column(ForeignKey("woodpecker_sets.id"), index=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("woodpecker_set_items.id"))
+    cycle: Mapped[int] = mapped_column(Integer)
+    correct: Mapped[bool] = mapped_column(Boolean)  # right first time
+    seconds: Mapped[float] = mapped_column(Float)  # solving time, 0 < s <= 600
+    attempted_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 # --- Phase 2: openings (specs/features/02-openings, design D2) -------------
 #
 # Positions are keyed by python-chess's board.epd(): the first four FEN

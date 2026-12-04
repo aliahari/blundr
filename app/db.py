@@ -151,6 +151,12 @@ async def create_tables() -> None:
             " ON repertoire_moves (course_id)"
         )
         await conn.run_sync(_backfill_course_ids)
+        # Woodpecker drills: at most one active set per user
+        # (specs/features/03-tactics/woodpecker.md)
+        await conn.exec_driver_sql(
+            "CREATE UNIQUE INDEX IF NOT EXISTS ux_woodpecker_sets_active"
+            " ON woodpecker_sets (user_id) WHERE status = 'active'"
+        )
         # The unique (source, card_type, step) index of each card kind;
         # checkfirst makes this a no-op where create_all or the review_cards
         # rebuild already made them.
