@@ -341,7 +341,7 @@ of a week-long session's usage was re-reading its own history). So:
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
 
-- **2026-12-04 · Tactics progress stats (#PR).** `/stats/tactics` (from Home's tactics chart):
+- **2026-12-04 · Tactics progress stats (#74).** `/stats/tactics` (from Home's tactics chart):
   the rate chart plus every theme's monthly miss rate (`GET /stats/tactic-themes`, null under 2
   moments); `/tactics/themes` and `WeakThemes` are gone, the Tactics tab is training only. After
   solving in review the board shows the game date and the tactic's review history (Woodpecker:
