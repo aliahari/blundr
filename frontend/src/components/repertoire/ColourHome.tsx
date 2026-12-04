@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { getRepertoireSummary, getReviewStats } from '../../services/api';
 import type { Color, CourseOut, RepertoireSummary } from '../../types';
 import LineReview from '../LineReview';
-import OpeningPicker from './OpeningPicker';
+import OpeningPicker, { type CourseScreen } from './OpeningPicker';
 
 /**
  * A colour's page: how much of what you'll meet your courses cover, your
@@ -12,7 +12,7 @@ import OpeningPicker from './OpeningPicker';
 
 interface Props {
   color: Color;
-  onStart: (course: CourseOut) => void;
+  onStart: (course: CourseOut, screen: CourseScreen) => void;
   onOverview: () => void;
   isOwner: boolean;
 }

@@ -1721,6 +1721,7 @@ body {
 .course-home h3 { margin: 0 0 0.25rem; }
 .course-home p { margin: 0 0 0.75rem; }
 .course-home-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.course-list-actions { display: flex; gap: 0.5rem; flex-shrink: 0; }
 .count-badge {
   display: inline-block;
   min-width: 1.4em;
