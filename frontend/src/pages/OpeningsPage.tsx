@@ -145,7 +145,7 @@ export function CourseReviewPage() {
         <h3>Review · {course.name}</h3>
         <button type="button" className="link-button" onClick={home}>Stop reviewing</button>
       </div>
-      <OpeningPractice isOwner={isOwner} courseId={course.id} onEmpty={home} />
+      <OpeningPractice isOwner={isOwner} courseId={course.id} onEmpty={home} linesDue={course.due} />
     </div>
   );
 }
