@@ -1873,3 +1873,49 @@ a.link-button {
 
 .settings-goals { display: flex; gap: 1.5rem; flex-wrap: wrap; }
 .settings-goals .form-group { margin-bottom: 0.5rem; }
+
+/* Woodpecker drills (specs/features/03-tactics/woodpecker.md) */
+.woodpecker-page, .woodpecker-drill { max-width: 900px; margin: 0 auto; }
+.woodpecker-page h2, .woodpecker-drill h2 { font-family: var(--font-display); font-size: 1.4rem; }
+.woodpecker-intro { margin: 0.25rem 0 1.25rem; }
+.woodpecker-page h3 { font-size: 1rem; margin-bottom: 0.5rem; }
+.woodpecker-active, .woodpecker-form, .woodpecker-summary {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem 1.25rem;
+  margin-bottom: 1.25rem;
+}
+.woodpecker-active-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+.woodpecker-actions { display: flex; gap: 0.75rem; margin-top: 0.75rem; flex-wrap: wrap; }
+.woodpecker-form fieldset { border: none; margin: 0 0 1rem; display: grid; gap: 0.5rem; }
+.woodpecker-form legend { font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 0.4rem; }
+.woodpecker-option { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; cursor: pointer; }
+.woodpecker-option select {
+  background: var(--surface-light);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.3rem 0.5rem;
+  font-family: var(--font-ui);
+}
+.woodpecker-sizes { display: flex; gap: 1.25rem; }
+.woodpecker-history { margin-top: 0.5rem; }
+.woodpecker-finished {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.6rem 0.9rem;
+  margin-bottom: 0.5rem;
+}
+.woodpecker-finished summary { display: flex; justify-content: space-between; gap: 1rem; cursor: pointer; }
+.woodpecker-finished .position-table { margin-top: 0.6rem; }
+.woodpecker-status { font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); }
+.woodpecker-done { color: var(--success); }
+.woodpecker-drill-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; flex-wrap: wrap; }
+.woodpecker-header { font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 0.5rem; font-variant-numeric: tabular-nums; }
+.woodpecker-summary h3 { margin-bottom: 0.75rem; }
+.woodpecker-summary h4 { font-size: 0.9rem; margin: 1rem 0 0.4rem; }
+.woodpecker-summary .position-table td, .woodpecker-cycles td { font-variant-numeric: tabular-nums; }
+.woodpecker-summary > p { margin: 0.75rem 0; }
+.woodpecker-slowest { padding-left: 1.25rem; display: grid; gap: 0.25rem; }
+.woodpecker-slowest li span { margin-right: 0.75rem; }

@@ -116,6 +116,11 @@ class Settings(BaseSettings):
     TACTICS_LOST_FLOOR_CP: int = -300
     TACTICS_ACCEPT_CP: int = 100
 
+    # Woodpecker drills: a set is done when one cycle is at least this right
+    # first time and faster than this on average (specs/features/03-tactics/woodpecker.md)
+    WOODPECKER_DONE_SECONDS: float = 10.0
+    WOODPECKER_DONE_ACCURACY: float = 0.9
+
     # Master move statistics built from the 40H database (repertoire graph).
     # Empty = masters.sqlite beside the main database file.
     MASTERS_DB_PATH: str = ""

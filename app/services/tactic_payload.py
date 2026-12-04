@@ -1,0 +1,84 @@
+"""
+The board payload of one tactic and card type (specs/features/03-tactics, D7), shared by the
+review queue (`/reviews/tactic`, with the tactic's cards) and Woodpecker drills (no cards).
+"""
+import json
+
+import chess
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..models.db_models import AnalyzedGame, ReviewCard, Tactic
+from ..models.schemas import TacticMove, TacticPractice
+
+
+def push_legal(board: chess.Board, uci: str) -> None:
+    """Play a stored move, raising ValueError when it isn't legal there (push alone
+    would silently play an illegal one)."""
+    move = chess.Move.from_uci(uci)
+    if move not in board.legal_moves:
+        raise ValueError(f"{uci} is not legal in {board.fen()}")
+    board.push(move)
+
+
+def tactic_moves(
+    tactic: Tactic, card_type: str, cards: dict[int, ReviewCard], due_ids: set[int],
+) -> tuple[chess.Board, list[TacticMove]]:
+    """The start position and the moves of one card type's practice. find: the line from
+    the position the user faced; spot: from after the user's move (the opponent's tactic);
+    avoid: the one move, any safe move accepted. `cards` maps step -> that type's card."""
+    board = chess.Board(tactic.fen_before)
+    if card_type == "avoid":
+        card = cards.get(0)
+        push_legal(board.copy(), tactic.best_uci)
+        accepted = json.loads(tactic.avoid_moves) if tactic.avoid_moves else [tactic.best_uci]
+        return board, [TacticMove(
+            uci=tactic.best_uci, san=tactic.best_san, by="trainee", fen_before=board.fen(),
+            card_id=card.id if card else None, graded=bool(card and card.id in due_ids),
+            accepted=accepted,
+        )]
+    if card_type == "spot":
+        push_legal(board, tactic.played_uci)
+    start = board.copy()
+    out: list[TacticMove] = []
+    step = 0
+    for ply in json.loads(tactic.line).get("plies", []):
+        fen_before = board.fen()
+        if ply.get("accepted") is not None:
+            card = cards.get(step)
+            out.append(TacticMove(
+                uci=ply["uci"], san=ply["san"], by="trainee", fen_before=fen_before,
+                card_id=card.id if card else None, graded=bool(card and card.id in due_ids),
+                accepted=ply["accepted"],
+            ))
+            step += 1
+        else:
+            # The other side's reply, played automatically (a line may end on one)
+            out.append(TacticMove(uci=ply["uci"], san=ply["san"], by="other",
+                                  fen_before=fen_before, card_id=None, graded=False,
+                                  accepted=None))
+        push_legal(board, ply["uci"])
+    return start, out
+
+
+
+async def tactic_payload(
+    db: AsyncSession, tactic: Tactic, card_type: str,
+    cards: dict[int, ReviewCard] | None = None, due_ids: set[int] | None = None,
+) -> TacticPractice:
+    """One (tactic, card type)'s practice. Without cards every trainee move has no card and
+    isn't graded. Raises ValueError, AssertionError or KeyError when the stored FEN or line
+    can't be replayed."""
+    start, moves = tactic_moves(tactic, card_type, cards or {}, due_ids or set())
+    game = await db.get(AnalyzedGame, tactic.game_id)
+    user_color = game.user_color
+    trainee = user_color if card_type != "spot" else (
+        "black" if user_color == "white" else "white")
+    return TacticPractice(
+        tactic_id=tactic.id, card_type=card_type, trainee_color=trainee,
+        start_fen=start.fen(), moves=moves, themes=json.loads(tactic.themes),
+        explanation=tactic.explanation, played_san=tactic.played_san,
+        lichess_game_id=game.lichess_game_id,
+        move_number=(tactic.ply + 1) // 2,
+        opponent=game.black_name if user_color == "white" else game.white_name,
+        played_at=game.played_at.isoformat(),
+    )

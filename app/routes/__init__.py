@@ -12,6 +12,7 @@ from .settings import router as settings_router
 from .stats import router as stats_router
 from .tactics import router as tactics_router
 from .training import router as training_router
+from .woodpecker import router as woodpecker_router
 
 __all__ = [
     "games_router",
@@ -25,4 +26,5 @@ __all__ = [
     "courses_router",
     "tactics_router",
     "training_router",
+    "woodpecker_router",
 ]

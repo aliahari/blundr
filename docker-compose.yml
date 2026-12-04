@@ -52,6 +52,9 @@ services:
       TACTICS_NO_THEME_GAP_CP: ${TACTICS_NO_THEME_GAP_CP:-300}
       TACTICS_LOST_FLOOR_CP: ${TACTICS_LOST_FLOOR_CP:--300}
       TACTICS_ACCEPT_CP: ${TACTICS_ACCEPT_CP:-100}
+      # Woodpecker drills: when a set is done
+      WOODPECKER_DONE_SECONDS: ${WOODPECKER_DONE_SECONDS:-10}
+      WOODPECKER_DONE_ACCURACY: ${WOODPECKER_DONE_ACCURACY:-0.9}
       # Master move statistics (repertoire graph). Empty = beside blundr.db.
       MASTERS_DB_PATH: ${MASTERS_DB_PATH:-}
       MASTERS_AUTO_BUILD: ${MASTERS_AUTO_BUILD:-True}
