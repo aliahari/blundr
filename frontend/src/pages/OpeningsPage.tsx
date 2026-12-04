@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Navigate, NavLink, Outlet, useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import {
+  Navigate, NavLink, Outlet, useLocation, useMatch, useNavigate, useOutletContext, useParams,
+} from 'react-router-dom';
 import { getCourses, getCourseSummary } from '../services/api';
 import type { Color, CourseOut, CourseSummary } from '../types';
 import ColourHome from '../components/repertoire/ColourHome';
@@ -9,7 +11,7 @@ import OpeningPractice from '../components/OpeningPractice';
 
 /**
  * Openings (specs/features/app-structure): a page per colour with its courses,
- * a course (Review its variations, then Learn new ones: course-openings.md),
+ * a course's home with its Review and Learn screens (course-review-learn.md),
  * and the repertoire overview (course lines only).
  */
 
@@ -51,10 +53,12 @@ function OpeningsTabs() {
 /** Every page under /openings/:color. */
 export function OpeningsLayout({ isOwner }: { isOwner: boolean }) {
   const color = useColor();
+  // A course's Review and Learn screens are about that course alone: no colour tabs
+  const courseScreen = useMatch('/openings/:color/courses/:courseId/:screen');
   if (!color) return <Navigate to="/openings/white" replace />;
   return (
     <div className="repertoire-tab">
-      <OpeningsTabs />
+      {!courseScreen && <OpeningsTabs />}
       <Outlet context={{ isOwner }} />
     </div>
   );
@@ -76,23 +80,18 @@ export function OpeningsColourPage() {
   );
 }
 
-/** /openings/:color/courses/:courseId — one course: Review first, then Learn. */
-export function CoursePage() {
+/** The course in the URL with its counts, or an error when it isn't the user's. */
+function useCourse() {
   const color = useColor()!;
-  const isOwner = useIsOwner();
   const { courseId } = useParams();
-  const navigate = useNavigate();
   const [course, setCourse] = useState<CourseOut | null>(null);
   const [summary, setSummary] = useState<CourseSummary | null>(null);
-  const [reviewing, setReviewing] = useState(false);
-  const [reviewed, setReviewed] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setCourse(null);
     setSummary(null);
-    setReviewing(false);
     setError(null);
     getCourses(color)
       .then(async (courses) => {
@@ -113,12 +112,11 @@ export function CoursePage() {
     return () => { cancelled = true; };
   }, [color, courseId]);
 
-  const reviewDone = useCallback((linesDone: number) => {
-    setReviewing(false);
-    setReviewed(linesDone);
-    if (course) getCourseSummary(course.id).then(setSummary).catch(() => undefined);
-  }, [course]);
+  return { color, course, summary, error };
+}
 
+/** What a course screen shows while its course loads, or when it can't. */
+function CourseLoading({ color, error }: { color: Color; error: string | null }) {
   if (error) {
     return (
       <>
@@ -127,50 +125,85 @@ export function CoursePage() {
       </>
     );
   }
-  if (!course || !summary) return <div className="status-message"><p>Loading the course…</p></div>;
+  return <div className="status-message"><p>Loading the course…</p></div>;
+}
 
-  if (reviewing) {
-    return (
-      <div className="course-review">
-        <div className="course-section-head">
-          <h3>Review · {course.name}</h3>
-          <button type="button" className="link-button" onClick={() => reviewDone(0)}>Stop reviewing</button>
-        </div>
-        <OpeningPractice isOwner={isOwner} courseId={course.id} onEmpty={reviewDone} />
-      </div>
-    );
-  }
+/**
+ * /openings/:color/courses/:courseId — a course's home: its progress, Review
+ * (with the due count) and Learn, each on its own screen (course-review-learn C3).
+ */
+export function CoursePage() {
+  const { color, course, summary, error } = useCourse();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const reviewed = (location.state as { reviewed?: number } | null)?.reviewed;
+
+  if (!course || !summary) return <CourseLoading color={color} error={error} />;
 
   const due = summary.due_variations;
   return (
     <div className="course-page">
-      {due > 0 ? (
-        <section className="colour-home-block course-review-block">
-          <h3>Review</h3>
-          <p>
-            {due} variation{due === 1 ? '' : 's'} to review: play each from the start, your moves from memory.
-          </p>
-          <button type="button" className="btn btn-primary" onClick={() => setReviewing(true)}>
-            Review {due} variation{due === 1 ? '' : 's'}
-          </button>
-        </section>
-      ) : reviewed !== null && (
-        <p className="detail-message" role="status">
-          {reviewed > 0 ? `${reviewed} variation${reviewed === 1 ? '' : 's'} reviewed. ` : ''}
-          Nothing left to review in this course.
+      <BackToColour color={color} />
+      <section className="colour-home-block course-home">
+        <h3>{course.name}</h3>
+        <p className="colour-home-note">
+          {summary.learned_moves} moves learned, {summary.mastered_moves} mastered
+          {summary.new_variations > 0
+            ? ` · ${summary.new_variations} new variation${summary.new_variations === 1 ? '' : 's'}` : ''}
         </p>
-      )}
-      <section className="course-learn">
-        <h3 className="course-learn-head">
-          Learn a new variation
-          <span className="colour-home-note">
-            {' '}· {summary.learned_moves} moves learned, {summary.mastered_moves} mastered
-            {summary.new_variations > 0 ? ` · ${summary.new_variations} new` : ''}
-          </span>
-        </h3>
-        <CourseView key={course.id} course={course} onExit={() => navigate(`/openings/${color}`)} />
+        {reviewed !== undefined && due === 0 && (
+          <p className="detail-message" role="status">
+            {reviewed > 0 ? `${reviewed} variation${reviewed === 1 ? '' : 's'} reviewed. ` : ''}
+            Nothing left to review in this course.
+          </p>
+        )}
+        <div className="course-home-actions">
+          <button type="button" className="btn btn-primary" disabled={due === 0}
+            onClick={() => navigate('review')}>
+            Review <span className="count-badge">{due}</span>
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={() => navigate('learn')}>
+            Learn
+          </button>
+        </div>
       </section>
     </div>
+  );
+}
+
+/** /openings/:color/courses/:courseId/review — line review of this course. */
+export function CourseReviewPage() {
+  const { color, course, error } = useCourse();
+  const isOwner = useIsOwner();
+  const navigate = useNavigate();
+  const home = useCallback((reviewed: number) => {
+    navigate('..', { relative: 'path', replace: true, state: { reviewed } });
+  }, [navigate]);
+
+  if (!course) return <CourseLoading color={color} error={error} />;
+  return (
+    <div className="course-review">
+      <div className="course-section-head">
+        <h3>Review · {course.name}</h3>
+        <button type="button" className="link-button" onClick={() => home(0)}>Stop reviewing</button>
+      </div>
+      <OpeningPractice isOwner={isOwner} courseId={course.id} onEmpty={home} />
+    </div>
+  );
+}
+
+/** /openings/:color/courses/:courseId/learn — the course board. */
+export function CourseLearnPage() {
+  const { color, course, error } = useCourse();
+  const navigate = useNavigate();
+
+  if (!course) return <CourseLoading color={color} error={error} />;
+  return (
+    <section className="course-learn">
+      <h3 className="course-learn-head">Learn · {course.name}</h3>
+      <CourseView key={course.id} course={course} exitLabel="Course home"
+        onExit={() => navigate('..', { relative: 'path' })} />
+    </section>
   );
 }
 

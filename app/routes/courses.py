@@ -38,6 +38,7 @@ from ..services.course_walk import course_walk, variation_counts
 from ..services.opening_catalog import NamedLine
 from ..services.repertoire_builder import Walk, completion
 from ..services.repertoire_service import build_tree, reachable
+from ..services.theory_line import load_out_of_theory_at
 from .deps import get_current_user
 from .repertoire import (
     ENGINE_WAIT_S,
@@ -435,6 +436,9 @@ async def _step(
                                               replies, course.depth),
     )
 
+    drilled = course_service.drilled_line(course)
+    if drilled is not None and drilled[:len(line)] != line:
+        line = []  # as course_step: off the drilled line, the drill starts over
     try:
         step = await course_service.course_step(
             db, course=course, line=line, result=result, repertoire=repertoire,
@@ -445,6 +449,7 @@ async def _step(
     except course_service.EngineBusy:
         await db.commit()  # finished_at follows the walk all the same
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "engine busy") from None
+    step.out_of_theory_at = await load_out_of_theory_at(db, book, line)
     await db.commit()  # finished_at: set when the walk has no gaps, cleared when it has
     return step
 

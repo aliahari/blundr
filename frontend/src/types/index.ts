@@ -229,6 +229,7 @@ export interface LineMove {
   graded: boolean; // due now; otherwise played for context
   new: boolean; // first time: shown with its explanation before you play it
   explanation: ExplanationInfo | null;
+  also_good: string[]; // your move: sound alternatives, not wrong (UCI)
 }
 
 /** A whole line, from the start to the end of one branch of your repertoire. */
@@ -236,6 +237,7 @@ export interface LinePractice {
   color: Color;
   title: string | null;
   moves: LineMove[];
+  out_of_theory_at: number | null; // index of the first move that isn't theory
 }
 
 /** A colour's page: how much is built, and how much is learned. */
@@ -427,6 +429,8 @@ export interface CourseStep {
   finished: boolean;
   drill: Drill | null; // while a variation is being replayed
   opening: OpeningLabel | null; // the deepest named opening reached by `fen`
+  also_good: string[]; // "yours": sound alternatives, not wrong (UCI)
+  out_of_theory_at: number | null; // over the moves played so far
 }
 
 // --- Tactics (specs/features/03-tactics, D7) ---

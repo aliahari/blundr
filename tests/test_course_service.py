@@ -7,35 +7,80 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.models.db_models import ReviewCard
 from app.models.schemas import CandidateRow
-from app.services.course_service import first_due_day, introduce, recommend
+from app.services.analysis_service import MATE_SCORE
+from app.services.course_service import (
+    MoveOption,
+    allowed_moves,
+    also_good,
+    first_due_day,
+    introduce,
+    recommend,
+)
 from tests.conftest import client
 from tests.helpers import make_user, set_line, user_id
 from tests.test_blundr_features import _TEST_DB_PATH
 
 
-def cand(uci, rank=None, cp=None, level_score=None, level_games=0, master_games=0):
+def cand(uci, rank=None, cp=None, level_score=None, level_games=0, master_games=0, theory=False):
     return CandidateRow(
         uci=uci, san=uci, engine_rank=rank, eval_cp=cp, master_games=master_games,
-        master_share=None, master_score=None, games=0, share=None, score=None, theory=False,
+        master_share=None, master_score=None, games=0, share=None, score=None, theory=theory,
         level_score=level_score, level_games=level_games,
     )
 
 
-def test_recommend_best_level_score_within_50cp():
-    rows = [
-        cand("a", 1, 30, level_score=0.52, level_games=500),
-        cand("b", 2, 10, level_score=0.60, level_games=80),
-        cand("c", 3, -40, level_score=0.9, level_games=300),
-    ]
-    assert recommend(rows) == "b"
+def test_recommend_engine_top_move_by_default():
+    # The Vienna case: d4 +78, Qe2 +55, Qe2 a little better at the user's level
+    rows = [cand("d2d4", 1, 78, 0.52, 400), cand("d1e2", 2, 55, 0.55, 400), cand("f1c4", 3, 3)]
+    assert recommend(rows) == "d2d4"
 
 
-def test_recommend_ignores_thin_level_data():
-    rows = [
-        cand("a", 1, 30, level_score=0.7, level_games=49, master_games=10),
-        cand("b", 2, 20, level_score=0.2, level_games=10, master_games=900),
-    ]
+def test_recommend_switches_on_a_clear_level_gap():
+    rows = [cand("d2d4", 1, 78, 0.50, 400), cand("d1e2", 2, 55, 0.55, 400)]
+    assert recommend(rows) == "d1e2"
+
+
+def test_recommend_needs_200_games_on_both_sides_to_switch():
+    rows = [cand("d2d4", 1, 78, 0.40, 400), cand("d1e2", 2, 55, 0.60, 199)]
+    assert recommend(rows) == "d2d4"
+    rows = [cand("d2d4", 1, 78, 0.40, 150), cand("d1e2", 2, 55, 0.60, 400)]
+    assert recommend(rows) == "d2d4"
+
+
+def test_recommend_prefers_theory_within_its_wider_window():
+    rows = [cand("a", 1, 100), cand("b", 2, 20, theory=True)]   # 80 cp behind, theory
     assert recommend(rows) == "b"
+    rows = [cand("a", 1, 100), cand("b", 2, -10, theory=True)]  # 110 cp behind
+    assert recommend(rows) == "a"
+
+
+def test_allowed_moves_windows():
+    rows = [cand("a", 1, 100), cand("b", 2, 51), cand("c", 3, 49), cand("d", 4, 20, theory=True)]
+    assert [c.uci for c in allowed_moves(rows)] == ["a", "b", "d"]
+
+
+def test_also_good_excludes_the_course_move():
+    rows = [cand("d2d4", 1, 78), cand("d1e2", 2, 55), cand("f1c4", 3, 3)]
+    assert also_good(rows, "d1e2") == ["d2d4"]
+
+
+def test_also_good_when_course_move_is_outside_the_window():
+    rows = [cand("g1f3", 1, 60), cand("f2f4", 2, -80)]   # f4: the spine's gambit move
+    assert also_good(rows, "f2f4") == ["g1f3"]
+
+
+def test_mate_score_leaves_one_allowed_move():
+    rows = [cand("a", 1, MATE_SCORE), cand("b", 2, 300, theory=True)]
+    assert [c.uci for c in allowed_moves(rows)] == ["a"]
+
+
+def test_no_engine_lines_no_alternatives():
+    assert also_good([cand("a", None, None, theory=True)], "a") == []
+
+
+def test_move_option_works_with_the_rules():
+    rows = [MoveOption("a", 1, 40, False), MoveOption("b", 2, 0, True), MoveOption("c", 3, -70, False)]
+    assert also_good(rows, "b") == ["a"]
 
 
 def test_recommend_engine_best_fallback():

@@ -8,6 +8,7 @@ import LineReview, { ExplanationBox, OwnerEdit } from './LineReview';
 import { TheirMove } from './ExplanationPanel';
 import { useClickToMove } from '../utils/clickToMove';
 import { promotionFor } from '../utils/promotion';
+import MoveList, { ALSO_GOOD_SQUARE, numbered, OutOfTheoryTag } from './MoveList';
 
 /**
  * Practising whole lines (specs/features/02-openings/repertoire-builder.md,
@@ -35,9 +36,10 @@ function lineRef(line: LinePractice): string {
   return card != null ? `card:${card}` : line.color;
 }
 
-function numbered(sans: string[]): string {
-  return sans.map((san, i) => (i % 2 === 0 ? `${i / 2 + 1}. ${san}` : san)).join(' ');
-}
+const ALSO_GOOD_MS = 600; // an also-good move stays on the board this long
+
+/** A sound move that isn't the course's, just played (course-review-learn C2). */
+interface AlsoGood { san: string; from: string; to: string }
 
 interface Props {
   isOwner: boolean;
@@ -58,6 +60,8 @@ export default function OpeningPractice({ isOwner, courseId, onEmpty }: Props) {
   const [noLines, setNoLines] = useState(false);
   const [extraNew, setExtraNew] = useState(0);
   const [linesDone, setLinesDone] = useState(0);
+  const [alsoGood, setAlsoGood] = useState<AlsoGood | null>(null);
+  const resetTimer = useRef<number | undefined>(undefined);
   const clickToMove = useClickToMove();
   const graded = useRef<Set<number>>(new Set()); // once per session
   const timer = useRef<number | undefined>(undefined);
@@ -79,7 +83,10 @@ export default function OpeningPractice({ isOwner, courseId, onEmpty }: Props) {
     }
   }, [courseId]);
 
-  useEffect(() => { load(0); return () => window.clearTimeout(timer.current); }, [load]);
+  useEffect(() => {
+    load(0);
+    return () => { window.clearTimeout(timer.current); window.clearTimeout(resetTimer.current); };
+  }, [load]);
 
   // A course's review ends when nothing of it is left to review
   useEffect(() => {
@@ -90,6 +97,8 @@ export default function OpeningPractice({ isOwner, courseId, onEmpty }: Props) {
   useEffect(() => {
     if (!line) return;
     window.clearTimeout(timer.current);
+    window.clearTimeout(resetTimer.current);
+    setAlsoGood(null);
     if (index >= line.moves.length) {
       setPhase('done');
       // The daily ring (daily-rings.md): a course's review counts against the course
@@ -130,6 +139,8 @@ export default function OpeningPractice({ isOwner, courseId, onEmpty }: Props) {
       return false;
     }
     const uci = tried.from + tried.to + (tried.promotion ?? '');
+    window.clearTimeout(resetTimer.current);
+    setAlsoGood(null);
     if (uci === move.uci) {
       // Right: counts as right if due (a move missed earlier this line was already sent as wrong)
       if (move.graded && phase !== 'wrong') grade(move.card_id, true);
@@ -138,6 +149,13 @@ export default function OpeningPractice({ isOwner, courseId, onEmpty }: Props) {
       return true;
     }
     if (phase === 'learn') return false; // learning: just play the move shown
+    if (move.also_good.includes(uci)) {
+      // Sound, but not the course's: shown, then taken back; not graded, the move not revealed
+      setAlsoGood({ san: tried.san, from: tried.from, to: tried.to });
+      setFen(game.fen());
+      resetTimer.current = window.setTimeout(() => setFen(move.fen_before), ALSO_GOOD_MS);
+      return true;
+    }
     if (move.graded) grade(move.card_id, false);
     setPlayed(tried.san);
     setPhase('wrong');
@@ -178,13 +196,16 @@ export default function OpeningPractice({ isOwner, courseId, onEmpty }: Props) {
     showAnswer ? [[move.uci.slice(0, 2), move.uci.slice(2, 4), '#5cb87a']] : [];
   const yours = line.moves.filter((m) => m.by === 'user');
   const yoursDone = line.moves.slice(0, index).filter((m) => m.by === 'user').length;
-  // Why the opponent played their move: on their turn and while you find your
-  // reply, from the explanation of your reply (the line starts from move 1)
-  const theirPly = phase === 'opponent' ? index : phase === 'done' ? -1 : index - 1;
+  // Why the opponent played their move, from the explanation of your reply:
+  // only with a move shown to learn or after a wrong one, never as a hint
+  // while you recall (course-review-learn C4)
+  const theirPly = showAnswer ? index - 1 : -1;
   const theirs = theirPly >= 0 ? line.moves[theirPly] : undefined;
   const reply = line.moves[theirPly + 1];
   const theirMove = theirs?.by === 'opponent' && reply?.by === 'user' && reply.explanation?.their_move
     ? { label: numberedAt(theirPly, theirs.san), text: reply.explanation.their_move } : null;
+  const leftTheory = line.out_of_theory_at !== null && index > line.out_of_theory_at;
+  const squareStyles = alsoGood ? { [alsoGood.from]: ALSO_GOOD_SQUARE, [alsoGood.to]: ALSO_GOOD_SQUARE } : {};
 
   return (
     <BoardWithPanel
@@ -209,10 +230,11 @@ export default function OpeningPractice({ isOwner, courseId, onEmpty }: Props) {
               customLightSquareStyle={{ backgroundColor: BOARD_LIGHT }}
               customDarkSquareStyle={{ backgroundColor: BOARD_DARK }}
               customArrows={arrows}
+              customSquareStyles={squareStyles}
             />
           </div>
 
-          <p className="line-moves">{sansSoFar.length ? numbered(sansSoFar) : 'Starting position'}</p>
+          <MoveList sans={sansSoFar} outOfTheoryAt={line.out_of_theory_at} />
         </>
       )}
       panel={(
@@ -221,6 +243,7 @@ export default function OpeningPractice({ isOwner, courseId, onEmpty }: Props) {
             <span>
               <span className="card-type-badge card-type-avoid">LINE</span>
               {yoursDone} of {yours.length} moves
+              {leftTheory && <OutOfTheoryTag />}
             </span>
             <span title={line.title ?? undefined}>{line.title ?? 'Your repertoire'}</span>
           </div>
@@ -241,7 +264,13 @@ export default function OpeningPractice({ isOwner, courseId, onEmpty }: Props) {
               </>
             )}
 
-            {phase === 'ask' && (
+            {alsoGood && (
+              <p className="attempt-alt" role="status">
+                {alsoGood.san} is a good move, but not this course's. Find the course move.
+              </p>
+            )}
+
+            {phase === 'ask' && !alsoGood && (
               <p>{move.graded ? 'Your move.' : 'Your move (already learned, not graded).'}</p>
             )}
 
