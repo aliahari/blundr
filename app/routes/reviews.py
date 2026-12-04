@@ -35,12 +35,12 @@ from ..models.schemas import (
     ReviewAnswerRequest,
     ReviewCardResponse,
     ReviewStatsResponse,
-    TacticMove,
     TacticPractice,
 )
 from ..services.explanation_service import preferred_explanation
 from ..services.repertoire_service import line_to, reachable
 from ..services.srs_service import apply_answer
+from ..services.tactic_payload import tactic_payload
 from .analysis import blunder_to_response
 from .deps import get_current_user
 from .openings import explanation_response
@@ -601,55 +601,6 @@ async def _line_practice(db, color: str, rows, due, course_id: int | None) -> Li
 # --- Practising tactics (specs/features/03-tactics, D7) ----------------------
 
 
-def _push_legal(board: chess.Board, uci: str) -> None:
-    """Play a stored move, raising ValueError when it isn't legal there (push alone
-    would silently play an illegal one)."""
-    move = chess.Move.from_uci(uci)
-    if move not in board.legal_moves:
-        raise ValueError(f"{uci} is not legal in {board.fen()}")
-    board.push(move)
-
-
-def _tactic_moves(
-    tactic: Tactic, card_type: str, cards: dict[int, ReviewCard], due_ids: set[int],
-) -> tuple[chess.Board, list[TacticMove]]:
-    """The start position and the moves of one card type's practice. find: the line from
-    the position the user faced; spot: from after the user's move (the opponent's tactic);
-    avoid: the one move, any safe move accepted. `cards` maps step -> that type's card."""
-    board = chess.Board(tactic.fen_before)
-    if card_type == "avoid":
-        card = cards.get(0)
-        _push_legal(board.copy(), tactic.best_uci)
-        accepted = json.loads(tactic.avoid_moves) if tactic.avoid_moves else [tactic.best_uci]
-        return board, [TacticMove(
-            uci=tactic.best_uci, san=tactic.best_san, by="trainee", fen_before=board.fen(),
-            card_id=card.id if card else None, graded=bool(card and card.id in due_ids),
-            accepted=accepted,
-        )]
-    if card_type == "spot":
-        _push_legal(board, tactic.played_uci)
-    start = board.copy()
-    out: list[TacticMove] = []
-    step = 0
-    for ply in json.loads(tactic.line).get("plies", []):
-        fen_before = board.fen()
-        if ply.get("accepted") is not None:
-            card = cards.get(step)
-            out.append(TacticMove(
-                uci=ply["uci"], san=ply["san"], by="trainee", fen_before=fen_before,
-                card_id=card.id if card else None, graded=bool(card and card.id in due_ids),
-                accepted=ply["accepted"],
-            ))
-            step += 1
-        else:
-            # The other side's reply, played automatically (a line may end on one)
-            out.append(TacticMove(uci=ply["uci"], san=ply["san"], by="other",
-                                  fen_before=fen_before, card_id=None, graded=False,
-                                  accepted=None))
-        _push_legal(board, ply["uci"])
-    return start, out
-
-
 # Tactics skipped in one request because their stored line or FEN can't be replayed
 TACTIC_MAX_BAD = 3
 
@@ -695,17 +646,4 @@ async def _tactic_practice(db: AsyncSession, tactic: Tactic, card_type: str) -> 
     )).all()
     cards = {c.step: c for c in of_type}
     due_ids = {c.id for c in of_type if c.due_at <= now}
-    start, moves = _tactic_moves(tactic, card_type, cards, due_ids)
-    game = await db.get(AnalyzedGame, tactic.game_id)
-    user_color = game.user_color
-    trainee = user_color if card_type != "spot" else (
-        "black" if user_color == "white" else "white")
-    return TacticPractice(
-        tactic_id=tactic.id, card_type=card_type, trainee_color=trainee,
-        start_fen=start.fen(), moves=moves, themes=json.loads(tactic.themes),
-        explanation=tactic.explanation, played_san=tactic.played_san,
-        lichess_game_id=game.lichess_game_id,
-        move_number=(tactic.ply + 1) // 2,
-        opponent=game.black_name if user_color == "white" else game.white_name,
-        played_at=game.played_at.isoformat(),
-    )
+    return await tactic_payload(db, tactic, card_type, cards, due_ids)
