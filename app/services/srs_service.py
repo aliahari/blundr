@@ -118,6 +118,31 @@ def apply_answer(
     return card
 
 
+_LOG_RATINGS = {"again": fsrs.Rating.Again, "good": fsrs.Rating.Good, "easy": fsrs.Rating.Easy}
+
+
+def replay(
+    grades: list[tuple[str, datetime]],
+    scheduler: fsrs.Scheduler | None = None,
+) -> fsrs.Card:
+    """
+    A card's FSRS state rebuilt from its review history: a new card answered
+    with each ReviewLog grade at its time, in the order given. "easy" (from
+    before right/wrong answers) is FSRS Easy; unknown grades are skipped.
+
+    Args:
+        grades: (ReviewLog.grade, reviewed_at naive UTC), oldest first
+        scheduler: Another scheduler (tests); default SCHEDULER
+    """
+    scheduler = scheduler or SCHEDULER
+    card = fsrs.Card(card_id=0)
+    for grade, reviewed_at in grades:
+        rating = _LOG_RATINGS.get(grade)
+        if rating is not None:
+            card, _ = scheduler.review_card(card, rating, review_datetime=_aware(reviewed_at))
+    return card
+
+
 def mastered_percentage_by_day(
     card_created: dict[int, date],
     logs: list[tuple[int, str, datetime]],
