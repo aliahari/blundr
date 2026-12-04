@@ -347,7 +347,7 @@ Newest first. What a fresh session needs to know that the code and specs don't a
   gate). The deploy migrates review cards: the first tactics backfill re-points old blunder
   cards (~8 min for 49 games locally), so back up the production DB first. `/stats/overview`'s
   `blunders_mastered` now counts tactic items; Settings says "New cards per day". Follow-ups:
-  `/analysis/best-reply` is unused; F2 (practice by theme) and F3 (Woodpecker) not started; a
+  `/analysis/best-reply` is unused; F2 (practice by theme) dropped 2026-12-04 (no theme clues: tactics are trained mixed), F3 (Woodpecker, mixed sets) is next; a
   `quiet_move` rule that passes the gate.
 
 - **2026-11-30 · Open items fixed (#55).** `make lint` is clean, with ruff pinned to 0.15; keep it

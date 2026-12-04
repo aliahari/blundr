@@ -104,8 +104,11 @@ over a month of use.
 **Reframed 2026-11-30 (owner):** tactics replace blunder training. Every flagged mistake is a
 tactic you **missed** (yours to play) or **allowed** (theirs), filed under a theme, with "hanging
 piece" one theme among fork, pin and the rest; missed tactics count even when already winning.
-Detection runs our own rules (licence stays MIT). Shipped as three features: the tactics trainer,
-then practice by theme with fill-in puzzles, then Woodpecker.
+Detection runs our own rules (licence stays MIT). Shipped as two features: the tactics trainer,
+then Woodpecker. Practice by theme with fill-in puzzles was dropped (owner, 2026-12-04): in a real
+game nothing says "look for a fork", and themes come mixed, so training one theme at a time
+gives away the clue the player has to find themselves. Every position trained comes from the
+player's own games, mixed, and the theme is named only after solving.
 
 **Goal:** turn individual tactical blunders into named patterns ("you keep missing back-rank
 mates") and train the player's weakest themes.
@@ -117,19 +120,17 @@ mates") and train the player's weakest themes.
 - **Multi-move combinations:** when a tactic takes several moves, each of your moves in it is its
   own step, as in openings. You may find the first move of a combination and miss the third, and
   the review should then focus on the third.
-- **Practice by theme:** review sessions focused on one theme, using positions from your own games
-  first. Generic puzzles fill in only when your games don't have enough examples of a theme yet.
 - **Patterns, not single mistakes:** surface a recurring weakness only after it shows up several
   times (mission belief #2).
 - **Woodpecker drill mode:** a second way to train, next to spaced repetition.
-  - Pick a fixed set of positions, for example "my 50 missed forks" or "all my blunders from
-    October".
+  - Pick a fixed set of positions, for example "my tactics from October" or "my 50 most
+    recent misses". Never a set of one theme: themes stay mixed, as in a real game (see F2
+    above), and a theme is named only after solving.
   - Solve them all in one cycle, then solve the same set again, aiming to finish each cycle faster.
   - The goal is speed and intuition, not just remembering the answer.
   - Blundr tracks time and accuracy for each position and each cycle, and shows the set getting
     faster.
-  - It works on any group of positions: tactics themes here, blunders from Phase 0, and opening
-    positions from Phase 2.
+  - It works on any group of positions: tactics here, and opening positions from Phase 2.
 
   Because everything needed for it already exists after Phase 1, this could also ship on its own
   before the rest of Phase 3.
@@ -139,8 +140,6 @@ mates") and train the player's weakest themes.
 **Open questions**
 - How to classify themes: rule-based detection with python-chess, borrowing the Lichess puzzle
   theme definitions, or both.
-- How to source fill-in puzzles: the Lichess puzzle database (open licence) is the obvious
-  candidate.
 - Woodpecker cycle rules: a set size (the method's authors use hundreds of puzzles; your own
   games may give fewer), whether each cycle has a target time (such as half the previous one),
   and when a set counts as done.
@@ -148,16 +147,16 @@ mates") and train the player's weakest themes.
   log every attempt (with time taken), but don't reschedule the card. The two modes then stay
   independent, and the review history still shows the practice.
 
-**Done when:** a player's miss rate goes down for the themes they trained.
+**Done when:** a player's miss rate goes down, theme by theme, over the themes they miss most.
 
 ---
 
-## App structure (2026-12-01)
+## App structure (2026-12-01) *(shipped 2026-12-02: #59–#62)*
 
 **Spec:** [features/app-structure](features/app-structure/requirements.md)
 
 **Goal:** organise the app by the four parts of the game, show progress at a glance, and make the
-daily habit visible. Runs between Phase 3's tactics trainer and its practice-by-theme feature.
+daily habit visible. Runs between Phase 3's tactics trainer and its Woodpecker feature.
 
 **In scope** (owner, 2026-12-01)
 - **Home + four sections:** Home (stats and rings), Openings, Tactics, Strategy, Endgames.
