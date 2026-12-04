@@ -8,6 +8,9 @@ import LandingPage from './components/LandingPage';
 import HomePage from './pages/HomePage';
 import { CoursePage, OpeningsColourPage, OpeningsLayout, RepertoirePage } from './pages/OpeningsPage';
 import TacticsPage from './pages/TacticsPage';
+import TacticsLayout from './pages/TacticsLayout';
+import WoodpeckerDrill from './pages/WoodpeckerDrill';
+import WoodpeckerPage from './pages/WoodpeckerPage';
 import ComingSoonPage from './pages/ComingSoonPage';
 import SettingsPage from './pages/SettingsPage';
 import { IconLichess, IconLogout } from './components/icons';
@@ -158,7 +161,11 @@ function App() {
               <Route path="courses/:courseId" element={<CoursePage />} />
               <Route path="repertoire" element={<RepertoirePage />} />
             </Route>
-            <Route path="/tactics" element={<TacticsPage />} />
+            <Route path="/tactics" element={<TacticsLayout />}>
+              <Route index element={<TacticsPage />} />
+              <Route path="woodpecker" element={<WoodpeckerPage />} />
+              <Route path="woodpecker/:setId" element={<WoodpeckerDrill />} />
+            </Route>
             <Route path="/strategy" element={<ComingSoonPage area="strategy" />} />
             <Route path="/endgames" element={<ComingSoonPage area="endgames" />} />
             <Route path="/settings" element={<SettingsPage onSaved={refreshUser} />} />

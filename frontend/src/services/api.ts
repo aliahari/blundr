@@ -30,6 +30,12 @@ import {
   ThemeStat,
   TacticRatePoint,
   TimelinePoint,
+  WoodpeckerAttemptOut,
+  WoodpeckerPosition,
+  WoodpeckerSet,
+  WoodpeckerSetDetail,
+  WoodpeckerSize,
+  WoodpeckerSources,
 } from '../types';
 
 const API_BASE_URL = '/api';
@@ -331,6 +337,41 @@ export const getLine = async (extraNew: number = 0, courseId?: number): Promise<
 /** The next tactic to practise, or null when none is due (specs/features/03-tactics, D7). */
 export const getTacticPractice = async (extraNew: number = 0): Promise<TacticPractice | null> =>
   authFetch<TacticPractice | null>(`/reviews/tactic${extraNew ? `?extra_new=${extraNew}` : ''}`);
+
+// --- Woodpecker drills (specs/features/03-tactics/woodpecker.md) ---
+
+export const getWoodpeckerSources = async (): Promise<WoodpeckerSources> =>
+  authFetch<WoodpeckerSources>('/woodpecker/sources');
+
+export const getWoodpeckerSets = async (): Promise<WoodpeckerSet[]> =>
+  authFetch<WoodpeckerSet[]>('/woodpecker/sets');
+
+export const createWoodpeckerSet = async (
+  source: 'month' | 'recent', month: string | null, size: WoodpeckerSize,
+): Promise<WoodpeckerSet> =>
+  authFetch<WoodpeckerSet>('/woodpecker/sets', {
+    method: 'POST', body: JSON.stringify({ source, month, size }),
+  });
+
+export const getWoodpeckerSet = async (id: number): Promise<WoodpeckerSetDetail> =>
+  authFetch<WoodpeckerSetDetail>(`/woodpecker/sets/${id}`);
+
+/** The cycle's next position; null when the cycle is complete or the set isn't active. */
+export const getWoodpeckerNext = async (id: number): Promise<WoodpeckerPosition | null> =>
+  authFetch<WoodpeckerPosition | null>(`/woodpecker/sets/${id}/next`);
+
+export const postWoodpeckerAttempt = async (
+  id: number, attempt: { item_id: number; cycle: number; correct: boolean; seconds: number },
+): Promise<WoodpeckerAttemptOut> =>
+  authFetch<WoodpeckerAttemptOut>(`/woodpecker/sets/${id}/attempts`, {
+    method: 'POST', body: JSON.stringify(attempt),
+  });
+
+export const startWoodpeckerCycle = async (id: number): Promise<WoodpeckerSet> =>
+  authFetch<WoodpeckerSet>(`/woodpecker/sets/${id}/next-cycle`, { method: 'POST' });
+
+export const stopWoodpeckerSet = async (id: number): Promise<WoodpeckerSet> =>
+  authFetch<WoodpeckerSet>(`/woodpecker/sets/${id}/stop`, { method: 'POST' });
 
 /** The user's weak themes: themes that came up 3+ times, most missed + allowed first. */
 export const getThemeStats = async (): Promise<ThemeStat[]> =>

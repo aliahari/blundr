@@ -460,6 +460,68 @@ export interface TacticPractice {
   played_at: string;
 }
 
+// --- Woodpecker drills (specs/features/03-tactics/woodpecker.md) ---
+
+export interface WoodpeckerSources {
+  months: { month: string; count: number }[]; // "2026-11", newest first
+  recent: number;
+}
+
+export type WoodpeckerSize = 25 | 50 | 100;
+
+export interface SlowPosition {
+  item_id: number;
+  seconds: number;
+  san: string; // the first move to find
+  themes: string[];
+}
+
+export interface WoodpeckerCycle {
+  cycle: number;
+  positions: number;
+  correct: number;
+  accuracy: number; // 0..1, right first time
+  total_seconds: number;
+  avg_seconds: number;
+  slowest: SlowPosition[];
+}
+
+export interface WoodpeckerSet {
+  id: number;
+  name: string;
+  source: 'month' | 'recent';
+  source_month: string | null;
+  size: number;
+  positions: number;
+  status: 'active' | 'done' | 'stopped';
+  cycle: number;
+  done_in_cycle: number;
+  cycle_seconds: number; // solving time so far this cycle
+  cycle_complete: boolean;
+  last_cycle: WoodpeckerCycle | null;
+  target_seconds: number | null; // half the previous cycle's time
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface WoodpeckerSetDetail extends WoodpeckerSet {
+  cycles: WoodpeckerCycle[]; // complete cycles, oldest first
+}
+
+export interface WoodpeckerPosition {
+  item_id: number;
+  set_id: number;
+  cycle: number;
+  index: number;
+  positions: number;
+  practice: TacticPractice;
+}
+
+export interface WoodpeckerAttemptOut {
+  cycle_end: WoodpeckerCycle | null;
+  set: WoodpeckerSet;
+}
+
 /** How often a theme came up in the user's games (R4). */
 export interface ThemeStat {
   theme: string | null; // null = "no clear theme"
