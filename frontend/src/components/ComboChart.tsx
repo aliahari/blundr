@@ -74,18 +74,20 @@ function ComboChart({
   const yLine = (v: number) => PAD.top + plotH * (1 - v / yLineMax);
   const cx = (i: number) => PAD.left + slot * i + slot / 2;
 
-  // Line segments, broken at null gaps
+  // Line segments, broken at null gaps; a value with no neighbour is a dot
   const segments: string[] = [];
-  let current: string[] = [];
+  const dots: [number, number][] = [];
+  let current: [number, number][] = [];
+  const flush = () => {
+    if (current.length > 1) segments.push(current.map(([x, y]) => `${x},${y}`).join(' '));
+    else if (current.length === 1) dots.push(current[0]);
+    current = [];
+  };
   points.forEach((p, i) => {
-    if (p.line === null) {
-      if (current.length > 1) segments.push(current.join(' '));
-      current = [];
-    } else {
-      current.push(`${cx(i)},${yLine(p.line)}`);
-    }
+    if (p.line === null) flush();
+    else current.push([cx(i), yLine(p.line)]);
   });
-  if (current.length > 1) segments.push(current.join(' '));
+  flush();
 
   const isEmpty = points.every(p => p.bar === 0) && lineVals.length === 0;
   const labelIdx = new Set<number>();
@@ -159,6 +161,10 @@ function ComboChart({
               stroke={lineColor} strokeWidth="2"
               strokeLinejoin="round" strokeLinecap="round"
             />
+          ))}
+
+          {dots.map(([x, y]) => (
+            <circle key={`${x}`} cx={x} cy={y} r="3" fill={lineColor} />
           ))}
 
           {/* Hover marker on the line (≥8px) */}
