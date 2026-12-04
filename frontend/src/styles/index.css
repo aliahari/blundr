@@ -845,6 +845,11 @@ body {
   color: var(--error);
 }
 
+/* A sound move that isn't the course's: neutral, not wrong (course-review-learn C2) */
+.attempt-alt {
+  color: #7fb0ee;
+}
+
 .review-grades {
   display: flex;
   justify-content: center;
@@ -1049,6 +1054,29 @@ body {
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+}
+
+/* Where the line leaves the book (course-review-learn C5) */
+.book-end,
+.out-of-theory-tag {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0.05rem 0.4rem;
+  border-radius: var(--radius-sm);
+  color: var(--warning);
+  border: 1px solid var(--warning);
+  white-space: nowrap;
+}
+
+.book-end {
+  margin: 0 0.15rem;
+}
+
+.out-of-theory-tag {
+  margin-left: 0.5rem;
 }
 
 .line-review-empty {
