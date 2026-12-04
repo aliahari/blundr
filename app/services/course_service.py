@@ -3,13 +3,15 @@ Opening courses: the move recommendation, how a course card's first review
 is scheduled, and what a course step shows
 (specs/features/02-openings/opening-course.md).
 """
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 
 import chess
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.models.db_models import TRAINED, OpeningCourse, OpeningName, RepertoireMove, ReviewCard
 from app.models.schemas import CandidateRow, CourseStep, Drill, OpeningLabel
 from app.services.course_walk import next_target, variation_counts
@@ -20,38 +22,70 @@ from app.services.explanation_service import (
 )
 from app.services.repertoire_builder import Walk
 
-RECOMMEND_WINDOW_CP = 50  # candidates lie this close to the engine's best
-MIN_LEVEL_GAMES = 50  # fewer games at the user's level say nothing about a move
 FIRST_REVIEWS_PER_DAY = 15
 DRILL_CLEAN_RUNS = 2  # clean runs in a row before the next variation
 
 
-def recommend(candidates: list[CandidateRow]) -> str | None:
-    """The move to suggest at the user's turn, or None without engine moves.
+@dataclass(frozen=True)
+class MoveOption:
+    """A move at the user's turn, as the move rules see it (a `CandidateRow`
+    has the same attributes)."""
+    uci: str
+    engine_rank: int | None
+    eval_cp: int | None
+    theory: bool
+    level_score: float | None = None
+    level_games: int = 0
 
-    Among the engine's moves within 50 cp of its best: the best `level_score`
-    (moves with 50+ games at the user's level only), else the most-played
-    master move, else the engine's best.
-    """
+
+def allowed_moves(candidates: Sequence) -> list:
+    """The engine moves a course accepts (spec C1 step 1): within
+    COURSE_WINDOW_CP of the engine's best, or COURSE_THEORY_WINDOW_CP for a
+    theory move; by engine rank. [] without rated engine moves."""
+    rated = [c for c in candidates if c.engine_rank is not None and c.eval_cp is not None]
+    if not rated:
+        return []
+    best = max(c.eval_cp for c in rated)
+    window, theory_window = settings.COURSE_WINDOW_CP, settings.COURSE_THEORY_WINDOW_CP
+    return sorted(
+        (c for c in rated if best - c.eval_cp <= (theory_window if c.theory else window)),
+        key=lambda c: c.engine_rank,
+    )
+
+
+def recommend(candidates: Sequence) -> str | None:
+    """The move to suggest at the user's turn, or None without engine moves
+    (spec C1): among the allowed moves, the engine's highest-ranked theory
+    move, else its highest-ranked move; another allowed move replaces it only
+    when both have COURSE_LEVEL_MIN_GAMES games at the user's level and it
+    scores COURSE_LEVEL_GAP more there (the best such move). Engine moves
+    without evals: the engine's first."""
     engine = sorted((c for c in candidates if c.engine_rank is not None),
                     key=lambda c: c.engine_rank)
     if not engine:
         return None
-    rated = [c.eval_cp for c in engine if c.eval_cp is not None]
-    if rated:
-        best = max(rated)
-        engine = [c for c in engine
-                  if c.eval_cp is not None and best - c.eval_cp <= RECOMMEND_WINDOW_CP]
-    else:
-        engine = engine[:1]
+    allowed = allowed_moves(engine)
+    if not allowed:
+        return engine[0].uci
+    pick = next((c for c in allowed if c.theory), allowed[0])
 
-    level = [c for c in engine if c.level_games >= MIN_LEVEL_GAMES and c.level_score is not None]
-    if level:
-        return max(level, key=lambda c: (c.level_score, -c.engine_rank)).uci
-    masters = [c for c in engine if c.master_games > 0]
-    if masters:
-        return max(masters, key=lambda c: (c.master_games, -c.engine_rank)).uci
-    return engine[0].uci
+    min_games, gap = settings.COURSE_LEVEL_MIN_GAMES, settings.COURSE_LEVEL_GAP
+
+    def rated(c) -> bool:
+        return c.level_score is not None and c.level_games >= min_games
+
+    if rated(pick):
+        better = [c for c in allowed if c is not pick and rated(c)
+                  and c.level_score - pick.level_score >= gap - 1e-9]
+        if better:
+            pick = max(better, key=lambda c: (c.level_score, -c.engine_rank))
+    return pick.uci
+
+
+def also_good(candidates: Sequence, course_uci: str) -> list[str]:
+    """The sound alternatives to the course move (spec C2): the allowed moves
+    other than it."""
+    return [c.uci for c in allowed_moves(candidates) if c.uci != course_uci]
 
 
 def _day_start(day: date) -> datetime:

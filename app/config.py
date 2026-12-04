@@ -107,6 +107,16 @@ class Settings(BaseSettings):
     # Direct (full-price) calls a day across the app for the moves just ahead
     # of a user in an opening course; past it they wait for a batch.
     COURSE_EXPLANATIONS_PER_DAY: int = 200
+    # How a course picks the user's move off its named line
+    # (specs/features/app-structure/course-review-learn.md, C1): engine moves
+    # within COURSE_WINDOW_CP of the best (theory: COURSE_THEORY_WINDOW_CP);
+    # another allowed move replaces the engine's pick only when it scores
+    # COURSE_LEVEL_GAP more at the user's level, with COURSE_LEVEL_MIN_GAMES
+    # games on both.
+    COURSE_WINDOW_CP: int = 50
+    COURSE_THEORY_WINDOW_CP: int = 100
+    COURSE_LEVEL_MIN_GAMES: int = 200
+    COURSE_LEVEL_GAP: float = 0.05
 
     # Tactics detection (specs/features/03-tactics, D3)
     TACTICS_DEPTH: int = 18

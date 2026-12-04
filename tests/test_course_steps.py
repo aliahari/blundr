@@ -104,10 +104,10 @@ def test_step_theirs_follows_likeliest_gap(explorer):
 
 
 def test_step_recommends_off_spine(explorer):
-    # Nf3 is within 50 cp of f4 and scores better at the user's level
+    # Nf3 is within 50 cp of f4 and scores clearly better at the user's level (200+ games each)
     explorer.data[AFTER_NF6] = [
         ExplorerMove(uci="f2f4", san="f4", games=200, white=60, draws=20, black=120),
-        ExplorerMove(uci="g1f3", san="Nf3", games=100, white=60, draws=10, black=30),
+        ExplorerMove(uci="g1f3", san="Nf3", games=200, white=120, draws=20, black=60),
     ]
     h = make_user("cs_recommend", lichess_token="lio_cs3")
     cid = _course(h)
@@ -117,7 +117,7 @@ def test_step_recommends_off_spine(explorer):
     assert body["on_spine"] is False and body["known"] is False
     assert "g1f3" in [o["uci"] for o in body["options"]]
     assert "f2f4" in [o["uci"] for o in body["options"]]
-    assert body["why"] == "Engine's choice #2. Scores 65% at your level, played in 33% of games."
+    assert body["why"] == "Engine's choice #2. Scores 65% at your level, played in 50% of games."
 
 
 def test_step_options_include_own_game_moves(explorer):
