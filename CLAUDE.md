@@ -176,11 +176,15 @@ first touches it. Don't add a second module-level `TestClient`.
     is `TacticsLayout` (tabs Review | Woodpecker), `WoodpeckerPage` and `WoodpeckerDrill`; the
     board is `components/TacticLinePlayer.tsx` (`mode` review | drill), shared with the review
     queue. A drill visit posts one tactics ring run (`woodpecker:<set id>`).
-- `services/srs_service.py` — SM-2 scheduling, right or wrong (no grade buttons).
-  `apply_answer(card, correct)` mutates a `ReviewCard` in place: right is SM-2 quality 4 (1 day →
-  6 days → `interval × ease`, ease unchanged); wrong starts the card over (repetitions 0,
-  interval 0, ease back to `DEFAULT_EASE` 2.5, lapses + 1, due in 10 minutes). `POST
-  /reviews/{id}` takes `{"correct": bool}` and logs `ReviewLog.grade` as "good" / "again".
+- `services/srs_service.py` — FSRS scheduling via py-fsrs (`fsrs`), right or wrong (no grade
+  buttons; specs/features/fsrs/fsrs.md); the only module that imports `fsrs`.
+  `apply_answer(card, correct)` mutates a `ReviewCard` in place: right is FSRS `Good`, wrong is
+  `Again` (one 10-minute learning / relearning step). Default FSRS parameters, settings `SRS_*`
+  (retention 0.9, max interval 365 days, fuzz, tuned parameters; fuzz off in tests). The SM-2
+  columns are still filled for their readers (`repetitions` = right-answer streak, `lapses`,
+  `interval_days` = interval just scheduled); `ease` is frozen. `replay()` rebuilds FSRS state
+  from `ReviewLog` grades (`db._backfill_fsrs_state`, once per card). `POST /reviews/{id}`
+  takes `{"correct": bool}` and logs `ReviewLog.grade` as "good" / "again".
 - Daily rings (specs/features/app-structure/daily-rings.md): `routes/training.py`.
   `POST /training/runs {area, ref, run_id}` records an item played to its end (a tactic line, an
   opening variation: line review, course learn or drill run) in the append-only `training_runs`;
@@ -231,6 +235,10 @@ position takes the row over. `GET /courses/{id}/summary` counts a course's varia
 of its moves) due and new. Their cards are "introduced" (`last_reviewed_at` set, no
 `ReviewLog`) with first reviews spread at most 15 a day from tomorrow, and course items don't
 count against `max_new_per_day`.
+
+`ReviewCard`'s FSRS state is `stability`, `difficulty`, `fsrs_state`, `fsrs_step` (NULL until FSRS
+first schedules the card; cards answered before FSRS got it by replaying their `ReviewLog`, due
+dates kept).
 
 `ReviewLog` is an append-only history of grades, separate from `ReviewCard`'s current scheduling
 state, so future analytics don't require a schema change.
@@ -340,6 +348,12 @@ of a week-long session's usage was re-reading its own history). So:
 ## Project log
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
+
+- **2026-12-04 · FSRS replaces SM-2 (specs/features/fsrs).** Answers are scheduled by
+  py-fsrs on default parameters (Good / Again); four new `review_cards` columns, filled on deploy
+  by replaying `ReviewLog` (due dates kept): back up the production DB before deploy. Four `SRS_*`
+  settings (also in docker-compose). Follow-ups: an optimizer script for `SRS_FSRS_PARAMETERS`,
+  solve time as a grade (Hard / Easy), a retention setting per user.
 
 - **2026-12-04 · Tactics progress stats (#74).** `/stats/tactics` (from Home's tactics chart):
   the rate chart plus every theme's monthly miss rate (`GET /stats/tactic-themes`, null under 2
