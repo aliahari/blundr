@@ -326,7 +326,7 @@ of a week-long session's usage was re-reading its own history). So:
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
 
-- **2026-12-04 · Woodpecker drills (Phase 3 F3, PR_NUMBER).** A Woodpecker tab under Tactics:
+- **2026-12-04 · Woodpecker drills (Phase 3 F3, #66).** A Woodpecker tab under Tactics:
   fixed mixed sets from your games, solved cycle after cycle against the clock. New tables only
   (`woodpecker_sets`, `woodpecker_set_items`, `woodpecker_attempts`), no migration of existing
   ones. The drill reloads the set and next position after each solve, so finishing, resuming and
