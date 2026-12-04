@@ -496,5 +496,9 @@ export const reportDrillRun = async (id: number, line: string[], clean: boolean)
 export const getCourseSummary = async (id: number): Promise<CourseSummary> =>
   authFetch<CourseSummary>(`/courses/${id}/summary`);
 
+/** Delete a course with the moves it taught and their review history. */
+export const deleteCourse = async (id: number): Promise<void> =>
+  authFetch<void>(`/courses/${id}`, { method: 'DELETE' });
+
 export const goDeeper = async (id: number): Promise<CourseOut> =>
   authFetch<CourseOut>(`/courses/${id}/deeper`, { method: 'POST' });

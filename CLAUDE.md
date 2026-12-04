@@ -351,7 +351,9 @@ Newest first. What a fresh session needs to know that the code and specs don't a
   so builder moves a course had taught (1...d5, 2...Nf6 in the Scandinavian) were hidden while the
   course moves below them stayed trained: the course saw a gap, picked another move and pruned the
   line. `db._adopt_hidden_ancestors` (every start) gives such a row the course below it;
-  `repertoire_service.cut_off()` finds course moves not reached through course moves (logged).
+  `repertoire_service.cut_off()` finds course moves not reached through course moves (logged). `DELETE /courses/{id}`
+  (Delete on the colour page's course list) removes a course's moves, cards and history; a shared
+  start other courses need moves to them.
 
 - **2026-12-04 · Theory preferred only within 50 cp (#70).** A course prefers a theory move only within
   `COURSE_WINDOW_CP` of the best; 50–100 cp theory moves are also-good, never picked. The audit of
