@@ -326,7 +326,7 @@ async def course_step(
         _, fallback = course_move(course, line, repertoire, key)
         return step(
             "yours", move_uci=uci, move_san=san, known=True, on_spine=on_spine,
-            explanation=shown, why=why_line(row, fallback),
+            explanation=shown, why=why_line(row, fallback), also_good=also_good(candidates, uci),
             their_move=await _yours_their_move(db, key, uci, shown, n),
         )
 
@@ -355,5 +355,5 @@ async def course_step(
         known=chosen == uci and await _introduced(db, course, key, uci), on_spine=on_spine,
         explanation=shown, their_move=await _yours_their_move(db, key, uci, shown, n),
         why=f"{reason} {why_line(row, '')}".strip() if reason else why_line(row, fallback),
-        options=[] if on_spine else candidates,
+        options=[] if on_spine else candidates, also_good=also_good(candidates, uci),
     )

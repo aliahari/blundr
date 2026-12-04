@@ -108,3 +108,67 @@ def test_black_lines_start_with_whites_first_move():
     assert body["color"] == "black"
     assert [m["san"] for m in body["moves"]] == ["e4", "c5", "Nf3", "d6"]
     assert [m["by"] for m in body["moves"]] == ["opponent", "user", "opponent", "user"]
+
+
+# --- Sound alternatives and the theory marker (course-review-learn C2, C5) ---
+
+def _engine_lines(key, lines):
+    import json
+    _sql("INSERT OR REPLACE INTO engine_lines (position_key, depth, body, created_at)"
+         " VALUES (?, 20, ?, '2026-12-01 00:00:00')", (key, json.dumps(lines)))
+
+
+def _theory(*sans):
+    """Whether each move of the line (SAN) is in the dataset."""
+    con = sqlite3.connect(str(_TEST_DB_PATH))
+    try:
+        b, out = chess.Board(), []
+        for san in sans:
+            m = b.parse_san(san)
+            out.append(con.execute("SELECT 1 FROM theory_moves WHERE position_key = ? AND"
+                                   " move_uci = ?", (b.epd(), m.uci())).fetchone() is not None)
+            b.push(m)
+        return out
+    finally:
+        con.close()
+
+
+def test_also_good_moves_come_from_stored_engine_lines():
+    h = _user("lp_also_good")
+    key = _key("e4", "e5")
+    assert _theory("e4", "e5", "h3") == [True, True, False]
+    # Nc3 40 cp behind the course's Nf3: also good; h3 60 behind and not theory: not
+    _engine_lines(key, [["g1f3", "Nf3", 40], ["b1c3", "Nc3", 0], ["h2h3", "h3", -20]])
+    try:
+        body = _line(h)
+    finally:
+        _sql("DELETE FROM engine_lines WHERE position_key = ?", (key,))
+    nf3 = body["moves"][2]
+    assert nf3["san"] == "Nf3" and nf3["also_good"] == ["b1c3"]
+    assert all(m["also_good"] == [] for m in body["moves"] if m["by"] == "opponent")
+
+
+def test_no_stored_engine_lines_no_alternatives():
+    h = _user("lp_no_lines")
+    body = _line(h)
+    assert all(m["also_good"] == [] for m in body["moves"])
+
+
+def test_line_marks_where_it_leaves_theory():
+    h = _user("lp_theory")
+    assert _line(h)["out_of_theory_at"] is None  # the Italian: all theory
+
+    h = make_user("lp_off_book")
+    line = ["h3", "h6", "a3", "a6", "Nf3"]
+    set_line(h, "white", line)
+    assert _theory(*line) == [True, False, False, False, False]
+    # h6 and a3 become theory, so the first 3 plies are
+    added = [(_key("h3"), "h7h6"), (_key("h3", "h6"), "a2a3")]
+    for key, uci in added:
+        _sql("INSERT INTO theory_moves (position_key, move_uci, line_name) VALUES (?, ?, 'x')",
+             (key, uci))
+    try:
+        assert _line(h)["out_of_theory_at"] == 3
+    finally:
+        for key, uci in added:
+            _sql("DELETE FROM theory_moves WHERE position_key = ? AND move_uci = ?", (key, uci))

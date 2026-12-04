@@ -6,7 +6,7 @@ import logging
 from datetime import UTC, datetime
 
 import chess
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, literal_column, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -37,13 +37,18 @@ from ..models.schemas import (
     ReviewStatsResponse,
     TacticPractice,
 )
+from ..services.course_service import MoveOption, also_good
+from ..services.engine_lines import cached_engine_lines
 from ..services.explanation_service import preferred_explanation
+from ..services.masters_service import MastersBook, is_theory
 from ..services.repertoire_service import line_to, reachable
 from ..services.srs_service import apply_answer
 from ..services.tactic_payload import tactic_payload
+from ..services.theory_line import out_of_theory_at
 from .analysis import blunder_to_response
 from .deps import get_current_user
 from .openings import explanation_response
+from .repertoire import _load_book, _master_moves, _masters_book
 
 logger = logging.getLogger(__name__)
 
@@ -473,6 +478,7 @@ LINE_MAX_PLIES = 60
 
 @router.get("/line", response_model=LinePractice | None)
 async def next_line(
+    request: Request,
     extra_new: int = Query(0, ge=0, le=100, description="New moves past today's limit"),
     course_id: int | None = Query(None, description="Only this course's variations"),
     user: User = Depends(get_current_user),
@@ -502,7 +508,7 @@ async def next_line(
         .options(selectinload(RepertoireMove.cards))
         .order_by(RepertoireMove.id)
     )).all()
-    return await _line_practice(db, color, rows, due, course_id)
+    return await _line_practice(db, color, rows, due, course_id, _masters_book(request))
 
 
 def course_scope(color: str, rows, course_id: int | None) -> set[str] | None:
@@ -524,7 +530,9 @@ def course_scope(color: str, rows, course_id: int | None) -> set[str] | None:
     return scope
 
 
-async def _line_practice(db, color: str, rows, due, course_id: int | None) -> LinePractice | None:
+async def _line_practice(
+    db, color: str, rows, due, course_id: int | None, book: MastersBook | None = None,
+) -> LinePractice | None:
     """The line through the most urgent of `due` (opening cards of `color`), to the
     end of its branch, within `course_id`'s lines when given."""
     due_ids = {c.id for c in due}
@@ -571,6 +579,23 @@ async def _line_practice(db, color: str, rows, due, course_id: int | None) -> Li
             break
         board.push(min(options)[2])
 
+    # Sound alternatives at the user's moves: stored engine lines only, never a new run
+    line = [m.uci() for m in board.move_stack]
+    dataset, _ = await _load_book(db)
+    replay = chess.Board()
+    keys = []
+    for move in board.move_stack:
+        keys.append(replay.epd())
+        replay.push(move)
+    masters = await _master_moves(book, set(keys))
+
+    async def alternatives(key: str, uci: str) -> list[str]:
+        engine = await cached_engine_lines(db, key) or []
+        options = [MoveOption(m.uci, i + 1, m.eval_cp,
+                              is_theory(key, m.uci, masters.get(key), dataset, book is not None))
+                   for i, m in enumerate(engine)]
+        return also_good(options, uci)
+
     out: list[LineMove] = []
     replay = chess.Board()
     names: list[str] = []
@@ -588,6 +613,7 @@ async def _line_practice(db, color: str, rows, due, course_id: int | None) -> Li
                 graded=bool(card and card.id in due_ids),
                 new=bool(card and card.last_reviewed_at is None and card.id in due_ids),
                 explanation=explanation_response(expl) if expl else None,
+                also_good=await alternatives(key, move.uci()),
             ))
         else:
             out.append(LineMove(uci=move.uci(), san=san, by="opponent", fen_before=fen_before,
@@ -595,7 +621,8 @@ async def _line_practice(db, color: str, rows, due, course_id: int | None) -> Li
         replay.push(move)
         names.append(replay.epd())
     label = await _opening_label(db, names)
-    return LinePractice(color=color, title=label.name if label else None, moves=out)
+    return LinePractice(color=color, title=label.name if label else None, moves=out,
+                        out_of_theory_at=out_of_theory_at(line, dataset, masters, book is not None))
 
 
 # --- Practising tactics (specs/features/03-tactics, D7) ----------------------

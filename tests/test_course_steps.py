@@ -593,3 +593,17 @@ def test_step_names_the_variation(explorer):
     # Past the last named position, the deepest name along the line stays
     deeper = _step(h, cid, VIENNA + ["g8f6"]).json()["opening"]
     assert deeper is not None and deeper["name"].startswith("Vienna Game")
+
+
+def test_step_yours_lists_also_good_and_theory_marker(explorer):
+    # Off the spine at 3...Nf6: f4 picked, Nf3 10 cp behind is also good, d3 isn't
+    h = make_user("cs_also_good", lichess_token="lio_cs_ag")
+    cid = _course(h)
+    body = _step(h, cid, VIENNA + ["g8f6"]).json()
+    assert body["kind"] == "yours" and body["move_uci"] == "f2f4"
+    assert body["also_good"] == ["g1f3"]
+    assert body["out_of_theory_at"] is None  # 1.e4 e5 2.Nc3 Nf6: all theory
+    # 2...h6 isn't theory: the line leaves the book at ply 3
+    r = _step(h, cid, VIENNA + ["h7h6"])
+    assert r.status_code == 200, r.text
+    assert r.json()["out_of_theory_at"] == 3

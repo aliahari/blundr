@@ -445,6 +445,8 @@ class LineMove(BaseModel):
     graded: bool  # due now: the answer is graded; otherwise played for context
     new: bool  # never reviewed: shown with its explanation before the user plays it
     explanation: ExplanationResponse | None
+    # The user's move: sound alternatives that aren't wrong (course-review-learn C2)
+    also_good: list[str] = []
 
 
 class LinePractice(BaseModel):
@@ -452,6 +454,7 @@ class LinePractice(BaseModel):
     color: str
     title: str | None  # the opening the line ends in
     moves: list[LineMove]
+    out_of_theory_at: int | None = None  # index of the first move that isn't theory
 
 
 class TacticMove(BaseModel):
@@ -756,6 +759,8 @@ class CourseStep(BaseModel):
     finished: bool
     drill: Drill | None = None  # while a variation is being replayed
     opening: OpeningLabel | None = None  # the deepest named opening reached by `fen`
+    also_good: list[str] = []  # "yours": sound alternatives that aren't wrong
+    out_of_theory_at: int | None = None  # over the moves played so far (`line`)
 
 
 class PlayCourseRequest(BaseModel):
