@@ -1,0 +1,291 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Chessboard } from 'react-chessboard';
+import { Chess } from 'chess.js';
+import { answerCard, postTrainingRun } from '../services/api';
+import type { TacticCardType, TacticMove, TacticPractice } from '../types';
+import BoardWithPanel from './BoardWithPanel';
+import { IconArrowRight } from './icons';
+import { useClickToMove } from '../utils/clickToMove';
+import { promotionFor } from '../utils/promotion';
+import { NO_CLEAR_THEME, themeLabel } from '../utils/tacticThemes';
+
+/**
+ * One tactic played as a line (specs/features/03-tactics, D7, R3), shared by the
+ * review queue and Woodpecker drills (woodpecker.md). The other side's moves play
+ * themselves; on an asked move any accepted move is right, anything else is wrong,
+ * and after a wrong move the answer is shown and the line goes on once you play it.
+ * The theme and the explanation only show after the last move (R3.5).
+ *
+ * review: asks only the due (graded) moves, sends each answer as soon as it is
+ * played and posts the tactics ring run at the end.
+ * drill: asks every trainee move, grades nothing, and times the solve from the
+ * first asked move to the last trainee move (capped at 600 s).
+ */
+
+export type DrillResult = { correct: boolean; seconds: number };
+
+interface Props {
+  practice: TacticPractice;
+  mode: 'review' | 'drill';
+  onFinished?: (r: DrillResult) => void; // called once, when the line ends
+  onNext: () => void; // the "Next" button
+  header?: ReactNode; // drill: cycle / clock line above the prompt
+  nextLabel?: string;
+}
+
+const MAX_SECONDS = 600;
+
+const BOARD_LIGHT = '#e9dcc3';
+const BOARD_DARK = '#8b6b4a';
+const AUTO_MS = 400;
+
+// auto: a move plays itself (or the board is locked between moves)
+type Phase = 'auto' | 'ask' | 'wrong' | 'done';
+
+/** What to do on the first move; the theme stays hidden until the end (R3.5). */
+function firstPrompt(t: TacticPractice): string {
+  if (t.card_type === 'find') return 'Your move: find the tactic.';
+  if (t.card_type === 'spot') return `After your ${t.played_san}, find your opponent's best move.`;
+  return `In the game you played ${t.played_san}. Find a safe move instead.`;
+}
+
+const BADGE: Record<TacticCardType, { label: string; className: string }> = {
+  find: { label: 'FIND', className: 'card-type-avoid' },
+  spot: { label: 'SPOT', className: 'card-type-punish' },
+  avoid: { label: 'AVOID', className: 'card-type-avoid' },
+};
+
+/** "23. Nf5 Qd7 24. Nxg7": moves numbered from their own positions. */
+/** An explanation as its own sentence: every form (a theme's, "Your move allowed …",
+ * "Best was …") starts with a capital or a move and has no final stop. */
+function asSentence(text: string): string {
+  const trimmed = text.trim();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
+function numberedMoves(moves: TacticMove[]): string {
+  return moves.map((m, i) => {
+    const fields = m.fen_before.split(' ');
+    const full = fields[5] ?? '1';
+    if (fields[1] === 'w') return `${full}. ${m.san}`;
+    return i === 0 ? `${full}... ${m.san}` : m.san;
+  }).join(' ');
+}
+
+/** The position after the line's last move. */
+function finalFen(tactic: TacticPractice): string {
+  const last = tactic.moves[tactic.moves.length - 1];
+  if (!last) return tactic.start_fen;
+  try {
+    const game = new Chess(last.fen_before);
+    game.move({ from: last.uci.slice(0, 2), to: last.uci.slice(2, 4), promotion: last.uci[4] });
+    return game.fen();
+  } catch {
+    return last.fen_before;
+  }
+}
+
+function isAsked(move: TacticMove, mode: Props['mode']): boolean {
+  if (move.by !== 'trainee') return false;
+  return mode === 'drill' || (move.graded && move.card_id !== null);
+}
+
+export default function TacticLinePlayer({ practice: t, mode, onFinished, onNext, header, nextLabel }: Props) {
+  const [index, setIndex] = useState(0);
+  const [phase, setPhase] = useState<Phase>('auto');
+  const [fen, setFen] = useState(t.start_fen);
+  const [played, setPlayed] = useState<string | null>(null); // the wrong move just tried
+  const [note, setNote] = useState<string | null>(null); // another accepted move was played
+  const [missed, setMissed] = useState(0); // asked moves answered wrong
+  const [result, setResult] = useState<DrillResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const clickToMove = useClickToMove();
+  const timer = useRef<number | undefined>(undefined);
+  const clockStart = useRef<number | null>(null);
+  const clockStop = useRef<number | null>(null);
+  const wrongTry = useRef(false);
+  const finished = useRef(false);
+  const lastTrainee = t.moves.reduce((last, m, i) => (m.by === 'trainee' ? i : last), -1);
+
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  // Each move: the other side's, and yours when not asked, play themselves
+  useEffect(() => {
+    window.clearTimeout(timer.current);
+    if (index >= t.moves.length) {
+      setFen(finalFen(t));
+      setPhase('done');
+      if (finished.current) return;
+      finished.current = true;
+      const start = clockStart.current ?? performance.now();
+      const stop = clockStop.current ?? performance.now();
+      const r = {
+        correct: !wrongTry.current,
+        seconds: Math.min(MAX_SECONDS, Math.max(0.1, (stop - start) / 1000)),
+      };
+      setResult(r);
+      if (mode === 'review') postTrainingRun('tactics', t.tactic_id); // the daily ring (daily-rings.md)
+      onFinished?.(r);
+      return;
+    }
+    const move = t.moves[index];
+    setFen(move.fen_before);
+    setPlayed(null);
+    if (!isAsked(move, mode)) {
+      setPhase('auto');
+      timer.current = window.setTimeout(() => setIndex((i) => i + 1), AUTO_MS);
+      return;
+    }
+    if (clockStart.current === null) clockStart.current = performance.now();
+    setPhase('ask');
+  }, [t, index, mode]);
+
+  /** Sends a due move's answer as soon as it is played (review only). */
+  const save = (cardId: number, correct: boolean) => {
+    answerCard(cardId, correct).catch(() => setError("Couldn't save that result. Check your connection."));
+  };
+
+  const onPieceDrop = (from: string, to: string, piece: string): boolean => {
+    if (phase !== 'ask' && phase !== 'wrong') return false;
+    const move = t.moves[index];
+    const right = [move.uci, ...(move.accepted ?? [])];
+    const game = new Chess(move.fen_before);
+    let tried;
+    try {
+      tried = game.move({ from, to, promotion: promotionFor(game, from, to, piece, right) });
+    } catch {
+      return false;
+    }
+    const uci = tried.from + tried.to + (tried.promotion ?? '');
+    if (right.includes(uci)) {
+      if (mode === 'review' && phase === 'ask' && move.card_id !== null) save(move.card_id, true);
+      if (index === lastTrainee) clockStop.current = performance.now();
+      if (uci !== move.uci) {
+        setNote(t.card_type === 'avoid'
+          ? `${tried.san} is safe too. The engine's choice was ${move.san}.`
+          : `${tried.san} works too. The line goes on with ${move.san}.`);
+      }
+      setFen(game.fen());
+      setPhase('auto'); // locked until the next move
+      timer.current = window.setTimeout(() => setIndex((i) => i + 1), uci === move.uci ? 250 : 900);
+      return true;
+    }
+    if (phase === 'ask') {
+      wrongTry.current = true;
+      setMissed((n) => n + 1);
+      if (mode === 'review' && move.card_id !== null) save(move.card_id, false);
+    }
+    setPlayed(tried.san);
+    setPhase('wrong');
+    return false;
+  };
+
+  const move = t.moves[Math.min(index, t.moves.length - 1)];
+  const traineeColor = t.trainee_color === 'white' ? 'w' : 'b';
+  const canMove = phase === 'ask' || phase === 'wrong';
+  const arrows: Array<[any, any, string]> =
+    phase === 'wrong' ? [[move.uci.slice(0, 2), move.uci.slice(2, 4), '#5cb87a']] : [];
+  const steps = t.moves.filter((m) => m.by === 'trainee');
+  const stepsDone = t.moves.slice(0, index).filter((m) => m.by === 'trainee').length;
+  const firstStep = stepsDone === 0;
+  const askedCount = t.moves.filter((m) => isAsked(m, mode)).length;
+  const badge = BADGE[t.card_type];
+  const themes = t.themes.length ? t.themes.map((th) => themeLabel(th)) : [NO_CLEAR_THEME];
+
+  let verdict: string;
+  if (mode === 'drill') {
+    const secs = result ? `${result.seconds.toFixed(1)} s` : '';
+    verdict = missed === 0 ? `Solved in ${secs}.` : `Missed · ${secs}.`;
+  } else if (askedCount === 0) {
+    verdict = 'Line played.';
+  } else if (missed === 0) {
+    verdict = 'Solved.';
+  } else {
+    verdict = `Missed ${missed} of ${askedCount} move${askedCount === 1 ? '' : 's'}.`;
+  }
+
+  return (
+    <BoardWithPanel
+      board={(
+        <>
+          <div className="review-board">
+            <Chessboard
+              promotionDialogVariant="modal"
+              position={fen}
+              onPieceDrop={onPieceDrop}
+              {...clickToMove({ fen: move.fen_before, side: t.trainee_color, enabled: canMove, tryMove: onPieceDrop })}
+              boardOrientation={t.trainee_color}
+              arePiecesDraggable={canMove}
+              isDraggablePiece={({ piece }) => piece[0] === traineeColor}
+              animationDuration={250}
+              customBoardStyle={{ borderRadius: '6px' }}
+              customLightSquareStyle={{ backgroundColor: BOARD_LIGHT }}
+              customDarkSquareStyle={{ backgroundColor: BOARD_DARK }}
+              customArrows={arrows}
+            />
+          </div>
+          <p className="line-moves">
+            {index > 0 ? numberedMoves(t.moves.slice(0, index)) : 'Position from your game'}
+          </p>
+        </>
+      )}
+      panel={(
+        <div className="practice-panel">
+          {header}
+          <div className="review-meta">
+            <span>
+              <span className={`card-type-badge ${badge.className}`}>{badge.label}</span>
+              {steps.length > 1 ? `${stepsDone} of ${steps.length} moves` : ''}
+            </span>
+            <span title={t.opponent}>vs {t.opponent}</span>
+          </div>
+
+          <div className="review-prompt">
+            {error && <div className="error-message">{error}</div>}
+
+            {phase === 'auto' && move.by === 'other' && <p className="muted">Then {move.san}…</p>}
+            {phase === 'auto' && move.by === 'trainee' && !isAsked(move, mode) && (
+              <p className="muted">Played for you: {move.san}…</p>
+            )}
+
+            {phase === 'ask' && <p>{firstStep ? firstPrompt(t) : 'Keep going: your move.'}</p>}
+
+            {phase === 'wrong' && (
+              <p className="attempt-wrong">
+                {played ? `${played} isn't it. ` : ''}The move here is <span className="sym move-good">{move.san}</span>.
+                Play it to go on.
+              </p>
+            )}
+
+            {note && phase !== 'done' && <p className="intro-note">{note}</p>}
+
+            {phase === 'done' && (
+              <>
+                <p className={missed ? 'attempt-wrong' : 'attempt-correct'}>
+                  {verdict}{' '}{numberedMoves(t.moves)}
+                </p>
+                {note && <p className="intro-note">{note}</p>}
+                <div className="theme-chips" aria-label="Themes">
+                  {themes.map((label) => <span key={label} className="theme-chip">{label}</span>)}
+                </div>
+                {t.card_type === 'avoid'
+                  ? <p className="tactic-explanation">In the game you played {t.played_san}.{t.explanation ? ` ${asSentence(t.explanation)}` : ''}</p>
+                  : t.explanation && <p className="tactic-explanation">{t.explanation}</p>}
+                <p className="tactic-game">
+                  <a href={`https://lichess.org/${t.lichess_game_id}`} target="_blank" rel="noopener noreferrer">
+                    Your game vs {t.opponent}, move {t.move_number}
+                  </a>
+                </p>
+                <div className="review-grades">
+                  <button type="button" className="btn btn-primary" onClick={onNext}>
+                    <IconArrowRight size={16} /> {nextLabel ?? 'Next'}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    />
+  );
+}
