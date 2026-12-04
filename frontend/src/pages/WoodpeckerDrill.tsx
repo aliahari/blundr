@@ -97,6 +97,8 @@ export default function WoodpeckerDrill() {
   const [set, setSet] = useState<WoodpeckerSetDetail | null>(null);
   const [position, setPosition] = useState<WoodpeckerPosition | null>(null);
   const [loading, setLoading] = useState(true);
+  // Remounts the player on each load: an attempt that failed to save is served again
+  const [loaded, setLoaded] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ringPosted = useRef(false); // one tactics run per visit (W5)
@@ -110,6 +112,7 @@ export default function WoodpeckerDrill() {
       // A position skipped while serving can finish the cycle: read the set again then
       setSet(next ? detail : await getWoodpeckerSet(id));
       setPosition(next);
+      setLoaded((n) => n + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't load the set.");
     } finally {
@@ -185,7 +188,7 @@ export default function WoodpeckerDrill() {
   } else if (position && set.status === 'active') {
     body = (
       <TacticLinePlayer
-        key={`${position.item_id}:${position.cycle}`}
+        key={`${position.item_id}:${position.cycle}:${loaded}`}
         practice={position.practice}
         mode="drill"
         onFinished={onFinished}
