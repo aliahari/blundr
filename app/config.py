@@ -27,6 +27,13 @@ def _split_csv(value):
 CsvList = Annotated[list[str], NoDecode]
 
 
+def _split_floats(value):
+    """Comma-separated floats (empty string -> [])."""
+    if isinstance(value, str):
+        return [float(v) for v in value.split(",") if v.strip()]
+    return value
+
+
 class Settings(BaseSettings):
     """Application settings loaded from environment variables or .env file."""
 
@@ -69,6 +76,15 @@ class Settings(BaseSettings):
 
     _split_cors = field_validator("CORS_ORIGINS", mode="before")(_split_csv)
     _split_game_types = field_validator("DEFAULT_GAME_TYPES", mode="before")(_split_csv)
+
+    # Review scheduling with FSRS (specs/features/fsrs/fsrs.md)
+    SRS_DESIRED_RETENTION: float = 0.9  # target recall probability (specs/features/fsrs/fsrs.md)
+    SRS_MAX_INTERVAL_DAYS: int = 365  # longest interval (specs/features/fsrs/fsrs.md)
+    SRS_FUZZ: bool = True  # spread same-day due dates; off in tests (specs/features/fsrs/fsrs.md)
+    # Tuned FSRS parameters, comma-separated; empty = defaults (specs/features/fsrs/fsrs.md)
+    SRS_FSRS_PARAMETERS: Annotated[list[float], NoDecode] = []
+
+    _split_fsrs_parameters = field_validator("SRS_FSRS_PARAMETERS", mode="before")(_split_floats)
 
     # Database
     DATABASE_URL: str = "sqlite+aiosqlite:///./blundr.db"

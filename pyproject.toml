@@ -23,6 +23,7 @@ dependencies = [
     "anthropic>=2.13.0",
     "py7zr>=1.1.4",
     "cryptography>=50.0.2",
+    "fsrs>=6.3,<7",
 ]
 
 [project.optional-dependencies]

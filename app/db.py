@@ -126,6 +126,13 @@ async def create_tables() -> None:
             ("repertoire_deviation_id", "INTEGER REFERENCES repertoire_deviations (id)"),
             ("tactic_id", "INTEGER REFERENCES tactics (id)"),
         ])
+        # FSRS state (specs/features/fsrs/fsrs.md); FLOAT, as create_all emits it
+        await _add_missing_columns(conn, "review_cards", [
+            ("stability", "FLOAT"),
+            ("difficulty", "FLOAT"),
+            ("fsrs_state", "INTEGER"),
+            ("fsrs_step", "INTEGER"),
+        ])
         # Opening courses' drill (specs/features/02-openings/opening-course.md,
         # "Two clean runs before the next variation")
         # The prompt version a batch was sent with (results are stamped with it)

@@ -912,3 +912,38 @@ async def test_migration_adds_goal_columns(temp_engine, tmp_path):
             assert await _describe(temp_engine, table) == await _describe(fresh, table), table
     finally:
         await fresh.dispose()
+
+
+@pytest.mark.asyncio
+async def test_review_cards_gain_fsrs_columns(temp_engine, tmp_path):
+    """FSRS (specs/features/fsrs/fsrs.md): the four state columns reach old databases, NULL."""
+    await app_db.create_tables()
+    async with temp_engine.begin() as conn:
+        await conn.exec_driver_sql(
+            "INSERT INTO users (id, username, auth_provider, provider_user_id,"
+            " sync_game_types, sync_days_back, max_new_per_day, created_at, is_owner)"
+            " VALUES (9, 'Dana', 'lichess', 'dana', '[]', 7, 10, '2026-12-04', 0)")
+        await conn.exec_driver_sql(
+            "INSERT INTO review_cards (id, user_id, kind, card_type, step, ease, interval_days,"
+            " repetitions, lapses, due_at, last_reviewed_at, created_at)"
+            " VALUES (5, 9, 'tactic', 'find', 0, 2.5, 15.0, 3, 1,"
+            " '2026-12-10 08:00:00.000000', '2026-11-25 08:00:00.000000', '2026-11-01')")
+        for column in ("stability", "difficulty", "fsrs_state", "fsrs_step"):
+            await conn.exec_driver_sql(f"ALTER TABLE review_cards DROP COLUMN {column}")
+    async with temp_engine.connect() as conn:
+        before = (await conn.exec_driver_sql("SELECT * FROM review_cards")).mappings().one()
+    await app_db.create_tables()
+    async with temp_engine.connect() as conn:
+        after = (await conn.exec_driver_sql("SELECT * FROM review_cards")).mappings().one()
+    for column in ("stability", "difficulty", "fsrs_state", "fsrs_step"):
+        assert after[column] is None
+    assert {k: after[k] for k in before} == dict(before)
+
+    fresh = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'fresh_fsrs.db'}")
+    async with fresh.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    try:
+        assert (await _describe(temp_engine, "review_cards")
+                == await _describe(fresh, "review_cards"))
+    finally:
+        await fresh.dispose()

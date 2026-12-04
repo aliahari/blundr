@@ -13,6 +13,8 @@ if _TEST_DB.exists():
     _TEST_DB.unlink()
 
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_TEST_DB}"
+# FSRS without fuzzing, so intervals are exact (specs/features/fsrs/fsrs.md)
+os.environ.setdefault("SRS_FUZZ", "false")
 os.environ["JWT_SECRET"] = "test-secret"
 # A fixed test key for encrypting Lichess tokens, and the TestClient's host
 os.environ["LICHESS_TOKEN_KEY"] = "zQ6KZ1_Dj0v_nXG3q6xYrlrPvrAm2cJulHp8qsF4Hlg="
