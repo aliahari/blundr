@@ -68,8 +68,8 @@ class TestAuth:
             assert client.post(path, json={}).status_code in (404, 405), path
 
 
-class TestSM2:
-    """Spaced-repetition scheduling math (the ladder and reset: test_srs_answers.py)."""
+class TestScheduling:
+    """Spaced-repetition scheduling (FSRS details: test_srs_answers.py)."""
 
     def _card(self) -> ReviewCard:
         return ReviewCard(user_id=1, blunder_id=1, ease=2.5, interval_days=0.0,
@@ -91,7 +91,7 @@ class TestSM2:
         apply_answer(card, False, now=now)
         apply_answer(card, True, now=now)
         assert card.repetitions == 1
-        assert card.interval_days == 1.0
+        assert card.interval_days > 0
         assert card.lapses == 1
 
 

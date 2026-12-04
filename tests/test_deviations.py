@@ -265,7 +265,8 @@ class TestCheckGames:
         [dev] = await _get(db_factory, RepertoireDeviation, game_id=gid)
         assert (dev.side, dev.ply, dev.expected_uci, dev.played_uci) == ("user", 3, "g1f3", "f1c4")
         [card] = await _get(db_factory, ReviewCard, id=card_id)
-        assert (card.repetitions, card.interval_days, card.ease, card.lapses) == (0, 0.0, 2.5, 1)
+        # Answered wrong: streak over, back in 10 minutes; FSRS leaves the ease alone
+        assert (card.repetitions, card.interval_days, card.ease, card.lapses) == (0, 0.0, 2.7, 1)
         soon = datetime.utcnow() + timedelta(minutes=10)
         assert soon - timedelta(minutes=1) < card.due_at <= soon + timedelta(seconds=5)
         logs = await _get(db_factory, ReviewLog, card_id=card_id)

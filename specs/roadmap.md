@@ -87,7 +87,7 @@ theory past the point where your games leave the book.
   fallback.
 - Depth: up to where the player's games stop repeating (3+ games), at most move 15.
 - One card per **position**, so transpositions are learned once.
-- SM-2 stays for now; **FSRS** is still an open question for a later phase.
+- *Changed 2026-12-04:* FSRS replaced SM-2 ([fsrs](features/fsrs/fsrs.md)).
 - *Changed 2026-12-01 ([app structure](features/app-structure/requirements.md)):* openings train
   course variations only; the step-by-step builder is retired and its lines are no longer
   trained. Reviews are right/wrong with no grade buttons.

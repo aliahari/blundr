@@ -5,6 +5,7 @@ A single async engine + sessionmaker for the whole app. Tables are created
 at startup (see main.py lifespan) — fine for SQLite; if this ever moves to
 Postgres, swap create_all for Alembic migrations.
 """
+import logging
 from datetime import UTC, datetime
 
 import chess
@@ -126,6 +127,14 @@ async def create_tables() -> None:
             ("repertoire_deviation_id", "INTEGER REFERENCES repertoire_deviations (id)"),
             ("tactic_id", "INTEGER REFERENCES tactics (id)"),
         ])
+        # FSRS state (specs/features/fsrs/fsrs.md); FLOAT, as create_all emits it
+        await _add_missing_columns(conn, "review_cards", [
+            ("stability", "FLOAT"),
+            ("difficulty", "FLOAT"),
+            ("fsrs_state", "INTEGER"),
+            ("fsrs_step", "INTEGER"),
+        ])
+        await conn.run_sync(_backfill_fsrs_state)
         # Opening courses' drill (specs/features/02-openings/opening-course.md,
         # "Two clean runs before the next variation")
         # The prompt version a batch was sent with (results are stamped with it)
@@ -179,6 +188,46 @@ async def _add_missing_columns(conn, table: str, columns: list[tuple[str, str]])
     for name, ddl in columns:
         if name not in existing:
             await conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+
+
+_FSRS_BATCH = 500
+
+
+def _backfill_fsrs_state(conn) -> None:
+    """
+    Cards answered before FSRS get its state by replaying their ReviewLog
+    (specs/features/fsrs/fsrs.md). Writes stability, difficulty, fsrs_state
+    and fsrs_step only: due dates and the SM-2 columns stay as they are.
+    Only cards with no stability and at least one log are looked at, so a
+    second run changes nothing.
+    """
+    from .services.srs_service import replay
+
+    rows = conn.exec_driver_sql(
+        "SELECT l.card_id, l.grade, l.reviewed_at FROM review_logs l"
+        " JOIN review_cards c ON c.id = l.card_id"
+        " WHERE c.stability IS NULL"
+        " ORDER BY l.card_id, l.reviewed_at, l.id"
+    ).fetchall()
+    history: dict[int, list[tuple[str, datetime]]] = {}
+    for card_id, grade, reviewed_at in rows:
+        if isinstance(reviewed_at, str):
+            reviewed_at = datetime.fromisoformat(reviewed_at)
+        history.setdefault(card_id, []).append((grade, reviewed_at))
+    if not history:
+        return
+
+    updates = []
+    for card_id, grades in history.items():
+        card = replay(grades)
+        updates.append((card.stability, card.difficulty, int(card.state), card.step, card_id))
+    for start in range(0, len(updates), _FSRS_BATCH):
+        conn.exec_driver_sql(
+            "UPDATE review_cards SET stability = ?, difficulty = ?, fsrs_state = ?,"
+            " fsrs_step = ? WHERE id = ?",
+            updates[start:start + _FSRS_BATCH],
+        )
+    logging.getLogger(__name__).info("FSRS state rebuilt for %d review cards", len(updates))
 
 
 def _backfill_course_ids(conn) -> None:

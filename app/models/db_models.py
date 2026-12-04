@@ -210,7 +210,11 @@ class Tactic(Base):
 
 class ReviewCard(Base):
     """
-    SM-2 spaced-repetition state for one move of one training item.
+    FSRS spaced-repetition state for one move of one training item
+    (specs/features/fsrs/fsrs.md). `stability`, `difficulty`, `fsrs_state`
+    and `fsrs_step` are FSRS's own (NULL until FSRS first schedules the
+    card); the SM-2 columns (`ease`, `interval_days`, `repetitions`,
+    `lapses`) are still filled for the readers that use them.
 
     A card trains one item of a given `kind` and points to it through that
     kind's own nullable foreign-key column (only `blunder_id` so far; later
@@ -265,6 +269,12 @@ class ReviewCard(Base):
     )
     # Phase 3: a tactic (find / spot / avoid cards, one per step)
     tactic_id: Mapped[int | None] = mapped_column(ForeignKey("tactics.id"), nullable=True)
+    # FSRS state (specs/features/fsrs/fsrs.md); NULL = never scheduled by FSRS.
+    # Last, in the order db.create_tables() adds them to older databases.
+    stability: Mapped[float | None] = mapped_column(Float, nullable=True)
+    difficulty: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fsrs_state: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fsrs_step: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     blunder: Mapped[Blunder | None] = relationship(back_populates="cards")
     tactic: Mapped["Tactic | None"] = relationship(back_populates="cards")
