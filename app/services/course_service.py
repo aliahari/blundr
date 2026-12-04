@@ -55,8 +55,8 @@ def allowed_moves(candidates: Sequence) -> list:
 
 def recommend(candidates: Sequence) -> str | None:
     """The move to suggest at the user's turn, or None without engine moves
-    (spec C1): among the allowed moves, the engine's highest-ranked theory
-    move, else its highest-ranked move; another allowed move replaces it only
+    (spec C1): the engine's highest-ranked theory move within
+    COURSE_WINDOW_CP of its best, else its highest-ranked move; another allowed move replaces it only
     when both have COURSE_LEVEL_MIN_GAMES games at the user's level and it
     scores COURSE_LEVEL_GAP more there (the best such move). Engine moves
     without evals: the engine's first."""
@@ -67,7 +67,11 @@ def recommend(candidates: Sequence) -> str | None:
     allowed = allowed_moves(engine)
     if not allowed:
         return engine[0].uci
-    pick = next((c for c in allowed if c.theory), allowed[0])
+    # Theory is preferred only within the normal window: the wider theory
+    # window lets it in (also good) without trading a clearly better move for it
+    best = max(c.eval_cp for c in allowed)
+    pick = next((c for c in allowed
+                 if c.theory and best - c.eval_cp <= settings.COURSE_WINDOW_CP), allowed[0])
 
     min_games, gap = settings.COURSE_LEVEL_MIN_GAMES, settings.COURSE_LEVEL_GAP
 

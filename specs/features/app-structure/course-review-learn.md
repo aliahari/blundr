@@ -25,8 +25,10 @@ says. Elsewhere, where the repertoire has no move yet, `recommend(candidates)` b
 1. **Allowed:** engine moves (from the stored top 4) within `COURSE_WINDOW_CP` (50) of the
    engine's best, or within `COURSE_THEORY_WINDOW_CP` (100) when the move is theory
    (`CandidateRow.theory`, i.e. `masters_service.is_theory()`).
-2. **Default:** among allowed moves, the engine's highest-ranked theory move; with no theory
-   move allowed, the engine's highest-ranked allowed move.
+2. **Default:** the engine's highest-ranked theory move within `COURSE_WINDOW_CP` (50) of the
+   best; with none, the engine's top move. A theory move 50–100 cp behind is allowed (also good)
+   but never picked over a clearly better move (owner, 2026-12-04, after the audit of the Vienna
+   course: 4.g3 −55 would have replaced 4.d4 +21).
 3. **Switch:** another allowed move replaces the default only when both have at least
    `COURSE_LEVEL_MIN_GAMES` (200) games at the user's level and it scores at least
    `COURSE_LEVEL_GAP` (0.05, i.e. 5 points) more there. Among several, the highest level score.
