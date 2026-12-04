@@ -303,6 +303,13 @@ export default function CourseView({ course, onExit, exitLabel }: {
   const drill = step ? step.drill : course.drill;
   const done = step?.done ?? course.done;
   const total = step?.total ?? course.total;
+  // This variation's moves: a replay's length is known; a first pass is expected
+  // to reach your move at the course's depth, and is full once it ends
+  const variationEnded = step?.kind === 'end';
+  const variationPlies = variationEnded ? line.length
+    : drilling && drill ? drill.line.length
+    : Math.max(course.color === 'white' ? 2 * depth - 1 : 2 * depth, line.length + 1);
+  const variationPct = variationPlies > 0 ? Math.round((Math.min(line.length, variationPlies) / variationPlies) * 100) : 0;
   const others = step && !step.on_spine ? step.options.filter((o) => o.uci !== step.move_uci) : [];
 
   const board = (
@@ -381,6 +388,15 @@ export default function CourseView({ course, onExit, exitLabel }: {
             </span>
             <div className="progress-bar">
               <div className="progress-fill" style={{ width: `${Math.round((done / total) * 100)}%` }} />
+            </div>
+          </div>
+        )}
+        {step && (
+          <div className="course-progress">
+            <span className="progress-label">This variation</span>
+            <div className="progress-bar" role="progressbar" aria-label="Moves played in this variation"
+              aria-valuemin={0} aria-valuemax={100} aria-valuenow={variationPct}>
+              <div className="progress-fill" style={{ width: `${variationPct}%` }} />
             </div>
           </div>
         )}
