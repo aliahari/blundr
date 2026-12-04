@@ -47,11 +47,19 @@ def test_recommend_needs_200_games_on_both_sides_to_switch():
     assert recommend(rows) == "d2d4"
 
 
-def test_recommend_prefers_theory_within_its_wider_window():
-    rows = [cand("a", 1, 100), cand("b", 2, 20, theory=True)]   # 80 cp behind, theory
+def test_recommend_prefers_theory_within_50cp():
+    rows = [cand("a", 1, 100), cand("b", 2, 60, theory=True)]   # 40 cp behind, theory
     assert recommend(rows) == "b"
-    rows = [cand("a", 1, 100), cand("b", 2, -10, theory=True)]  # 110 cp behind
-    assert recommend(rows) == "a"
+    rows = [cand("a", 1, 100), cand("b", 2, 50, theory=True)]   # exactly 50 cp behind
+    assert recommend(rows) == "b"
+
+
+def test_recommend_keeps_engine_best_over_theory_further_behind():
+    # Vienna, 2...Nc6 3.Nge2 Nf6: d4 +21 over theory g3 -55 (76 cp behind)
+    rows = [cand("d2d4", 1, 21), cand("g2g3", 2, -55, theory=True)]
+    assert recommend(rows) == "d2d4"
+    # Still allowed: an also-good move, not a mistake
+    assert also_good(rows, "d2d4") == ["g2g3"]
 
 
 def test_allowed_moves_windows():

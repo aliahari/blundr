@@ -104,7 +104,7 @@ first touches it. Don't add a second module-level `TestClient`.
   gaps first; a spine move is learned only once it's in the repertoire. `services/course_service.py`
   + `routes/courses.py` — recommendation off the spine (`recommend()`, specs/features/app-structure/
   course-review-learn.md C1: engine moves within `COURSE_WINDOW_CP` 50, theory within
-  `COURSE_THEORY_WINDOW_CP` 100; the engine's top theory move, else its top move, switched only for
+  `COURSE_THEORY_WINDOW_CP` 100; the engine's top theory move within 50 cp, else its top move, switched only for
   a move scoring `COURSE_LEVEL_GAP` more at the user's level with `COURSE_LEVEL_MIN_GAMES` on both),
   the step / play / go-deeper endpoints, conflicts as a 409
   with the count `_prune` would remove. A variation with a new move is then drilled: replayed from
@@ -334,6 +334,11 @@ of a week-long session's usage was re-reading its own history). So:
 ## Project log
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
+
+- **2026-12-04 · Theory preferred only within 50 cp.** A course prefers a theory move only within
+  `COURSE_WINDOW_CP` of the best; 50–100 cp theory moves are also-good, never picked. The audit of
+  production courses found the Vienna course's own picks mostly fine; moves aren't changed by
+  code, the owner swaps them in Learn (Other options).
 
 - **2026-12-04 · Course Review / Learn screens, also-good moves (#68).** Courses pick
   the engine's top move (theory up to 100 cp behind), only new picks change. A course's home has Review (due badge) and Learn as their own routes
