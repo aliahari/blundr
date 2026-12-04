@@ -29,11 +29,11 @@ weakest ones.
   scan of every position, and Claude doesn't name themes.
 - **Licence stays MIT and the code stays private.** Theme detection is written from scratch.
   Lichess's tagger (`lichess-puzzler`, AGPL) may be read for what each theme means, never copied
-  or ported. The Lichess puzzle database is CC0 and can be used freely (test oracle, fill-ins).
+  or ported. The Lichess puzzle database is CC0 and can be used freely (test oracle).
 
 ## Scope, in order
 
-Three features, shipped in this order. Only the first is designed in detail now; the others get
+Two features, shipped in this order (a third, practice by theme, was dropped). Only the first is designed in detail now; the others get
 their design when they're next (as Phase 2's sub-features did).
 
 ### F1 — Tactics trainer *(designed in [design.md](design.md))*
@@ -100,23 +100,27 @@ their design when they're next (as Phase 2's sub-features did).
   ease/interval/due date and ReviewLog rows, or (R5.2) unserved with its rows intact.
 - Each shipped theme has a precision test against the puzzle sample.
 
-### F2 — Practice by theme, fill-in puzzles
+### F2 — Practice by theme, fill-in puzzles *(dropped, owner, 2026-12-04)*
 
-- Review sessions focused on one theme, own positions first.
-- Where your games have fewer than N positions of a theme, fill in from the Lichess puzzle
-  database (CC0), near your rating, tagged by Lichess. Never as an endless feed.
-- Open: N, how fill-ins are scheduled (SM-2 or one-off), storage size of the puzzle set.
+Not built. In a real game nothing says "look for a fork", and themes come mixed. A session of
+one theme hands the player the clue they must find on their own, so it trains recognition the
+game never asks for. Tactics are trained mixed, the theme is named only after solving (as F1
+already does), and every position comes from the player's own games, so no Lichess puzzles fill
+in. Weak themes stays a view of where you miss, not a way to pick what to train. F3 keeps its
+name so earlier references still match.
 
 ### F3 — Woodpecker drills
 
-- Pick a fixed set (a theme, a month, your openings), solve it all, repeat it faster; track time
-  and accuracy per position and cycle.
+- Pick a fixed set (a month, your most recent misses, your openings), solve it all, repeat it
+  faster; track time and accuracy per position and cycle.
+- **Sets are never chosen by theme** (owner, 2026-12-04), for the reason F2 was dropped: a real
+  game gives no clue, so a set mixes themes and a position's theme is shown only after solving.
 - Open (from the roadmap): set size, target time per cycle, when a set is done, whether attempts
   touch SM-2 (suggestion: log, don't reschedule).
 
 ## Out of scope
 
-- An endless puzzle feed, or a puzzle rating.
+- An endless puzzle feed, a puzzle rating, or generic puzzles of any kind (F2 dropped).
 - Themes beyond the v1 list (overload, sacrifice, zugzwang, named mate patterns…) — added later,
   each only once its rule passes R2.2.
 - Tactics in opponents' moves that had nothing to do with the user's play.
@@ -124,4 +128,4 @@ their design when they're next (as Phase 2's sub-features did).
 
 ## Done when
 
-A player's miss rate goes down for the themes they trained (R4's numbers, over about a month).
+A player's miss rate goes down for the themes they miss most (R4's numbers, over about a month).

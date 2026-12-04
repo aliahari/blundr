@@ -16,7 +16,7 @@ buttons.
    Settings. Strategy and Endgames show "coming soon" until Phases 5 and 4 ship.
 2. **No "blunder" in the UI.** Stats talk about tactics (missed / allowed per 100 moves). This
    supersedes Phase 3 R5.3 (the blunder-rate chart stayed unchanged).
-3. **Tactic cards live under Tactics**; split by theme later (Phase 3 F2).
+3. **Tactic cards live under Tactics**, one queue (practice by theme, Phase 3 F2, was dropped).
 4. **Openings train course variations only.** Lines from the old step-by-step builder, and moves
    accepted from games, stop being trained. They are hidden, not deleted (Claude's call, so it's
    reversible). The builder and navigator screens go. The repertoire overview stays as an option,

@@ -55,8 +55,8 @@ Each area starts from your games and feeds the same review loop.
 
 - **Not a course platform.** We don't sell generic courses or opening books. Teaching material
   only appears when it explains something from your own games.
-- **Not a puzzle feed.** No endless stream of random puzzles. Generic positions only fill in where
-  your games don't have enough examples of a pattern yet.
+- **Not a puzzle feed.** No stream of random puzzles. Every position you train comes from your own
+  games.
 - **Not a place to play, for now.** You play on Lichess (and later other sites). Blundr is where
   you study what happened. Lichess's API would let players play rated games inside Blundr, but
   Lichess already does that well, so on its own it adds little. Play only belongs in Blundr when it

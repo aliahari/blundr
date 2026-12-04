@@ -180,7 +180,7 @@ Covered by `tests/test_migrations.py`-style tests on a database with the old sha
 - 2-pawn bar, ±10 clamp, "still lost" floor −3, 100 cp acceptance window, depth 18, ≤ 12 plies.
 - "No clear theme" kept only for drops ≥ 3 pawns, so small positional slips aren't drilled.
 - The theme is shown after solving, not before.
-- The blunder-rate chart stays as is; a theme miss-rate chart over time waits for data (F2).
+- The blunder-rate chart stays as is; a theme miss-rate chart over time waits for data.
 - `found` moments are stored for the rate but never become cards.
 
 ## Left to the builder
