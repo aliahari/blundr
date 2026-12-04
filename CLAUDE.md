@@ -297,6 +297,9 @@ of a week-long session's usage was re-reading its own history). So:
   text and the spec path, not the conversation.
 - **Don't carry a session into an unrelated feature.** Start fresh instead; the project log below
   and the specs carry the context.
+- **Models:** planning and review sessions run on Opus; implementation sessions (and their
+  subagents) run on Sonnet (owner, 2026-12-04). Start an implementation session with the Sonnet
+  model, from its plan file.
 - **Reviews:** the GitHub review checks every PR (on Sonnet, ~$0.10 each). Run an extra in-session
   reviewer only for large or risky branches (data migrations, auth). While iterating, run the test
   files you touched; run the full suite before committing.

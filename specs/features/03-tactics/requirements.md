@@ -109,14 +109,15 @@ already does), and every position comes from the player's own games, so no Liche
 in. Weak themes stays a view of where you miss, not a way to pick what to train. F3 keeps its
 name so earlier references still match.
 
-### F3 — Woodpecker drills
+### F3 — Woodpecker drills *(designed in [woodpecker.md](woodpecker.md))*
 
 - Pick a fixed set (a month, your most recent misses, your openings), solve it all, repeat it
   faster; track time and accuracy per position and cycle.
 - **Sets are never chosen by theme** (owner, 2026-12-04), for the reason F2 was dropped: a real
   game gives no clue, so a set mixes themes and a position's theme is shown only after solving.
-- Open (from the roadmap): set size, target time per cycle, when a set is done, whether attempts
-  touch SM-2 (suggestion: log, don't reschedule).
+- Settled 2026-12-04 and designed in [woodpecker.md](woodpecker.md): sets of 25 / 50 / 100
+  (default 50), a soft target of half the previous cycle's solving time, done at ≥ 90% right
+  and under 10 s a position, attempts logged apart from SM-2, tactics only (openings later).
 
 ## Out of scope
 
