@@ -10,9 +10,12 @@ import type { Color, CourseConflict, CourseOut, NamedLine, SuggestedFamily } fro
  * Picking a named line starts its course; a clash with your repertoire asks first.
  */
 
+export type CourseScreen = 'review' | 'learn';
+
 interface Props {
   color: Color;
-  onStart: (course: CourseOut) => void;
+  /** Open a course's Review or Learn screen; a course just started opens in Learn. */
+  onStart: (course: CourseOut, screen: CourseScreen) => void;
 }
 
 /** The named line's SAN moves as UCI, for the course's spine. */
@@ -67,7 +70,7 @@ export default function OpeningPicker({ color, onStart }: Props) {
     try {
       const course = await startCourse(color, toUci(line.sans), replace);
       setPending(null);
-      onStart(course);
+      onStart(course, 'learn');
     } catch (err) {
       const conflicts = conflictsOf(err);
       if (conflicts) setPending({ line, conflicts });
@@ -98,10 +101,15 @@ export default function OpeningPicker({ color, onStart }: Props) {
                   {c.name} <span className="colour-home-note">· {c.done} of {c.total}</span>
                   {c.due > 0 && <span className="colour-home-count course-due"> · {c.due} to review</span>}
                 </span>
-                <button type="button" className={`btn btn-sm ${c.due > 0 ? 'btn-primary' : 'btn-secondary'}`}
-                  onClick={() => onStart(c)}>
-                  {c.due > 0 ? 'Review' : 'Resume'}
-                </button>
+                <span className="course-list-actions">
+                  <button type="button" className="btn btn-sm btn-primary" disabled={c.due === 0}
+                    onClick={() => onStart(c, 'review')}>
+                    Review <span className="count-badge">{c.due}</span>
+                  </button>
+                  <button type="button" className="btn btn-sm btn-secondary" onClick={() => onStart(c, 'learn')}>
+                    Learn
+                  </button>
+                </span>
               </li>
             ))}
           </ul>

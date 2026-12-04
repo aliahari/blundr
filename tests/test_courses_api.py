@@ -26,6 +26,30 @@ def test_suggested_counts_families():
     assert len(body) <= 5
 
 
+def test_suggested_skips_families_with_a_course():
+    import sqlite3
+
+    from app.services.opening_catalog import load_catalog
+    from tests.conftest import _TEST_DB
+
+    h = _user_with_games("course_suggest_started", [(VIENNA, "white", "1-0")] * 3 + [(QGD, "white", "0-1")])
+    uid = client.get("/api/auth/me", headers=h).json()["id"]
+    line = next(line for line in load_catalog() if line.name.startswith("Vienna Game:"))
+    con = sqlite3.connect(str(_TEST_DB))
+    try:
+        con.execute(
+            "INSERT INTO opening_courses (user_id, color, name, eco, spine_uci, entry_ply, depth,"
+            " created_at) VALUES (?, 'white', ?, ?, ?, 2, 6, '2026-12-01 00:00:00')",
+            (uid, line.name, line.eco, " ".join(line.ucis)),
+        )
+        con.commit()
+    finally:
+        con.close()
+    white = client.get("/api/courses/suggested", params={"color": "white"}, headers=h).json()
+    assert "Vienna Game" not in [s["family"] for s in white]
+    assert white  # the other family is still suggested
+
+
 def test_course_list_starts_empty():
     h = _user_with_games("course_list", [])
     assert client.get("/api/courses", params={"color": "white"}, headers=h).json() == []

@@ -60,14 +60,14 @@ A move shown to learn (arrow, "Play X") keeps today's behaviour.
 
 ### C3. Review and Learn as two screens
 
-- `/openings/:color/courses/:courseId` is the course home: name, progress (moves learned and
-  mastered, variations new), and two buttons: **Review** with the due count as a badge
-  (disabled at 0) and **Learn**.
+- Each course in the colour page's "Your courses" list has two buttons: **Review** with the due
+  count as a badge (disabled at 0) and **Learn** (owner, 2026-12-04: the course home in between
+  was one click too many). `/openings/:color/courses/:courseId` only redirects to the colour page.
 - `…/courses/:courseId/review`: line review of this course (`OpeningPractice` with
-  `courseId`), "Stop reviewing" back to the course home; when nothing is left, back to the
-  home with "N variations reviewed. Nothing left to review in this course."
-- `…/courses/:courseId/learn`: the course board (`CourseView`), its exit back to the home.
-- On both, the "With White / With Black" tabs are hidden. They stay on the course home.
+  `courseId`); "Stop reviewing", or nothing left, goes back to the colour page.
+- `…/courses/:courseId/learn`: the course board (`CourseView`), its exit back to the colour page.
+  A newly started course opens here.
+- On both, the "With White / With Black" tabs are hidden.
 
 ### C4. "Why they played …" only after a mistake
 

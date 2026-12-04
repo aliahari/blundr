@@ -99,8 +99,16 @@ async def suggested(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[SuggestedFamily]:
-    """The openings the user's own games reached most, as a colour."""
+    """The openings the user's own games reached most, as a colour, leaving
+    out families the user already has a course for in that colour."""
     _, names = await _load_book(db)
+    started = {
+        opening_catalog.family(name) for name in (await db.scalars(
+            select(OpeningCourse.name).where(
+                OpeningCourse.user_id == user.id, OpeningCourse.color == color,
+            )
+        )).all()
+    }
     rows = (await db.scalars(
         select(AnalyzedGame.positions).where(
             AnalyzedGame.user_id == user.id, AnalyzedGame.user_color == color,
@@ -116,7 +124,7 @@ async def suggested(
             named = names.get(board.epd())
             if named is not None:
                 deepest = opening_catalog.family(named[1])
-        if deepest is not None:
+        if deepest is not None and deepest not in started:
             counts[deepest] += 1
 
     catalogue = opening_catalog.load_catalog()
