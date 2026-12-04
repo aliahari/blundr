@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from typing import Literal
 
 import chess
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,7 +37,7 @@ from ..services import builder_prefetch, builder_service, course_service, openin
 from ..services.course_walk import course_walk, variation_counts
 from ..services.opening_catalog import NamedLine
 from ..services.repertoire_builder import Walk, completion
-from ..services.repertoire_service import build_tree, reachable
+from ..services.repertoire_service import build_tree, hidden_ancestors, reachable
 from ..services.theory_line import load_out_of_theory_at
 from .deps import get_current_user
 from .repertoire import (
@@ -647,3 +647,40 @@ async def go_deeper(
         r.position_key: r.move_uci for r in await _accepted_rows(db, user.id, course.color)
     }
     return await _course_out(db, request, user, course, repertoire)
+
+
+@router.delete("/{course_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_course(
+    course_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """
+    Delete a course with the moves it taught, their cards and review history.
+    A move another course's moves lie below (a shared start belongs to the
+    oldest course) moves to that course instead, so no course is cut off.
+    """
+    course = await _own_course(db, user, course_id)
+    color = course.color
+    builder_prefetch.cancel_prefetch(request.app, user.id)
+    rows = await _accepted_rows(db, user.id, color)
+    moves = {r.position_key: r.move_uci for r in rows}
+    course_ids = {r.position_key: (None if r.course_id == course.id else r.course_id)
+                  for r in rows}
+    kept = hidden_ancestors(color, moves, course_ids)
+    remaining = []
+    for row in rows:
+        if row.course_id != course.id:
+            remaining.append(row)
+        elif row.position_key in kept:
+            row.course_id = kept[row.position_key]
+            remaining.append(row)
+        else:
+            await _delete_cards(db, row)
+            await db.delete(row)
+    await _prune(db, remaining, color)
+    await db.delete(course)
+    await db.commit()
+    _recheck_in_background(request, user.id, color)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

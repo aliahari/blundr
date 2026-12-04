@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Chess } from 'chess.js';
-import { conflictsOf, getCourses, getSuggestedOpenings, searchOpenings, startCourse } from '../../services/api';
+import { conflictsOf, deleteCourse, getCourses, getSuggestedOpenings, searchOpenings, startCourse } from '../../services/api';
 import ConflictDialog from './ConflictDialog';
 import type { Color, CourseConflict, CourseOut, NamedLine, SuggestedFamily } from '../../types';
 
@@ -51,6 +51,17 @@ export default function OpeningPicker({ color, onStart }: Props) {
       .catch((err) => { if (!cancelled) setError(err instanceof Error ? err.message : "Couldn't load openings."); });
     return () => { cancelled = true; };
   }, [color]);
+
+  const remove = async (c: CourseOut) => {
+    if (!window.confirm(`Delete "${c.name}"? The moves it taught and their review history go; you can start it again from scratch.`)) return;
+    setError(null);
+    try {
+      await deleteCourse(c.id);
+      setCourses((cs) => cs.filter((x) => x.id !== c.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't delete the course.");
+    }
+  };
 
   useEffect(() => {
     const q = query.trim();
@@ -108,6 +119,10 @@ export default function OpeningPicker({ color, onStart }: Props) {
                   </button>
                   <button type="button" className="btn btn-sm btn-secondary" onClick={() => onStart(c, 'learn')}>
                     Learn
+                  </button>
+                  <button type="button" className="btn btn-sm btn-secondary" title={`Delete ${c.name}`}
+                    onClick={() => remove(c)}>
+                    Delete
                   </button>
                 </span>
               </li>

@@ -197,3 +197,83 @@ def test_course_move_takes_over_a_hidden_row(explorer):  # noqa: F811
     cid = _course(h)
     assert _play(h, cid, [], "e2e4").status_code == 200
     assert _course_ids(h) == [("e2e4", cid)]
+
+
+# --- a course's moves are reached through its own moves -----------------------
+# Before course_id, a course taught builder moves it found in the repertoire;
+# the backfill only claimed "course" rows, so such a move was hidden while the
+# course moves below it stayed trained, cut off from the start
+# (1.e4 d5 2.exd5 Nf6, 2026-12-04).
+
+def _rows(color, lines):
+    """{key: uci} and {key: course_id} for (sans, course_id) lines of user moves."""
+    moves, courses = {}, {}
+    for sans, course_ids in lines:
+        for (_, _, key, uci, _, _, _), cid in zip(_move_rows(sans, color, "x", 0), course_ids,
+                                                 strict=True):
+            moves[key], courses[key] = uci, cid
+    return moves, courses
+
+
+SCANDI = ["e4", "d5", "exd5", "Nf6", "d4", "Nxd5"]
+
+
+def test_hidden_ancestors_of_course_moves():
+    from app.services.repertoire_service import hidden_ancestors
+    # d5 and Nf6 hidden (builder), Nxd5 the course's; 1.d4 Nf6 hidden, nothing below
+    moves, courses = _rows("black", [(SCANDI, [None, None, 2]), (["d4", "Nf6"], [None])])
+    adopt = hidden_ancestors("black", moves, courses)
+    assert adopt == {keys("e4")[1]: 2, keys("e4", "d5", "exd5")[3]: 2}
+
+
+def test_hidden_ancestors_oldest_course_first():
+    from app.services.repertoire_service import hidden_ancestors
+    moves, courses = _rows("black", [
+        (["e4", "d5", "exd5", "Qxd5"], [None, 7]),
+        (["e4", "d5", "Nc3", "d4"], [None, 3]),
+    ])
+    assert hidden_ancestors("black", moves, courses) == {keys("e4")[1]: 3}
+
+
+def test_cut_off_course_moves():
+    from app.services.repertoire_service import cut_off
+    moves, courses = _rows("black", [(SCANDI, [2, None, 2])])
+    assert cut_off("black", moves, courses) == [keys(*SCANDI[:5])[5]]
+    courses[keys("e4", "d5", "exd5")[3]] = 2
+    assert cut_off("black", moves, courses) == []
+
+
+@pytest.mark.asyncio
+async def test_migration_adopts_hidden_ancestors(temp_engine):
+    async with temp_engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+        await conn.exec_driver_sql(
+            "INSERT INTO users (id, username, auth_provider, provider_user_id,"
+            " sync_game_types, sync_days_back, max_new_per_day, created_at, is_owner)"
+            " VALUES (5, 'Kim', 'lichess', 'kim', '[]', 7, 10, '2026-11-01', 0)")
+        await conn.exec_driver_sql(
+            "INSERT INTO opening_courses (id, user_id, color, name, eco, spine_uci,"
+            " entry_ply, depth, created_at, drill_clean)"
+            " VALUES (2, 5, 'black', 'Scandinavian Defense', 'B01', 'e2e4 d7d5', 2, 10,"
+            " '2026-11-29', 0)")
+        # ids 1-3: d5, Nf6 (builder), Nxd5 (the course's); id 10: 1.d4 Nf6 (builder)
+        rows = (_move_rows(SCANDI, "black", "manual", 1)
+                + _move_rows(["d4", "Nf6"], "black", "manual", 10))
+        for row in rows:
+            await conn.exec_driver_sql(
+                "INSERT INTO repertoire_moves (id, user_id, color, position_key, move_uci,"
+                " move_san, parent_key, source, created_at, course_id)"
+                " VALUES (?, 5, ?, ?, ?, ?, ?, ?, '2026-11-28', NULL)", row)
+        await conn.exec_driver_sql(
+            "UPDATE repertoire_moves SET source = 'course', course_id = 2 WHERE id = 3")
+
+    await app_db.create_tables()
+
+    async def course_ids():
+        async with temp_engine.connect() as conn:
+            return dict((await conn.exec_driver_sql(
+                "SELECT id, course_id FROM repertoire_moves ORDER BY id")).fetchall())
+
+    assert await course_ids() == {1: 2, 2: 2, 3: 2, 10: None}
+    await app_db.create_tables()  # again: nothing changes
+    assert await course_ids() == {1: 2, 2: 2, 3: 2, 10: None}
