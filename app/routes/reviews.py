@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 import chess
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import and_, func, literal_column, not_, or_, select, tuple_
+from sqlalchemy import func, literal_column, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -236,23 +236,11 @@ _TACTIC_STEPS = literal_column(
 )
 
 
-# Whether the user's move behind a card's tactic was also a missed tactic: the find card
-# drills that same position, so the avoid card there is never served (history kept).
-_ALSO_MISSED = literal_column(
-    "EXISTS (SELECT 1 FROM tactics AS t, tactics AS m"
-    " WHERE t.id = review_cards.tactic_id AND m.game_id = t.game_id"
-    " AND m.ply = t.ply AND m.outcome = 'missed')"
-)
-
-
 def _live_card():
     """WHERE clause: not a tactic card for a step past the end of its line (avoid is
-    always step 0, whatever the line), nor an avoid card whose move was also missed."""
-    return or_(
-        ReviewCard.kind != "tactic",
-        and_(ReviewCard.card_type == "avoid", not_(_ALSO_MISSED)),
-        and_(ReviewCard.card_type != "avoid", ReviewCard.step < _TACTIC_STEPS),
-    )
+    always step 0, whatever the line)."""
+    return or_(ReviewCard.kind != "tactic", ReviewCard.card_type == "avoid",
+               ReviewCard.step < _TACTIC_STEPS)
 
 
 def _not_tactics(exclude: frozenset[int]) -> list:

@@ -275,6 +275,29 @@ async def _migrate_blunder_cards(
     return created
 
 
+def delete_duplicate_avoid_cards(conn, game_id: int | None = None) -> int:
+    """Deletes, with their review history, the avoid cards of moves that were also a missed
+    tactic: the find card drills that same position (owner, 2026-12-05). ``conn`` is a sync
+    connection; ``game_id`` limits it to one game. Returns how many cards went."""
+    sql = (
+        "SELECT c.id FROM review_cards AS c JOIN tactics AS t ON t.id = c.tactic_id"
+        " WHERE c.kind = 'tactic' AND c.card_type = 'avoid' AND EXISTS ("
+        "SELECT 1 FROM tactics AS m WHERE m.game_id = t.game_id AND m.ply = t.ply"
+        " AND m.outcome = 'missed')"
+    )
+    params: tuple = ()
+    if game_id is not None:
+        sql += " AND t.game_id = ?"
+        params = (game_id,)
+    ids = [row[0] for row in conn.exec_driver_sql(sql, params)]
+    for start in range(0, len(ids), 500):
+        chunk = ids[start:start + 500]
+        marks = ",".join("?" * len(chunk))
+        conn.exec_driver_sql(f"DELETE FROM review_logs WHERE card_id IN ({marks})", tuple(chunk))
+        conn.exec_driver_sql(f"DELETE FROM review_cards WHERE id IN ({marks})", tuple(chunk))
+    return len(ids)
+
+
 async def _create_cards(db: AsyncSession, user_id: int, tactics: list[Tactic]) -> None:
     """missed: find per winner step; allowed: spot per winner step + avoid 0; found: none.
     No avoid card when the same move was also missed: the find card drills that position.
@@ -373,6 +396,8 @@ async def process_game(db: AsyncSession, engine, game: AnalyzedGame) -> int:
 
     created = await _migrate_blunder_cards(db, game, rows)
     await _create_cards(db, game.user_id, written + created)
+    # A re-tag can find a missed tactic where an avoid card already drills the move
+    await db.run_sync(lambda s: delete_duplicate_avoid_cards(s.connection(), game.id))
     game.tactics_version = DETECTOR_VERSION
     await db.flush()
     return len(written)

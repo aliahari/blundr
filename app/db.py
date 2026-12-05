@@ -185,6 +185,7 @@ async def create_tables() -> None:
         for index in ReviewCard.__table__.indexes:
             await conn.run_sync(lambda sync_conn, i=index: i.create(sync_conn, checkfirst=True))
         await conn.run_sync(_backfill_endgame_cards)
+        await conn.run_sync(_delete_duplicate_avoid_cards)
 
         # Sign in with Lichess replaces password accounts: the old accounts and
         # everything they own go (owner, 2026-11-27). Last, so the old schema
@@ -266,6 +267,17 @@ def _backfill_endgame_cards(conn) -> None:
         session.close()
     if rows:
         logging.getLogger(__name__).info("Endgame cards made for %d items", len(rows))
+
+
+def _delete_duplicate_avoid_cards(conn) -> None:
+    """Avoid cards of moves that were also a missed tactic go, history included (owner,
+    2026-12-05): the find card drills that position. None are made any more, so a second
+    run deletes nothing."""
+    from .services.tactics_service import delete_duplicate_avoid_cards
+
+    deleted = delete_duplicate_avoid_cards(conn)
+    if deleted:
+        logging.getLogger(__name__).info("Deleted %d duplicate avoid cards", deleted)
 
 
 def _backfill_course_ids(conn) -> None:
