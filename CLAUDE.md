@@ -176,18 +176,18 @@ first touches it. Don't add a second module-level `TestClient`.
     is `TacticsLayout` (tabs Review | Woodpecker), `WoodpeckerPage` and `WoodpeckerDrill`; the
     board is `components/TacticLinePlayer.tsx` (`mode` review | drill), shared with the review
     queue. A drill visit posts one tactics ring run (`woodpecker:<set id>`).
-- Endgames (specs/features/04-endgames/; F1 missed endgames shipped, F2 play-it-out next):
+- Endgames (specs/features/04-endgames/; F1 missed endgames built (PR pending), F2 play-it-out next):
   - `services/endgame_outcome.py` — pure: expected result from an eval (`ENDGAME_WIN_CP` 300 /
     `ENDGAME_DRAW_CP` 100, the band between is the gap) or a tablebase category, the ending type
     (`ENDING_LABELS`: King and pawn, Rook, Minor piece, Queen, Rook and minor, Mixed) and
     `find_mistake()`: the target is the best result the window reached before a user move; the
-    mistake is the user move after which it drops below that and doesn't come back. Clock losses
-    (`CLOCK_ENDINGS`) are never items.
+    mistake is the user move after which it drops below that and doesn't come back.
   - `services/endgame_service.py` — `check_game()`: from the first endgame position, when the
     stored evals say the user stood better than the game ended, re-evaluates the window at
     `ENDGAME_DEPTH` (tablebase first at ≤ 7 pieces) and creates, updates in place or deletes the
     game's one `Endgame` row (a user move that was the engine's best is never the mistake); a
-    game with `termination` NULL is skipped, version untouched. Run
+    game with `termination` NULL is skipped, version untouched; clock losses (`CLOCK_ENDINGS`)
+    are never items. Run
     by the tactics backfill job (a game is picked when either version is behind). Engine and
     tablebase calls all come before any write (the tablebase caches in its own session).
     `conversion_by_month()` behind `GET /stats/endgames` (stored evals only, no engine);
@@ -383,11 +383,9 @@ of a week-long session's usage was re-reading its own history). So:
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
 
-- **2026-12-05 · Missed endgames (Phase 4 F1, PR pending).** `/endgames` shows monthly
-  conversion (won from winning, held from drawn) and the missed endgames by type, explained by
-  Claude. Schema change (`endgames`, `tablebase_cache`, three columns): back up the production DB
-  before deploy. The first sync after deploy re-exports every game once to fill `termination`;
-  the first backfill run then screens every old game. Follow-up: F2 (play it out) is next.
+- **2026-12-05 · Missed endgames (Phase 4 F1, PR pending).** Schema change: back up the production DB before deploy. The first sync
+  re-exports every game once for `termination`; the first backfill runs the depth-20 check on old lost/drawn endgames. Follow-ups:
+  F2 next; early stop in the detection window; re-check items judged by the engine during a tablebase back-off.
 
 - **2026-12-04 · FSRS replaces SM-2 (specs/features/fsrs).** Answers are scheduled by
   py-fsrs on default parameters (Good / Again); four new `review_cards` columns, filled on deploy

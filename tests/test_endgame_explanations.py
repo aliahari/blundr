@@ -158,6 +158,87 @@ async def test_changed_row_not_stored_and_resubmitted(db):
     assert [r["custom_id"] for r in claude.batches[second]["requests"]] == [_cid(eg, 87, "e4d4")]
 
 
+async def _repoint(factory, eg_id: int) -> None:
+    """The detector (a version bump) re-points the row to another move, in its own session."""
+    async with factory() as s:
+        row = await s.get(Endgame, eg_id)
+        row.ply, row.best_uci, row.best_san = 87, "e4d4", "Kd4"
+        row.explanation = row.explanation_model = row.explanation_version = None
+        await s.commit()
+
+
+@pytest.mark.asyncio
+async def test_row_changed_while_results_fetched_not_stored(db):
+    eg = await _endgame(db)
+    claude = FakeClaude()
+    await run_endgame_cycle(claude)
+    (batch_id,) = claude.batches
+    claude.finish(batch_id, lambda cid: ("succeeded", _message(GOOD_EG)))
+    fetch = claude.batch_results
+
+    async def results_then_change(batch_id):
+        # The cycle has loaded the pending rows; the row changes before anything is stored
+        out = await fetch(batch_id)
+        await _repoint(db, eg)
+        return out
+
+    claude.batch_results = results_then_change
+
+    summary = await run_endgame_cycle(claude)
+
+    row = (await _rows(db))[eg]
+    assert row.explanation is None and row.explanation_model is None
+    assert (row.ply, row.best_uci) == (87, "e4d4")
+    assert summary["stored"] == 0
+
+
+@pytest.mark.asyncio
+async def test_row_changed_during_retry_not_stored(db):
+    eg = await _endgame(db)
+    claude = FakeClaude()
+    await run_endgame_cycle(claude)
+    (batch_id,) = claude.batches
+    claude.finish(batch_id, lambda cid: ("succeeded", _message(text="not json")))
+
+    async def retry_then_change(params):
+        claude.direct_calls.append(params)
+        await _repoint(db, eg)
+        return _message(GOOD_EG)
+
+    claude.create_with_fallback = retry_then_change
+
+    summary = await run_endgame_cycle(claude)
+
+    row = (await _rows(db))[eg]
+    assert row.explanation is None and row.explanation_model is None
+    assert len(claude.direct_calls) == 1 and summary["stored"] == 0
+
+
+@pytest.mark.asyncio
+async def test_row_deleted_while_results_fetched_skipped(db):
+    eg = await _endgame(db)
+    claude = FakeClaude()
+    await run_endgame_cycle(claude)
+    (batch_id,) = claude.batches
+    claude.finish(batch_id, lambda cid: ("succeeded", _message(GOOD_EG)))
+    fetch = claude.batch_results
+
+    async def results_then_delete(batch_id):
+        out = await fetch(batch_id)
+        async with db() as s:
+            await s.delete(await s.get(Endgame, eg))
+            await s.commit()
+        return out
+
+    claude.batch_results = results_then_delete
+
+    summary = await run_endgame_cycle(claude)
+
+    assert eg not in await _rows(db)
+    assert summary["stored"] == 0
+    assert (await _batches(db))[0].status == "ended"
+
+
 @pytest.mark.asyncio
 async def test_retry_success_stored(db):
     eg = await _endgame(db)

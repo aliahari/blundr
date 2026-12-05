@@ -148,6 +148,15 @@ def _is_pending():
                Endgame.explanation_version < ENDGAME_PROMPT_VERSION)
 
 
+async def _current(db, eg: Endgame, cid: str) -> Endgame | None:
+    """The row as it is now in the database, if it still asks for `cid`'s answer. The
+    detector may change (another move) or delete a row while a batch's results or a
+    direct retry are awaited; then that answer is for the old move and isn't stored."""
+    row = await db.scalar(select(Endgame).where(Endgame.id == eg.id)
+                          .execution_options(populate_existing=True))
+    return row if row is not None and custom_id(row) == cid else None
+
+
 def _store(eg: Endgame, parsed: dict[str, str], model: str, version: int) -> None:
     eg.explanation = json.dumps(parsed)
     eg.explanation_model = model
@@ -174,7 +183,7 @@ async def run_endgame_cycle(claude: ClaudeClient | None) -> dict:
                 continue
             pending = {custom_id(eg): eg
                        for eg in (await db.scalars(select(Endgame).where(_is_pending()))).all()}
-            retry: list[Endgame] = []
+            retry: list[tuple[str, Endgame]] = []
             for cid, result_type, message in await claude.batch_results(batch.batch_id):
                 eg = pending.pop(cid, None)
                 if eg is None or result_type != "succeeded":
@@ -182,11 +191,14 @@ async def run_endgame_cycle(claude: ClaudeClient | None) -> dict:
                     continue
                 parsed = parse_endgame_explanation(message)
                 if parsed is None:
-                    retry.append(eg)
-                else:
-                    _store(eg, parsed, batch.model, batch.prompt_version or ENDGAME_PROMPT_VERSION)
-                    summary["stored"] += 1
-            for eg in retry:
+                    retry.append((cid, eg))
+                    continue
+                eg = await _current(db, eg, cid)
+                if eg is None:
+                    continue  # changed or removed while the results were fetched
+                _store(eg, parsed, batch.model, batch.prompt_version or ENDGAME_PROMPT_VERSION)
+                summary["stored"] += 1
+            for cid, eg in retry:
                 summary["retried"] += 1
                 try:
                     message = await claude.create_with_fallback(
@@ -195,6 +207,9 @@ async def run_endgame_cycle(claude: ClaudeClient | None) -> dict:
                     logger.exception(f"Direct endgame explanation failed: endgame {eg.id}")
                     continue
                 parsed = parse_endgame_explanation(message)
+                eg = await _current(db, eg, cid)
+                if eg is None:
+                    continue  # changed or removed during the retry: asked again as it is now
                 if parsed is None:
                     # Marker, as openings: don't ask (and pay) again at this prompt version
                     logger.warning(f"Endgame explanation refused or unusable twice: {eg.id}")

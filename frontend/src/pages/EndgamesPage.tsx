@@ -58,7 +58,7 @@ export default function EndgamesPage() {
               line: m.win_rate,
               line2: m.held_rate,
             }))}
-            barLabel="Endgames reached"
+            barLabel="Endgames counted"
             lineLabel="Won from winning"
             line2Label="Held from drawn"
             barColor="#8a7f6f"
