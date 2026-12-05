@@ -367,6 +367,10 @@ default on the VPS.
   then `docker compose cp backend:/app/data/blundr.db.backup .` and `scp` it down, keeping the
   `blundr.db.*` name so `.gitignore` covers it locally. Deploys happen only
   through CI on `main`, never by editing files on the server.
+- Production logs survive deploys in `/app/data/logs/blundr.log` (`LOG_FILE`, rotated at 10 MB, 5
+  kept; `app/log_file.py`): `ssh blundr-vps 'cd /root/blundr && docker compose exec -T backend
+  grep -h "database is locked" /app/data/logs/blundr.log*'`. `docker compose logs` only has the
+  current container's.
 - **Never push directly to `main`** (it auto-deploys, and branch protection blocks it). Every change
   goes on a branch and is opened as a pull request against `main`, with GitHub auto-merge turned on.
   `main` requires two checks: `test` (`deploy.yml`) and `review` (`claude-code-review.yml`), which

@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     APP_NAME: str = "Chess Blunder Analyzer"
     APP_VERSION: str = "0.1.0"
     DEBUG: bool = True
+    # Also write logs to this file, rotated at 10 MB (5 kept); "" = stderr only.
+    # Production puts it in the data volume so logs survive a deploy.
+    LOG_FILE: str = ""
 
     # CORS settings. "*" is rejected by browsers/CORSMiddleware once
     # allow_credentials=True is set (which this app does), so default to an

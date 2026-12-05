@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 
 from .config import settings
 from .db import create_tables
+from .log_file import LOG_FORMAT, add_file_handler
 from .routes import (
     analysis_router,
     auth_router,
@@ -53,8 +54,9 @@ from .utils.exceptions import (
 # Configure logging
 logging.basicConfig(
     level=logging.DEBUG if settings.DEBUG else logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+    format=LOG_FORMAT,
 )
+add_file_handler(settings.LOG_FILE)
 # httpx logs every request at INFO; the app's own lines are what production needs.
 for _noisy in ("httpx", "httpcore"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)
