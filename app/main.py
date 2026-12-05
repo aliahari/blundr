@@ -24,6 +24,7 @@ from .routes import (
     analysis_router,
     auth_router,
     courses_router,
+    endgames_router,
     games_router,
     openings_router,
     repertoire_router,
@@ -178,6 +179,7 @@ app.include_router(openings_router, prefix="/api")
 app.include_router(courses_router, prefix="/api")
 app.include_router(training_router, prefix="/api")
 app.include_router(woodpecker_router, prefix="/api")
+app.include_router(endgames_router, prefix="/api")
 
 
 # Global exception handlers

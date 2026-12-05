@@ -21,6 +21,7 @@ from ..models.db_models import (
     User,
 )
 from ..models.schemas import (
+    EndgameMonthOut,
     RepertoireDepthPoint,
     StatsOverviewResponse,
     TacticRatePoint,
@@ -30,6 +31,7 @@ from ..models.schemas import (
     ThemeTrend,
     TimelinePoint,
 )
+from ..services.endgame_service import conversion_by_month
 from ..services.progress_service import (
     GameMoves,
     RepertoireGame,
@@ -364,3 +366,18 @@ async def repertoire_depth(
             games.append(RepertoireGame(played_at=played_at, counted=counted, left=left))
     points = left_by_week(games, first_week=first_week, weeks=weeks)
     return [RepertoireDepthPoint(**p) for p in points]
+
+
+@router.get("/endgames", response_model=list[EndgameMonthOut])
+async def endgame_conversion(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[EndgameMonthOut]:
+    """
+    Endgame conversion over the last 12 calendar months (user's timezone), oldest first
+    (specs/features/04-endgames/design.md D8): endgames reached expecting a win and how many
+    were won, expecting a draw and how many were held, and games that went worse on the clock.
+    Rates are % with one decimal, None under 2 games.
+    """
+    rows = await conversion_by_month(db, user, _utcnow_naive())
+    return [EndgameMonthOut(**row) for row in rows]

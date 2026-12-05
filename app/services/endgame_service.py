@@ -12,7 +12,9 @@ lock if the caller's session already held uncommitted writes. The caller commits
 
 import json
 import logging
+from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 
 import chess
 import chess.engine
@@ -20,7 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import settings
-from ..models.db_models import AnalyzedGame, Endgame
+from ..models.db_models import AnalyzedGame, Endgame, User
 from .endgame_outcome import (
     CLOCK_ENDINGS,
     RANK,
@@ -33,6 +35,7 @@ from .endgame_outcome import (
 )
 from .endgame_outcome import ending_type as ending_type_of
 from .game_phase import game_phase
+from .progress_service import last_months, month_of
 from .tablebase import MAX_PIECES, Tablebase
 from .tactics_service import MATE_CP, clamp_cp
 
@@ -128,6 +131,78 @@ def _stored_expected(game: AnalyzedGame, positions: list[dict], k: int) -> Resul
     """The expected result of the position after ply k from the stored (depth-12) eval."""
     cp = game.initial_eval_cp if k == 0 else positions[k - 1].get("eval_cp")
     return None if cp is None else expected_from_cp(cp)
+
+
+def expected_at_endgame(game: AnalyzedGame) -> Result | None:
+    """The expected result at the game's first endgame position from its stored eval (D8).
+
+    Cheap: no engine, no tablebase. None when the game never reaches an endgame, has no
+    moves or no eval there, the eval is in the gap, or the stored moves don't replay.
+    """
+    if not game.positions:
+        return None
+    positions = json.loads(game.positions)
+    try:
+        found = _first_endgame_ply(positions)
+    except (ValueError, KeyError, TypeError):
+        logger.warning(f"Game {game.id}: stored moves don't replay")
+        return None
+    return None if found is None else _stored_expected(game, positions, found[0])
+
+
+MIN_MONTH_GAMES = 2  # a month's rate needs at least this many games
+
+
+def _rate(part: int, whole: int) -> float | None:
+    return round(100 * part / whole, 1) if whole >= MIN_MONTH_GAMES else None
+
+
+async def conversion_by_month(
+    db: AsyncSession, user: User, now_utc: datetime, months: int = 12
+) -> list[dict]:
+    """Endgame conversion per calendar month (user's timezone), oldest first (D8).
+
+    A game counts in the month it was played when its first endgame position's stored eval
+    expects a win (`win_games`, `won` if won) or a draw (`draw_games`, `held` if drawn or won).
+    A game that ended worse than expected on the clock counts in `clock_losses` only.
+    """
+    month_keys = last_months(now_utc, user.timezone, months)
+    in_window = set(month_keys)
+    # A day of slack either side of the window's UTC bounds covers any timezone.
+    first = datetime.strptime(month_keys[0] + "-01", "%Y-%m-%d") - timedelta(days=1)
+    games = (await db.scalars(
+        select(AnalyzedGame).where(
+            AnalyzedGame.user_id == user.id,
+            AnalyzedGame.positions.is_not(None),
+            AnalyzedGame.played_at >= first,
+        )
+    )).all()
+    counts: dict[str, Counter] = {m: Counter() for m in month_keys}
+    for game in games:
+        month = month_of(game.played_at, user.timezone)
+        if month not in in_window:
+            continue
+        expected = expected_at_endgame(game)
+        if expected not in ("win", "draw"):
+            continue
+        actual = user_result(game.result, game.user_color)
+        c = counts[month]
+        if game.termination in CLOCK_ENDINGS and RANK[actual] < RANK[expected]:
+            c["clock_losses"] += 1
+        elif expected == "win":
+            c["win_games"] += 1
+            c["won"] += actual == "win"
+        else:
+            c["draw_games"] += 1
+            c["held"] += actual != "loss"
+    return [
+        {"month": m, "win_games": c["win_games"], "won": c["won"],
+         "win_rate": _rate(c["won"], c["win_games"]),
+         "draw_games": c["draw_games"], "held": c["held"],
+         "held_rate": _rate(c["held"], c["draw_games"]),
+         "clock_losses": c["clock_losses"]}
+        for m, c in counts.items()
+    ]
 
 
 async def _find(
