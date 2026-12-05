@@ -1,14 +1,30 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { EndgameItem, EndgameMonth } from '../types';
+import type { EndgameItem, EndgameMonth, EndgamePractice } from '../types';
 import * as api from '../services/api';
 import EndgamesPage from './EndgamesPage';
 
 vi.mock('../services/api', () => ({
   getEndgameStats: vi.fn(),
   getEndgames: vi.fn(),
+  getEndgamePractice: vi.fn(),
 }));
+
+// The board itself is tested in EndgamePlayer.test.tsx
+vi.mock('../components/EndgamePlayer', () => ({
+  default: ({ practice, onNext }: { practice: EndgamePractice; onNext: () => void }) => (
+    <div data-testid="endgame-player">
+      card {practice.card_id}
+      <button type="button" onClick={onNext}>Next</button>
+    </div>
+  ),
+}));
+
+const PRACTICE: EndgamePractice = {
+  card_id: 7, endgame_id: 3, fen_start: '4k3/8/8/8/8/8/8/R3K3 w - - 0 1', target: 'win',
+  player_color: 'white', played_at: '2026-11-12T10:00:00', opponent: 'alice', due_count: 2,
+};
 
 const month = (m: string, over: Partial<EndgameMonth> = {}): EndgameMonth => ({
   month: m, win_games: 0, won: 0, win_rate: null, draw_games: 0, held: 0, held_rate: null,
@@ -34,6 +50,7 @@ function renderPage() {
 beforeEach(() => {
   vi.mocked(api.getEndgameStats).mockResolvedValue(STATS);
   vi.mocked(api.getEndgames).mockResolvedValue(ITEMS);
+  vi.mocked(api.getEndgamePractice).mockReset().mockResolvedValue(null);
 });
 afterEach(cleanup);
 
@@ -74,5 +91,30 @@ describe('EndgamesPage', () => {
     expect(await screen.findByText('No missed endgames yet')).toBeTruthy();
     expect(screen.queryByText(/lost on time/)).toBeNull();
     expect(screen.queryByRole('listitem')).toBeNull();
+  });
+
+  it('trains the most urgent due endgame above the stats, then loads the next', async () => {
+    vi.mocked(api.getEndgamePractice)
+      .mockResolvedValueOnce(PRACTICE)
+      .mockResolvedValueOnce({ ...PRACTICE, card_id: 8, due_count: 1 });
+    renderPage();
+    const train = await screen.findByRole('region', { name: 'Train' });
+    expect(within(train).getByText('2 due')).toBeTruthy();
+    expect(within(train).getByTestId('endgame-player').textContent).toContain('card 7');
+    // Above the stats
+    const chart = await screen.findByText('Endgames converted');
+    expect(train.compareDocumentPosition(chart) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    within(train).getByRole('button', { name: 'Next' }).click();
+    expect(await within(train).findByText('1 due')).toBeTruthy();
+    expect(within(train).getByTestId('endgame-player').textContent).toContain('card 8');
+    expect(api.getEndgamePractice).toHaveBeenCalledTimes(2);
+  });
+
+  it('says when nothing is due', async () => {
+    renderPage();
+    const train = await screen.findByRole('region', { name: 'Train' });
+    expect(await within(train).findByText('Nothing due. Missed endgames come back here when due.')).toBeTruthy();
+    expect(screen.queryByTestId('endgame-player')).toBeNull();
   });
 });

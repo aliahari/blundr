@@ -1835,6 +1835,9 @@ body {
 .tactics-stats > .link-button { align-self: flex-start; }
 /* Endgames page (specs/features/04-endgames D8) */
 .endgames-page { display: flex; flex-direction: column; gap: 1rem; }
+.endgame-goal { font-size: 1rem; margin: 0 0 0.5rem; }
+.endgame-explanation h5 { font-size: 0.85rem; margin: 0.8rem 0 0.2rem; color: var(--text-secondary); }
+.endgame-explanation p { margin: 0; }
 .endgames-clock-note { color: var(--text-secondary); font-size: 0.8rem; margin: 0.4rem 0 0; }
 .endgame-group + .endgame-group { margin-top: 1rem; }
 .endgame-group h5 { font-size: 0.9rem; margin: 0 0 0.4rem; }
