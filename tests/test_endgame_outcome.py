@@ -37,6 +37,8 @@ def test_expected_from_cp(cp, expected):
     "category,expected",
     [
         ("win", "win"),
+        ("syzygy-win", "win"),
+        ("syzygy-loss", "loss"),
         ("cursed-win", "draw"),
         ("draw", "draw"),
         ("blessed-loss", "draw"),
@@ -57,6 +59,8 @@ def test_flip_tb():
     assert flip_tb("loss") == "win"
     assert flip_tb("maybe-win") == "maybe-loss"
     assert flip_tb("maybe-loss") == "maybe-win"
+    assert flip_tb("syzygy-win") == "syzygy-loss"
+    assert flip_tb("syzygy-loss") == "syzygy-win"
     assert flip_tb("draw") == "draw"
     assert flip_tb("unknown") == "unknown"
 
@@ -123,17 +127,17 @@ def _user_index(steps, n):
 
 def test_mistake_win_to_draw():
     steps = _steps([("win", "win"), ("win", "draw")])
-    assert find_mistake(steps) == _user_index(steps, 1)
+    assert find_mistake(steps) == (_user_index(steps, 1), "win")
 
 
 def test_mistake_slide_is_first_step():
     steps = _steps([("win", None), (None, "draw")])
-    assert find_mistake(steps) == _user_index(steps, 0)
+    assert find_mistake(steps) == (_user_index(steps, 0), "win")
 
 
 def test_mistake_recovery_then_loss():
     steps = _steps([("win", None), (None, "win"), ("win", "draw")])
-    assert find_mistake(steps) == _user_index(steps, 2)
+    assert find_mistake(steps) == (_user_index(steps, 2), "win")
 
 
 def test_mistake_never_settles_lower():
@@ -143,17 +147,34 @@ def test_mistake_never_settles_lower():
 
 def test_mistake_draw_target():
     steps = _steps([("draw", "loss")])
-    assert find_mistake(steps) == _user_index(steps, 0)
+    assert find_mistake(steps) == (_user_index(steps, 0), "draw")
     steps = _steps([(None, None), (None, "draw"), ("draw", "loss")])
-    assert find_mistake(steps) == _user_index(steps, 2)
+    assert find_mistake(steps) == (_user_index(steps, 2), "draw")
 
 
 def test_mistake_best_result_reached_later():
     steps = _steps([("draw", "draw"), ("draw", "win"), ("win", "draw")])
-    assert find_mistake(steps) == _user_index(steps, 2)
+    assert find_mistake(steps) == (_user_index(steps, 2), "win")
 
 
 def test_mistake_none_when_kept():
     steps = _steps([("win", "win"), ("win", "win")])
     assert find_mistake(steps) is None
     assert find_mistake([]) is None
+
+
+def test_mistake_target_is_best_over_window():
+    # The opponent's blunder turns a lost position won; the user later lets the win go.
+    steps = [(0, True, "draw", "loss"), (1, False, "loss", "win"), (2, True, "win", "draw")]
+    assert find_mistake(steps) == (2, "win")
+
+
+def test_mistake_not_blamed_for_opponent_drop():
+    # The result drops on the opponent's ply: the user's next move isn't the mistake.
+    steps = [(0, True, "win", "win"), (1, False, "win", "draw"), (2, True, "draw", "draw")]
+    assert find_mistake(steps) is None
+
+
+def test_mistake_carried_before_through_gap():
+    steps = [(0, True, "win", "win"), (1, False, "win", None), (2, True, None, "loss")]
+    assert find_mistake(steps) == (2, "win")

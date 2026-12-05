@@ -28,6 +28,8 @@ ENDING_LABELS: dict[str, str] = {
 # Tablebase categories (side to move) → expected result. "engine" = ask the engine instead.
 _TB_RESULTS: dict[str, Result | None | Literal["engine"]] = {
     "win": "win",
+    "syzygy-win": "win",
+    "syzygy-loss": "loss",
     "cursed-win": "draw",  # the 50-move rule decides it
     "draw": "draw",
     "blessed-loss": "draw",
@@ -44,6 +46,8 @@ _TB_FLIP = {
     "blessed-loss": "cursed-win",
     "maybe-win": "maybe-loss",
     "maybe-loss": "maybe-win",
+    "syzygy-win": "syzygy-loss",
+    "syzygy-loss": "syzygy-win",
 }
 
 
@@ -102,40 +106,61 @@ def ending_type(board: chess.Board) -> str:
 Step = tuple[int, bool, Result | None, Result | None]
 
 
-def find_mistake(steps: list[Step]) -> int | None:
-    """D3 step 5: the index in `steps` of the user move that let the best known result go.
+def find_mistake(steps: list[Step]) -> tuple[int, Result] | None:
+    """D3 step 5: (index in `steps` of the user move that let the target go, the target).
 
-    The target is the best result known before a user move (carried through gaps). A candidate is
-    a user move after which the position is no longer in the target class (gap or lower); it is
-    the mistake if the next known result is lower than the target, and dropped if the result
+    The target is the best result known (carried through gaps) before any user move in the
+    window; M0 is the first user move where it is reached. From M0 on, a candidate is a user move
+    made while the carried result is still the target (the user isn't blamed for a drop on the
+    opponent's ply) after which the position is no longer in the target class (gap or lower). It
+    is the mistake if the next known result is lower than the target, and dropped if the result
     comes back to the target (or better) first. Doesn't look at the game's result: the caller does.
     """
+    # Pass 1: the target and M0.
     carried: Result | None = None
-    target: Result | None = None
+    befores: list[Result | None] = []  # carried result before each step
+    for _ply, _is_user, before, after in steps:
+        if before is not None:
+            carried = before
+        befores.append(carried)
+        if after is not None:
+            carried = after
+    user_befores = [
+        (i, b) for i, (step, b) in enumerate(zip(steps, befores, strict=True)) if step[1] and b is not None
+    ]
+    if not user_befores:
+        return None
+    target: Result = max((b for _i, b in user_befores), key=RANK.__getitem__)
+    m0 = next(i for i, b in user_befores if b == target)
+
+    # Pass 2: candidates against the fixed target.
     candidate: int | None = None
 
     def settle(value: Result | None) -> bool:
         """Feed a known result to a pending candidate; True when it confirms the mistake."""
         nonlocal candidate
-        if value is None or candidate is None or target is None:
+        if value is None or candidate is None:
             return False
         if RANK[value] < RANK[target]:
             return True
         candidate = None  # back to the target: look for the next such move
         return False
 
-    for i, (_ply, is_user, before, after) in enumerate(steps):
-        if before is not None:
-            carried = before
+    for i in range(m0, len(steps)):
+        _ply, is_user, before, after = steps[i]
+        # A step's `before` is normally the previous step's `after`, but not always (the caller
+        # may re-evaluate a position, or a gap may end on either side), so both feed `settle`.
         if settle(before):
-            return candidate
-        if is_user and carried is not None:
-            if target is None or RANK[carried] > RANK[target]:
-                target = carried
-            if candidate is None and (after is None or RANK[after] < RANK[target]):
-                candidate = i
-        if after is not None:
-            carried = after
+            return candidate, target
+        carried_before = befores[i]
+        if (
+            is_user
+            and candidate is None
+            and carried_before is not None
+            and RANK[carried_before] >= RANK[target]
+            and (after is None or RANK[after] < RANK[target])
+        ):
+            candidate = i
         if settle(after):
-            return candidate
+            return candidate, target
     return None
