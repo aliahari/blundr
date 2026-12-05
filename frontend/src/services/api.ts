@@ -340,8 +340,16 @@ export const getLine = async (extraNew: number = 0, courseId?: number): Promise<
 };
 
 /** The next tactic to practise, or null when none is due (specs/features/03-tactics, D7). */
-export const getTacticPractice = async (extraNew: number = 0): Promise<TacticPractice | null> =>
-  authFetch<TacticPractice | null>(`/reviews/tactic${extraNew ? `?extra_new=${extraNew}` : ''}`);
+// `after`: the tactic just finished, so the next isn't from the same game moment
+export const getTacticPractice = async (
+  extraNew: number = 0, after?: number,
+): Promise<TacticPractice | null> => {
+  const params = new URLSearchParams();
+  if (extraNew) params.set('extra_new', String(extraNew));
+  if (after !== undefined) params.set('after', String(after));
+  const query = params.toString();
+  return authFetch<TacticPractice | null>(`/reviews/tactic${query ? `?${query}` : ''}`);
+};
 
 // --- Woodpecker drills (specs/features/03-tactics/woodpecker.md) ---
 

@@ -17,14 +17,16 @@ export default function TacticsPractice() {
   const [extraNew, setExtraNew] = useState(0);
   const [tacticsDone, setTacticsDone] = useState(0);
   const request = useRef(0); // only the latest load's response is used
+  const lastShown = useRef<number | undefined>(undefined); // spacing: the tactic just shown
 
   const load = useCallback(async (extra: number) => {
     const mine = ++request.current;
     setLoading(true);
     setError(null);
     try {
-      const next = await getTacticPractice(extra);
+      const next = await getTacticPractice(extra, lastShown.current);
       if (mine !== request.current) return;
+      if (next) lastShown.current = next.tactic_id;
       setTactic(next);
       setLoaded((n) => n + 1);
       if (!next) {
