@@ -18,11 +18,20 @@ from datetime import datetime, timedelta
 
 import chess
 import chess.engine
-from sqlalchemy import select
+from sqlalchemy import delete, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from ..config import settings
-from ..models.db_models import AnalyzedGame, Endgame, User
+from ..models.db_models import (
+    AnalyzedGame,
+    Endgame,
+    ReviewCard,
+    ReviewLog,
+    Tactic,
+    User,
+    new_review_card,
+)
 from .endgame_outcome import (
     CLOCK_ENDINGS,
     RANK,
@@ -46,6 +55,28 @@ logger = logging.getLogger(__name__)
 ENDGAME_DETECTOR_VERSION = 1
 
 LINE_PLIES = 10  # moves kept after the better move
+
+# An item's card type by its target (R6)
+CARD_TYPES = {"win": "convert", "draw": "hold"}
+
+
+def in_tactics(game_id, ply):
+    """EXISTS clause: a missed or allowed tactic with a named theme on this move (R6.1, D10).
+
+    Such an item gets no endgame card: the tactics trainer already drills it. Takes values or
+    columns (`Endgame.game_id`, `Endgame.ply`, correlated)."""
+    return exists().where(
+        Tactic.game_id == game_id,
+        Tactic.ply == ply,
+        Tactic.outcome.in_(("missed", "allowed")),
+        func.json_array_length(Tactic.themes) > 0,
+    )
+
+
+def new_endgame_card(row: Endgame) -> ReviewCard:
+    """The item's one card (D10): kind "endgame", "convert" or "hold", step 0."""
+    return new_review_card(user_id=row.user_id, kind="endgame",
+                           card_type=CARD_TYPES[row.target], endgame_id=row.id)
 
 
 @dataclass
@@ -297,12 +328,18 @@ async def check_game(
         return None
     values = await _find(db, engine, tb, game)
 
-    row = await db.scalar(select(Endgame).where(Endgame.game_id == game.id))
+    row = await db.scalar(
+        select(Endgame).where(Endgame.game_id == game.id).options(selectinload(Endgame.cards))
+    )
     if values is None:
         if row is not None:
+            # The card goes with the row (cascade); its history first
+            card_ids = [card.id for card in row.cards]
+            if card_ids:
+                await db.execute(delete(ReviewLog).where(ReviewLog.card_id.in_(card_ids)))
             await db.delete(row)
     elif row is None:
-        row = Endgame(user_id=game.user_id, game_id=game.id,
+        row = Endgame(user_id=game.user_id, game_id=game.id, cards=[],
                       detector_version=ENDGAME_DETECTOR_VERSION, **values)
         db.add(row)
     else:
@@ -314,4 +351,18 @@ async def check_game(
         row.detector_version = ENDGAME_DETECTOR_VERSION
     game.endgames_version = ENDGAME_DETECTOR_VERSION
     await db.flush()
+    if values is not None:
+        await _keep_card(db, row)
     return None if values is None else row
+
+
+async def _keep_card(db: AsyncSession, row: Endgame) -> None:
+    """The row's card follows its target, in place (same id, FSRS state and logs); a row
+    without one gets it unless a themed tactic drills the same move (R6.1). A card already
+    made is never removed for a later tactic."""
+    if row.cards:
+        for card in row.cards:
+            card.card_type = CARD_TYPES[row.target]
+    elif not await db.scalar(select(in_tactics(row.game_id, row.ply))):
+        row.cards.append(new_endgame_card(row))
+    await db.flush()

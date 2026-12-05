@@ -20,11 +20,11 @@ const STATS: EndgameMonth[] = [
 ];
 const ITEMS: EndgameItem[] = [
   { id: 2, played_at: '2026-12-03T18:00:00', ending_type: 'rook', ending_label: 'Rook',
-    target: 'win', actual: 'loss', explained: true },
+    target: 'win', actual: 'loss', explained: true, in_tactics: true },
   { id: 1, played_at: '2026-11-20T10:00:00', ending_type: 'pawn', ending_label: 'King and pawn',
-    target: 'draw', actual: 'loss', explained: false },
+    target: 'draw', actual: 'loss', explained: false, in_tactics: false },
   { id: 0, played_at: '2026-11-02T10:00:00', ending_type: 'rook', ending_label: 'Rook',
-    target: 'win', actual: 'draw', explained: false },
+    target: 'win', actual: 'draw', explained: false, in_tactics: false },
 ];
 
 function renderPage() {
@@ -56,6 +56,15 @@ describe('EndgamesPage', () => {
     const pawn = screen.getByRole('region', { name: 'King and pawn' });
     expect(within(pawn).getByText('Draw → Loss')).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/blunder/i);
+  });
+
+  it('marks items the tactics trainer already drills', async () => {
+    renderPage();
+    const rook = await screen.findByRole('region', { name: 'Rook' });
+    const [dup, plain] = within(rook).getAllByRole('listitem');
+    expect(within(dup).getByText('Trained in Tactics')).toBeTruthy();
+    expect(within(plain).queryByText('Trained in Tactics')).toBeNull();
+    expect(screen.getAllByText('Trained in Tactics')).toHaveLength(1);
   });
 
   it('shows the empty state and no clock note without items or clock losses', async () => {

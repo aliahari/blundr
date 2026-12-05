@@ -65,6 +65,7 @@ CARD_LOADS = (
     selectinload(ReviewCard.repertoire_move),
     selectinload(ReviewCard.repertoire_deviation),
     selectinload(ReviewCard.tactic),
+    selectinload(ReviewCard.endgame),
 )
 
 

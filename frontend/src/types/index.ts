@@ -584,4 +584,6 @@ export interface EndgameItem {
   target: 'win' | 'draw';
   actual: 'draw' | 'loss';
   explained: boolean;
+  /** A themed tactic drills the same move: no endgame card (R6.1). */
+  in_tactics: boolean;
 }

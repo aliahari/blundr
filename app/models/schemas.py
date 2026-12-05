@@ -316,11 +316,11 @@ class BestReplyResponse(BaseModel):
 class ReviewCardResponse(BaseModel):
     """A due review card with the payload for its kind of training item."""
     card_id: int
-    # "tactic" | "opening" | "deviation"; "blunder": old cards no tactic has taken.
-    # A tactic card carries no payload here: GET /reviews/tactic serves it.
+    # "tactic" | "opening" | "deviation" | "endgame"; "blunder": old cards no tactic has taken.
+    # Tactic and endgame cards carry no payload here: their own routes serve them.
     kind: str
     # tactic: "find" | "spot" | "avoid"; opening: "play"; deviation: "punish";
-    # blunder: "avoid" | "punish"
+    # endgame: "convert" | "hold"; blunder: "avoid" | "punish"
     card_type: str
     step: int  # which move of the item's line (tactic find/spot cards: one per winner move)
     due_at: str
@@ -545,6 +545,7 @@ class EndgameItemOut(BaseModel):
     target: str  # "win" | "draw"
     actual: str  # "draw" | "loss"
     explained: bool
+    in_tactics: bool  # a themed tactic drills the same move: no endgame card (R6.1)
 
 
 # --- Woodpecker drills (specs/features/03-tactics/woodpecker.md) ------------

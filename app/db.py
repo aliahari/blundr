@@ -139,6 +139,10 @@ async def create_tables() -> None:
             ("fsrs_step", "INTEGER"),
         ])
         await conn.run_sync(_backfill_fsrs_state)
+        # Endgame cards (specs/features/04-endgames, D4)
+        await _add_missing_columns(conn, "review_cards", [
+            ("endgame_id", "INTEGER REFERENCES endgames (id)"),
+        ])
         # Opening courses' drill (specs/features/02-openings/opening-course.md,
         # "Two clean runs before the next variation")
         # The prompt version a batch was sent with (results are stamped with it)
@@ -179,6 +183,7 @@ async def create_tables() -> None:
         from .models.db_models import ReviewCard
         for index in ReviewCard.__table__.indexes:
             await conn.run_sync(lambda sync_conn, i=index: i.create(sync_conn, checkfirst=True))
+        await conn.run_sync(_backfill_endgame_cards)
 
         # Sign in with Lichess replaces password accounts: the old accounts and
         # everything they own go (owner, 2026-11-27). Last, so the old schema
@@ -235,6 +240,31 @@ def _backfill_fsrs_state(conn) -> None:
             updates[start:start + _FSRS_BATCH],
         )
     logging.getLogger(__name__).info("FSRS state rebuilt for %d review cards", len(updates))
+
+
+def _backfill_endgame_cards(conn) -> None:
+    """
+    Every missed endgame without a card gets its one card (specs/features/04-endgames, D10),
+    unless a themed tactic drills the same move (R6.1). Rows that have a card are left
+    alone, so a second run changes nothing.
+    """
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from .models.db_models import Endgame
+    from .services.endgame_service import in_tactics, new_endgame_card
+
+    session = Session(bind=conn)
+    try:
+        rows = session.scalars(select(Endgame).where(
+            ~Endgame.cards.any(), ~in_tactics(Endgame.game_id, Endgame.ply)
+        )).all()
+        session.add_all([new_endgame_card(row) for row in rows])
+        session.flush()
+    finally:
+        session.close()
+    if rows:
+        logging.getLogger(__name__).info("Endgame cards made for %d items", len(rows))
 
 
 def _backfill_course_ids(conn) -> None:

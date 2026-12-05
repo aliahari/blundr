@@ -91,6 +91,7 @@ export default function EndgamesPage() {
                     <li key={item.id}>
                       <span>{playedOn(item.played_at)}</span>
                       <span>{RESULT[item.target]} → {RESULT[item.actual]}</span>
+                      {item.in_tactics && <span className="muted">Trained in Tactics</span>}
                     </li>
                   ))}
                 </ul>
