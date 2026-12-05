@@ -216,6 +216,17 @@ describe('EndgamePlayer', () => {
     expect(screen.getByText(/You played/)).toBeTruthy();
   });
 
+  it('says a convert run ran out of moves without blaming a move', async () => {
+    vi.mocked(api.postEndgameMove).mockResolvedValue({ status: 'failed', reply_uci: null, slipped: null });
+    render(<EndgamePlayer practice={practice()} onNext={() => {}} />);
+    drop('a1', 'a2');
+    expect(await screen.findByText('Not clearly winning after 10 moves')).toBeTruthy();
+    expect(screen.queryByText('Slipped')).toBeNull();
+    expect(screen.queryByText(/You played/)).toBeNull();
+    expect(board.customArrows).toHaveLength(0);
+    expect(vi.mocked(api.answerCard)).toHaveBeenCalledWith(7, false);
+  });
+
   it('calls onNext from Next', async () => {
     vi.mocked(api.postEndgameMove).mockResolvedValue(FAILED);
     const onNext = vi.fn();

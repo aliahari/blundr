@@ -602,7 +602,8 @@ export interface EndgamePractice {
   due_count: number;
 }
 
-/** Where a failed run slipped: `ply` is the 1-based index of the slipping move in the run. */
+/** Where a failed run slipped: `ply` is the 1-based index of the slipping move in the run.
+ *  Null on a convert run that ran out of moves still not clearly winning. */
 export interface EndgameSlip {
   ply: number;
   played_uci: string;

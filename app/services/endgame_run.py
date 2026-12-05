@@ -5,8 +5,8 @@ The server keeps no run state: every request carries all the moves since the ite
 `fen_start` (the player's last included), replayed here. After the player's move the position
 is classified (D1: the tablebase at ≤ 7 pieces, else one play-engine search, the same search
 that picks the reply). The run fails only in a definite class below the target (the gap never
-fails mid-run); after ENDGAME_SECURE_MOVES player moves it is secured in the target class or
-better and failed otherwise; else the opponent replies, and a reply that ends the game is
+fails mid-run); after ENDGAME_SECURE_MOVES player moves a convert card is secured only when
+still clearly winning (the gap fails it, with no slip), a hold card unless lost; else the opponent replies, and a reply that ends the game is
 judged like the player's move.
 
 Games end on checkmate, stalemate, insufficient material, the automatic 75-move / fivefold
@@ -120,9 +120,12 @@ async def step(
     if result is not None and RANK[result] < RANK[target]:
         return await failed()
     if player_moves >= settings.ENDGAME_SECURE_MOVES:
-        if result is not None and RANK[result] >= RANK[target]:
-            return EndgameMoveOut(status="secured")
-        return await failed()  # still in the gap after the last move: not kept
+        # A definite worse class already failed above. The gap after the last move fails a
+        # convert card (still winning but not clearly, owner) with no slip to show: no single
+        # move lost it. It never fails a hold card (owner, 2026-12-05): only a loss does.
+        if result is None and target == "win":
+            return EndgameMoveOut(status="failed")
+        return EndgameMoveOut(status="secured")
 
     if reply is None:  # the tablebase listed no move and the engine gave none
         raise RuntimeError("no reply for a position that isn't over")

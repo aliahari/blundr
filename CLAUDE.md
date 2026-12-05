@@ -208,7 +208,8 @@ first touches it. Don't add a second module-level `TestClient`.
   - `services/endgame_run.py` — `step()` behind `POST /endgames/{id}/move` `{moves}` (every move
     since `fen_start`, at most 2 × `ENDGAME_SECURE_MOVES`; no run state on the server): fails
     only in a definite class below the target, secured on a game end at the target or after
-    `ENDGAME_SECURE_MOVES` (10) moves in its class (the gap then fails), else the tablebase's or
+    `ENDGAME_SECURE_MOVES` (10) moves (convert: still in the win class, the gap fails with no
+    slip; hold: unless lost), else the tablebase's or
     engine's reply. `GET /reviews/endgame` serves the most urgent card without type or
     explanation; `GET /endgames/{id}/reveal` gives them after the graded run.
   - Frontend: `/endgames` is `pages/EndgamesPage.tsx` (Train: due count and
@@ -401,6 +402,10 @@ of a week-long session's usage was re-reading its own history). So:
 ## Project log
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
+
+- **2026-12-05 · Hold runs judged at 10 moves (PR pending).** A hold card failed on a drawn
+  position read just past -100 at the limit, blaming the best move. Now the gap never fails a
+  hold; a convert run failing at the limit has `slipped: null` and blames no move.
 
 - **2026-12-05 · Play missed endgames out (Phase 4 F2, PR pending).** Schema change: back up the
   production DB before deploy. A card keeps its FSRS state when re-detection moves its ply or target;
