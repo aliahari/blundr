@@ -151,6 +151,11 @@ class Settings(BaseSettings):
     ENDGAME_WIN_CP: int = 300  # expected win at or above this (user's side)
     ENDGAME_DRAW_CP: int = 100  # expected draw within ± this
     ENDGAME_DEPTH: int = 20  # engine depth for positions in an endgame window
+    # Play it out (F2, D9): the engine the player plays against, and how many
+    # moves the target must be kept for the run to count as converted / held
+    ENDGAME_PLAY_DEPTH: int = 18
+    ENDGAME_PLAY_MS: int = 1500  # time cap per engine move
+    ENDGAME_SECURE_MOVES: int = 10
     TABLEBASE_URL: str = "https://tablebase.lichess.ovh"
 
     # Master move statistics built from the 40H database (repertoire graph).

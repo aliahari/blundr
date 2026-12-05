@@ -69,6 +69,9 @@ services:
       ENDGAME_WIN_CP: ${ENDGAME_WIN_CP:-300}
       ENDGAME_DRAW_CP: ${ENDGAME_DRAW_CP:-100}
       ENDGAME_DEPTH: ${ENDGAME_DEPTH:-20}
+      ENDGAME_PLAY_DEPTH: ${ENDGAME_PLAY_DEPTH:-18}
+      ENDGAME_PLAY_MS: ${ENDGAME_PLAY_MS:-1500}
+      ENDGAME_SECURE_MOVES: ${ENDGAME_SECURE_MOVES:-10}
       TABLEBASE_URL: ${TABLEBASE_URL:-https://tablebase.lichess.ovh}
       # Master move statistics (repertoire graph). Empty = beside blundr.db.
       MASTERS_DB_PATH: ${MASTERS_DB_PATH:-}
