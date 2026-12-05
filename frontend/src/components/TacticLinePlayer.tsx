@@ -2,8 +2,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
 import { answerCard, postTrainingRun } from '../services/api';
-import type { TacticCardType, TacticHistory, TacticMove, TacticPractice } from '../types';
+import type { TacticCardType, TacticMove, TacticPractice } from '../types';
 import BoardWithPanel from './BoardWithPanel';
+import TacticHistoryStrip from './TacticHistoryStrip';
 import { IconArrowRight } from './icons';
 import { useClickToMove } from '../utils/clickToMove';
 import { promotionFor } from '../utils/promotion';
@@ -99,21 +100,6 @@ export function formatGameDate(playedAt: string): string {
   return utc(playedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-/** "Before today: reviewed 4 times · 9 of 12 moves right · last wrong 2 Dec"
- * (specs/features/03-tactics/progress-stats.md D4). */
-export function historyLine(h: TacticHistory): string {
-  if (h.answers === 0) return "First time you've seen this one.";
-  const parts = [
-    `Before today: reviewed ${h.times} time${h.times === 1 ? '' : 's'}`,
-    `${h.right} of ${h.answers} move${h.answers === 1 ? '' : 's'} right`,
-  ];
-  if (h.last_wrong_at) {
-    const day = utc(h.last_wrong_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-    parts.push(`last wrong ${day}`);
-  }
-  return parts.join(' · ');
-}
-
 function isAsked(move: TacticMove, mode: Props['mode']): boolean {
   if (move.by !== 'trainee') return false;
   return mode === 'drill' || (move.graded && move.card_id !== null);
@@ -128,6 +114,8 @@ export default function TacticLinePlayer({ practice: t, mode, onFinished, onNext
   const [missed, setMissed] = useState(0); // asked moves answered wrong
   const [result, setResult] = useState<DrillResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [graded, setGraded] = useState({ right: 0, answers: 0 }); // this run's graded answers
+  const [nextDue, setNextDue] = useState<string | null>(null); // latest due_at they returned
   const clickToMove = useClickToMove();
   const timer = useRef<number | undefined>(undefined);
   const clockStart = useRef<number | null>(null);
@@ -171,7 +159,12 @@ export default function TacticLinePlayer({ practice: t, mode, onFinished, onNext
 
   /** Sends a due move's answer as soon as it is played (review only). */
   const save = (cardId: number, correct: boolean) => {
-    answerCard(cardId, correct).catch(() => setError("Couldn't save that result. Check your connection."));
+    setGraded((g) => ({ right: g.right + (correct ? 1 : 0), answers: g.answers + 1 }));
+    answerCard(cardId, correct)
+      .then((card) => {
+        if (card?.due_at) setNextDue((d) => (d && d > card.due_at ? d : card.due_at));
+      })
+      .catch(() => setError("Couldn't save that result. Check your connection."));
   };
 
   const onPieceDrop = (from: string, to: string, piece: string): boolean => {
@@ -297,14 +290,28 @@ export default function TacticLinePlayer({ practice: t, mode, onFinished, onNext
                 <div className="theme-chips" aria-label="Themes">
                   {themes.map((label) => <span key={label} className="theme-chip">{label}</span>)}
                 </div>
-                <p className="tactic-explanation">{gameNote(t)}{t.explanation ? ` ${asSentence(t.explanation)}` : ''}</p>
+                {t.ai_explanation ? (
+                  <dl className="tactic-explanation tactic-ai">
+                    <dt>{t.card_type === 'spot' ? 'Their winning move' : 'The best move'}</dt>
+                    <dd>{t.ai_explanation.best_move}</dd>
+                    <dt>Your move in the game</dt>
+                    <dd>{t.ai_explanation.your_move}</dd>
+                  </dl>
+                ) : (
+                  <p className="tactic-explanation">{gameNote(t)}{t.explanation ? ` ${asSentence(t.explanation)}` : ''}</p>
+                )}
                 <p className="tactic-game">
                   <a href={`https://lichess.org/${t.lichess_game_id}`} target="_blank" rel="noopener noreferrer">
                     Your game vs {t.opponent} · {formatGameDate(t.played_at)} · move {t.move_number}
                   </a>
                 </p>
                 {mode === 'review' && t.history && (
-                  <p className="tactic-history muted">{historyLine(t.history)}</p>
+                  <TacticHistoryStrip
+                    history={t.history}
+                    today={missed === 0 ? 'right' : 'wrong'}
+                    graded={graded}
+                    nextDue={nextDue}
+                  />
                 )}
                 <div className="review-grades">
                   <button type="button" className="btn btn-primary" onClick={onNext}>

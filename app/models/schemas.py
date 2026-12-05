@@ -472,6 +472,13 @@ class TacticMove(BaseModel):
     accepted: list[str] | None  # UCIs accepted on a trainee move (None for the other side)
 
 
+class TacticHistoryDay(BaseModel):
+    """One local day with answers on a tactic's cards (tactics-polish.md, H)."""
+    date: str  # YYYY-MM-DD in the user's timezone
+    right: int
+    wrong: int
+
+
 class TacticHistory(BaseModel):
     """The tactic's review history before this review (progress-stats D4): answers on any
     of its cards."""
@@ -479,6 +486,13 @@ class TacticHistory(BaseModel):
     answers: int
     right: int  # answers graded good (or the legacy easy)
     last_wrong_at: str | None  # ISO time of the latest wrong answer
+    days: list[TacticHistoryDay] = []  # oldest first, the last HISTORY_DAYS
+
+
+class TacticAiExplanation(BaseModel):
+    """Claude's explanation of a tactic (tactics-polish.md, E), shown after solving."""
+    best_move: str  # why the puzzle's solution works
+    your_move: str  # what was wrong with the move played in the game
 
 
 class TacticPractice(BaseModel):
@@ -496,6 +510,7 @@ class TacticPractice(BaseModel):
     opponent: str
     played_at: str
     history: TacticHistory | None = None  # review queue only; None in Woodpecker
+    ai_explanation: TacticAiExplanation | None = None  # None until Claude wrote one
 
 
 class ThemeStat(BaseModel):

@@ -394,7 +394,8 @@ def test_history_of_a_never_reviewed_tactic():
     _card(uid, tid, "find", 0)
     body = _tactic_review(h)
     assert body["tactic_id"] == tid
-    assert body["history"] == {"times": 0, "answers": 0, "right": 0, "last_wrong_at": None}
+    assert body["history"] == {"times": 0, "answers": 0, "right": 0, "last_wrong_at": None,
+                               "days": []}
 
 
 def test_history_counts_every_card_of_the_tactic_only():
@@ -413,7 +414,10 @@ def test_history_counts_every_card_of_the_tactic_only():
     body = _tactic_review(h)
     assert body["tactic_id"] == tid
     assert body["history"] == {"times": 3, "answers": 4, "right": 2,
-                               "last_wrong_at": "2026-11-12T18:00:00"}
+                               "last_wrong_at": "2026-11-12T18:00:00", "days": [
+                                   {"date": "2026-11-01", "right": 1, "wrong": 1},
+                                   {"date": "2026-11-10", "right": 1, "wrong": 0},
+                                   {"date": "2026-11-12", "right": 0, "wrong": 1}]}
 
 
 def test_history_days_in_the_users_timezone():
@@ -425,5 +429,91 @@ def test_history_days_in_the_users_timezone():
     _log(uid, c0, "good", "2026-11-01 23:30:00")
     assert _tactic_review(h)["history"]["times"] == 1
     _set("UPDATE users SET timezone = 'Europe/Zurich' WHERE id = ?", (uid,))
-    assert _tactic_review(h)["history"]["times"] == 2
+    history = _tactic_review(h)["history"]
+    assert history["times"] == 2
+    assert history["days"] == [{"date": "2026-11-01", "right": 1, "wrong": 0},
+                               {"date": "2026-11-02", "right": 1, "wrong": 0}]
 
+
+def test_history_days_two_days_three_answers_and_only_the_last_20():
+    h, uid = _user("tac_hist_days")
+    tid = _tactic(uid, _game(uid, "tachist3"), "missed", line=FIND_LINE)
+    c0 = _card(uid, tid, "find", 0, reviewed=True)
+    _log(uid, c0, "good", "2026-11-03 09:00:00")
+    _log(uid, c0, "again", "2026-11-03 09:01:00")
+    _log(uid, c0, "good", "2026-11-05 09:00:00")
+    assert _tactic_review(h)["history"]["days"] == [
+        {"date": "2026-11-03", "right": 1, "wrong": 1},
+        {"date": "2026-11-05", "right": 1, "wrong": 0}]
+    for day in range(1, 26):
+        _log(uid, c0, "good", f"2026-10-{day:02d} 09:00:00")
+    days = _tactic_review(h)["history"]["days"]
+    assert len(days) == 20
+    assert days[-1]["date"] == "2026-11-05"
+
+
+
+# --- Spacing: never two puzzles from the same game moment back to back --------
+# (specs/features/03-tactics/tactics-polish.md, S)
+
+def _spacing_setup(name: str, *, other_game: bool = True):
+    h, uid = _user(name)
+    game = _game(uid, f"{name}1")
+    t20 = _tactic(uid, game, "missed", ply=20, line=FIND_LINE)
+    t21 = _tactic(uid, game, "allowed", ply=21, line=SPOT_LINE)
+    _card(uid, t20, "find", 0, due="2026-01-01 00:00:00", reviewed=True)
+    _card(uid, t21, "spot", 0, due="2026-01-02 00:00:00", reviewed=True)
+    other = None
+    if other_game:
+        other = _tactic(uid, _game(uid, f"{name}2"), "missed", ply=20, line=FIND_LINE)
+        _card(uid, other, "find", 0, due="2026-01-03 00:00:00", reviewed=True)
+    return h, uid, t20, t21, other
+
+
+def test_spacing_skips_the_same_game_moment():
+    h, _, t20, _, other = _spacing_setup("tac_space_a")
+    assert _tactic_review(h, after=t20)["tactic_id"] == other
+
+
+def test_spacing_serves_a_close_tactic_when_nothing_else_is_due():
+    h, _, t20, _, _ = _spacing_setup("tac_space_b", other_game=False)
+    assert _tactic_review(h, after=t20)["tactic_id"] == t20
+
+
+def test_spacing_without_after_is_unchanged():
+    h, _, t20, _, _ = _spacing_setup("tac_space_c")
+    assert _tactic_review(h)["tactic_id"] == t20
+
+
+def test_spacing_ignores_another_users_tactic():
+    h, _, t20, _, _ = _spacing_setup("tac_space_d")
+    _, _, foreign, _, _ = _spacing_setup("tac_space_d_other", other_game=False)
+    assert _tactic_review(h, after=foreign)["tactic_id"] == t20
+    assert _tactic_review(h, after=999999)["tactic_id"] == t20
+
+
+# --- Claude's explanation in the payload (tactics-polish.md, E) -------------------
+
+def _explain(tid: int, best, yours, ai_detector_version=1):
+    _set("UPDATE tactics SET ai_best_move = ?, ai_your_move = ?, ai_model = 'm', ai_version = 1,"
+         " ai_detector_version = ? WHERE id = ?", (best, yours, ai_detector_version, tid))
+
+
+def test_ai_explanation_shown_when_written_for_this_detector_version():
+    h, uid = _user("tac_ai_shown")
+    tid = _tactic(uid, _game(uid, "tacai1"), "missed", line=FIND_LINE)
+    _card(uid, tid, "find", 0)
+    assert _tactic_review(h)["ai_explanation"] is None
+    _explain(tid, "Nc7+ forks king and rook.", "e3 let the knight's fork go.")
+    assert _tactic_review(h)["ai_explanation"] == {
+        "best_move": "Nc7+ forks king and rook.", "your_move": "e3 let the knight's fork go."}
+
+
+def test_ai_explanation_hidden_when_the_detector_moved_or_a_part_is_missing():
+    h, uid = _user("tac_ai_hidden")
+    tid = _tactic(uid, _game(uid, "tacai2"), "missed", line=FIND_LINE)
+    _card(uid, tid, "find", 0)
+    _explain(tid, "Best.", "Yours.", ai_detector_version=0)
+    assert _tactic_review(h)["ai_explanation"] is None
+    _explain(tid, "Best.", None)
+    assert _tactic_review(h)["ai_explanation"] is None

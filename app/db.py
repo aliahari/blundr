@@ -151,6 +151,14 @@ async def create_tables() -> None:
             # Opening or endgame batch (specs/features/04-endgames, D7)
             ("kind", "VARCHAR(10) DEFAULT 'opening' NOT NULL"),
         ])
+        # Claude's tactic explanations (specs/features/03-tactics/tactics-polish.md, E)
+        await _add_missing_columns(conn, "tactics", [
+            ("ai_best_move", "TEXT"),
+            ("ai_your_move", "TEXT"),
+            ("ai_model", "VARCHAR(50)"),
+            ("ai_version", "INTEGER"),
+            ("ai_detector_version", "INTEGER"),
+        ])
         # Daily rings (specs/features/app-structure/daily-rings.md)
         await _add_missing_columns(conn, "users", [
             ("goal_tactics", "INTEGER DEFAULT '10' NOT NULL"),

@@ -464,6 +464,13 @@ export interface TacticPractice {
   opponent: string;
   played_at: string; // naive UTC
   history?: TacticHistory | null; // review queue only; null in Woodpecker
+  ai_explanation?: TacticAiExplanation | null; // Claude's, shown after solving; null until written
+}
+
+/** Claude's explanation of a tactic, in two parts (tactics-polish.md, E). */
+export interface TacticAiExplanation {
+  best_move: string; // why the puzzle's solution works
+  your_move: string; // what was wrong with the move played in the game
 }
 
 /** The tactic's review history before this review (progress-stats D4). */
@@ -472,6 +479,13 @@ export interface TacticHistory {
   answers: number;
   right: number;
   last_wrong_at: string | null; // naive UTC ISO
+  days: TacticHistoryDay[]; // one per local day with answers, oldest first, the last 20
+}
+
+export interface TacticHistoryDay {
+  date: string; // YYYY-MM-DD, the user's timezone
+  right: number;
+  wrong: number;
 }
 
 // --- Woodpecker drills (specs/features/03-tactics/woodpecker.md) ---

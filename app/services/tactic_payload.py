@@ -3,17 +3,41 @@ The board payload of one tactic and card type (specs/features/03-tactics, D7), s
 review queue (`/reviews/tactic`, with the tactic's cards) and Woodpecker drills (no cards).
 """
 import json
+from datetime import date
 
 import chess
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models.db_models import AnalyzedGame, ReviewCard, ReviewLog, Tactic, User
-from ..models.schemas import TacticHistory, TacticMove, TacticPractice
+from ..models.schemas import (
+    TacticAiExplanation,
+    TacticHistory,
+    TacticHistoryDay,
+    TacticMove,
+    TacticPractice,
+)
 from .progress_service import local_date
 
 # Grades that count as a right answer ("easy" is from before right/wrong answers)
 RIGHT_GRADES = ("good", "easy")
+# The most days the history strip shows
+HISTORY_DAYS = 20
+# Tactics of one game this close (in plies) are the same game moment
+TACTIC_CLOSE_PLIES = 2
+
+# (tactic id, game id, ply): where a tactic happened
+Moment = tuple[int, int, int]
+
+
+def moment(tactic: Tactic) -> Moment:
+    return (tactic.id, tactic.game_id, tactic.ply)
+
+
+def same_moment(a: Moment, b: Moment) -> bool:
+    """Whether two tactics are from the same game moment: the same tactic, or the same
+    game within TACTIC_CLOSE_PLIES (specs/features/03-tactics/tactics-polish.md, S)."""
+    return a[0] == b[0] or (a[1] == b[1] and abs(a[2] - b[2]) <= TACTIC_CLOSE_PLIES)
 
 
 def push_legal(board: chess.Board, uci: str) -> None:
@@ -75,12 +99,28 @@ async def tactic_history(db: AsyncSession, user: User, tactic_id: int) -> Tactic
                ReviewCard.tactic_id == tactic_id)
     )).all()
     wrong = [at for grade, at in logs if grade == "again"]
+    by_day: dict[date, list[int]] = {}  # local day -> [right, wrong]
+    for grade, at in logs:
+        by_day.setdefault(local_date(at, user.timezone), [0, 0])[
+            0 if grade in RIGHT_GRADES else 1] += 1
+    days = [TacticHistoryDay(date=day.isoformat(), right=r, wrong=w)
+            for day, (r, w) in sorted(by_day.items())][-HISTORY_DAYS:]
     return TacticHistory(
-        times=len({local_date(at, user.timezone) for _, at in logs}),
+        times=len(by_day),
+        days=days,
         answers=len(logs),
         right=sum(1 for grade, _ in logs if grade in RIGHT_GRADES),
         last_wrong_at=max(wrong).isoformat() if wrong else None,
     )
+
+
+def ai_explanation(tactic: Tactic) -> TacticAiExplanation | None:
+    """Claude's explanation, when both parts exist and were written for the tactic as it
+    is now (one from an older detector version may not fit its move or line)."""
+    if (tactic.ai_best_move and tactic.ai_your_move
+            and tactic.ai_detector_version == tactic.detector_version):
+        return TacticAiExplanation(best_move=tactic.ai_best_move, your_move=tactic.ai_your_move)
+    return None
 
 
 async def tactic_payload(
@@ -103,4 +143,5 @@ async def tactic_payload(
         move_number=(tactic.ply + 1) // 2,
         opponent=game.black_name if user_color == "white" else game.white_name,
         played_at=game.played_at.isoformat(),
+        ai_explanation=ai_explanation(tactic),
     )

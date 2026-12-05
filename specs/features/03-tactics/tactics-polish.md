@@ -25,13 +25,13 @@ design questions ("just dive in"), so the calls below marked *(call)* are the pl
    in place of today's line. Until a tactic has one, today's line shows as before.
 2. **S: spacing.** The review queue never serves a puzzle right after one from the same game
    moment (the same tactic under another card type, or a tactic of the same game within 2 plies),
-   unless nothing else is due.
+   unless nothing else is due. Woodpecker's cycle order follows the same rule (added by the
+   owner, 2026-12-05): no two neighbours from the same game moment where the set allows it.
 3. **H: history.** The review history after solving becomes a small visual strip.
 
 ## Non-goals
 
 - No change to tactic detection, themes, cards or scheduling.
-- Woodpecker's cycle order isn't respaced (follow-up if it bothers the owner).
 - No direct (non-batch) Claude calls for tactics: waiting up to a day for a new tactic's
   explanation is fine.
 
@@ -112,6 +112,13 @@ that is close but due stays where it is; it simply comes later.
 
 `TacticsPractice.tsx` remembers the last tactic id it showed and passes it on every load after
 the first (`getTacticPractice(extraNew, after)`).
+
+**Woodpecker (S3):** `cycle_order()` still shuffles by (set, cycle); `respace()` then walks
+the shuffled list and, where an item is close to the one before it (same rule), swaps in the
+nearest later item that fits between its new neighbours. When no later item fits (a close
+pair at the end), the item moves back to the first earlier gap it fits, if taking it out
+leaves no new close pair; else the order stays. No new randomness, so a resumed cycle keeps
+its order. A set made only of close items keeps every item once.
 
 ## H: review history strip
 

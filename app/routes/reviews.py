@@ -44,7 +44,7 @@ from ..services.explanation_service import preferred_explanation
 from ..services.masters_service import MastersBook, is_theory
 from ..services.repertoire_service import line_to, reachable
 from ..services.srs_service import apply_answer
-from ..services.tactic_payload import tactic_history, tactic_payload
+from ..services.tactic_payload import moment, same_moment, tactic_history, tactic_payload
 from ..services.theory_line import out_of_theory_at
 from .analysis import blunder_to_response
 from .deps import get_current_user
@@ -632,11 +632,17 @@ async def _line_practice(
 
 # Tactics skipped in one request because their stored line or FEN can't be replayed
 TACTIC_MAX_BAD = 3
+# Due cards read to find one not from the same game moment as the last tactic
+TACTIC_SPACING_CANDIDATES = 20
+def _close(tactic: Tactic, previous: Tactic | None) -> bool:
+    """Whether `tactic` is from the same game moment as `previous` (none: never)."""
+    return previous is not None and same_moment(moment(tactic), moment(previous))
 
 
 @router.get("/tactic", response_model=TacticPractice | None)
 async def next_tactic(
     extra_new: int = Query(0, ge=0, le=100, description="New tactics past today's limit"),
+    after: int | None = Query(None, description="The tactic just finished (spacing)"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> TacticPractice | None:
@@ -646,13 +652,23 @@ async def next_tactic(
     trainee's moves, the due ones graded, the other side's replies played for them. None
     when no tactic card is due. A tactic whose stored line or FEN can't be replayed is
     logged and skipped (a few at most), so it doesn't block the queue.
+
+    With `after` (the tactic the client just finished), a tactic from the same game moment
+    (the same tactic, or its game within 2 plies) is served only when nothing
+    else is due (specs/features/03-tactics/tactics-polish.md, S).
     """
+    previous = await db.get(Tactic, after) if after is not None else None
+    if previous is not None and previous.user_id != user.id:
+        previous = None
     bad: frozenset[int] = frozenset()
     for _ in range(TACTIC_MAX_BAD + 1):
-        first = await _due_card_list(db, user, 1, ["tactic"], extra_new, bad)
-        if not first or first[0].tactic is None:
+        candidates = [c for c in await _due_card_list(
+            db, user, TACTIC_SPACING_CANDIDATES, ["tactic"], extra_new, bad,
+        ) if c.tactic is not None]
+        if not candidates:
             return None
-        tactic, card_type = first[0].tactic, first[0].card_type
+        pick = next((c for c in candidates if not _close(c.tactic, previous)), candidates[0])
+        tactic, card_type = pick.tactic, pick.card_type
         try:
             payload = await _tactic_practice(db, tactic, card_type)
         except (ValueError, AssertionError, KeyError) as exc:
