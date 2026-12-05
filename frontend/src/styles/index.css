@@ -1996,3 +1996,64 @@ a.link-button {
 .woodpecker-slowest { padding-left: 1.25rem; display: grid; gap: 0.25rem; }
 .woodpecker-slowest li span { margin-right: 0.75rem; }
 .tactic-history { font-size: 0.8rem; color: var(--text-secondary); margin-top: -0.35rem; }
+
+/* Analysis board (specs/features/analysis-board/design.md) */
+.analysis-modal {
+  width: 100%;
+  max-width: 960px;
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+}
+.analysis-board { display: flex; gap: 0.5rem; align-items: stretch; }
+.analysis-board .review-board { flex: 1; }
+.eval-bar {
+  flex: none;
+  width: 14px;
+  display: flex;
+  flex-direction: column-reverse;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: #3a3833;
+}
+.eval-bar-flipped { flex-direction: column; }
+.eval-bar-white { background: #f2efe8; transition: height 0.3s ease; }
+.analysis-panel { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+.analysis-head { display: flex; align-items: center; justify-content: space-between; }
+.analysis-head h4 { margin: 0; }
+.analysis-lines { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.analysis-line {
+  display: flex;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-light);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+  text-align: left;
+  cursor: pointer;
+}
+.analysis-line:hover { border-color: var(--text-secondary); }
+.analysis-score { flex: none; min-width: 3.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.analysis-pv { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.analysis-status { margin: 0; font-size: 0.8rem; }
+.analysis-moves { margin: 0; line-height: 1.8; overflow-wrap: anywhere; }
+.analysis-move-number { color: var(--text-secondary); margin-right: 0.2rem; }
+.analysis-move {
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  padding: 0 0.2rem;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.analysis-move:hover { background: var(--surface-light); }
+.analysis-move-current { background: var(--primary-dark); }
+.analysis-controls { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.analysis-engine-toggle { margin-left: auto; }
+.analysis-licence { margin: 0; font-size: 0.75rem; }
+.analysis-licence a { color: var(--text-secondary); }
+.analyse-row { display: flex; justify-content: flex-end; margin-top: 0.5rem; }

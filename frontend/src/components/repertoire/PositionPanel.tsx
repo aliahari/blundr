@@ -2,6 +2,7 @@ import { Chessboard } from 'react-chessboard';
 import type { Color, PositionPanel as Panel } from '../../types';
 import { evalText, GamesCell, pct } from './cells';
 import { numberedSan } from './layoutGraph';
+import AnalyseButton from '../AnalyseButton';
 
 const BOARD_LIGHT = '#e9dcc3';
 const BOARD_DARK = '#8b6b4a';
@@ -56,6 +57,9 @@ export default function PositionPanel({
           customDarkSquareStyle={{ backgroundColor: BOARD_DARK }}
           customArrows={arrows}
         />
+      </div>
+      <div className="analyse-row">
+        <AnalyseButton fen={panel.fen} orientation={color} />
       </div>
 
       {panel.user_to_move ? (

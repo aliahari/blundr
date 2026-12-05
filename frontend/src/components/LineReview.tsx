@@ -4,6 +4,7 @@ import { Chess } from 'chess.js';
 import { getDueCards, answerCard, reportExplanation, REVIEW_MORE_STEP } from '../services/api';
 import { ExplanationInfo, LineReviewCard, isLineCard } from '../types';
 import ExplanationPanel, { ExplanationParts } from './ExplanationPanel';
+import AnalyseButton from './AnalyseButton';
 import { useClickToMove } from '../utils/clickToMove';
 import { promotionFor } from '../utils/promotion';
 
@@ -371,6 +372,7 @@ function LineReview({ isOwner = false, kinds = LINE_KINDS }: { isOwner?: boolean
             )}
             <div className="review-grades">
               <button type="button" className="btn btn-primary" onClick={nextAfterRight}>Next</button>
+              <AnalyseButton fen={boardFen} orientation={view.color} />
             </div>
           </>
         )}
@@ -384,6 +386,7 @@ function LineReview({ isOwner = false, kinds = LINE_KINDS }: { isOwner?: boolean
             <div className="review-grades">
               <span className="auto-again-note">It comes back later in this session.</span>
               <button type="button" className="btn btn-primary" onClick={nextAfterMiss}>Next</button>
+              <AnalyseButton fen={boardFen} orientation={view.color} />
             </div>
           </>
         )}

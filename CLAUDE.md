@@ -343,6 +343,13 @@ as `Authorization: Bearer`). Chessboard UI (`TacticsPractice.tsx`, `OpeningPract
 `customSquareStyles` prop of its own (it would replace the selection; a test checks every board). `/tactics` is training
 only (`TacticsPractice`); its stats are `/stats/tactics`, reached from Home's tactics chart
 (`TacticRateChart`, shared by both). Every board's promotions go through `utils/promotion.ts` (modal dialog).
+Analysis board (specs/features/analysis-board/): `components/AnalyseButton.tsx` opens
+`AnalysisBoard.tsx` (modal; both sides move, one flat line of moves) at a board's position. A board
+shows the button only while no graded or drilled answer is pending (the spec's table). The engine
+runs in the browser: `utils/engine.ts`, one lazy Web Worker with Stockfish's single-threaded lite
+WebAssembly build, MultiPV 3 to depth 16, never the server engine. Its files are committed in
+`frontend/public/engine/` (GPL-3: `COPYING.txt` beside them, the board links to the source);
+update them with `scripts/copy-engine.mjs` and `ENGINE_VERSION`.
 
 **Config** (`app/config.py`): a single pydantic-settings `Settings` object read from `.env`.
 `CORS_ORIGINS` and `DEFAULT_GAME_TYPES` are comma-separated strings (not JSON arrays) via a custom
@@ -406,6 +413,12 @@ of a week-long session's usage was re-reading its own history). So:
 ## Project log
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
+
+- **2026-12-05 · Analysis board (PR pending).** An Analyse button on the endgame, line practice,
+  punish, course and repertoire boards opens a free board with Stockfish 19 (lite, single-threaded)
+  in the browser. No schema change. The engine files are committed (~1.9 MB), not installed: the
+  `stockfish` npm package is ~200 MB per `npm ci`. Follow-ups: the button on `TacticLinePlayer`
+  (A5, after the tactics polish PR), a variation tree, a Lichess analysis link.
 
 - **2026-12-05 · Hold runs judged at 10 moves (PR pending).** A hold card failed on a drawn
   position read just past -100 at the limit, blaming the best move. Now the gap never fails a

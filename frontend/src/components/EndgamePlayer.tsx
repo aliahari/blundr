@@ -6,6 +6,7 @@ import {
 } from '../services/api';
 import type { EndgameMoveResult, EndgamePractice, EndgameReveal } from '../types';
 import BoardWithPanel from './BoardWithPanel';
+import AnalyseButton from './AnalyseButton';
 import { IconArrowRight } from './icons';
 import { formatGameDate } from './TacticLinePlayer';
 import { useClickToMove } from '../utils/clickToMove';
@@ -252,6 +253,7 @@ export default function EndgamePlayer({ practice: p, onNext }: Props) {
                 )}
                 <div className="review-grades">
                   <button type="button" className="btn btn-secondary" onClick={playAgain}>Play again</button>
+                  <AnalyseButton fen={p.fen_start} orientation={p.player_color} />
                   <button type="button" className="btn btn-primary" onClick={next} disabled={leaving}>
                     <IconArrowRight size={16} /> Next
                   </button>

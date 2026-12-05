@@ -8,6 +8,7 @@ import type { CourseConflict, CourseOut, CourseStep } from '../../types';
 import BoardWithPanel from '../BoardWithPanel';
 import { ExplanationBox } from '../LineReview';
 import { TheirMove } from '../ExplanationPanel';
+import AnalyseButton from '../AnalyseButton';
 import ConflictDialog from './ConflictDialog';
 import { pct } from './cells';
 import { useClickToMove } from '../../utils/clickToMove';
@@ -335,6 +336,12 @@ export default function CourseView({ course, onExit, exitLabel }: {
         />
       </div>
       <MoveList sans={lineSans(line)} outOfTheoryAt={step?.out_of_theory_at ?? null} />
+      {/* Not during a drill run: the run's moves are asked (analysis-board design) */}
+      {!drilling && (
+        <div className="analyse-row">
+          <AnalyseButton fen={viewed ? viewed.fen : fen} orientation={course.color} />
+        </div>
+      )}
       {canBrowse && (
         <div className="course-nav">
           <button type="button" className="btn btn-secondary btn-sm" onClick={back}

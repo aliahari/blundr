@@ -8,6 +8,7 @@ import LineReview, { ExplanationBox, OwnerEdit } from './LineReview';
 import { TheirMove } from './ExplanationPanel';
 import { useClickToMove } from '../utils/clickToMove';
 import { promotionFor } from '../utils/promotion';
+import AnalyseButton from './AnalyseButton';
 import MoveList, { ALSO_GOOD_SQUARE, numbered, OutOfTheoryTag } from './MoveList';
 
 /**
@@ -316,6 +317,7 @@ export default function OpeningPractice({ isOwner, courseId, onEmpty, linesDue }
                     onClick={() => { setLinesDone((n) => n + 1); load(extraNew); }}>
                     Next line
                   </button>
+                  <AnalyseButton fen={fen} orientation={line.color} />
                 </div>
               </>
             )}
