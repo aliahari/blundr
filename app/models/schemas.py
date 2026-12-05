@@ -548,6 +548,24 @@ class EndgameItemOut(BaseModel):
     in_tactics: bool  # a themed tactic drills the same move: no endgame card (R6.1)
 
 
+class EndgameMoveIn(BaseModel):
+    """Every move of a run since the item's start, the player's last included (D9)."""
+    moves: list[str]  # UCI
+
+
+class SlipOut(BaseModel):
+    """Where a failed run slipped (R7.4)."""
+    ply: int  # the player's slipping move: its 1-based index in the run's moves
+    played_uci: str
+    better_uci: str | None  # the tablebase's or the engine's best before it
+
+
+class EndgameMoveOut(BaseModel):
+    status: Literal["playing", "secured", "failed"]
+    reply_uci: str | None = None  # the opponent's reply, when one was played
+    slipped: SlipOut | None = None  # only when failed
+
+
 # --- Woodpecker drills (specs/features/03-tactics/woodpecker.md) ------------
 
 
