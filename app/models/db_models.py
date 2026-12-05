@@ -612,6 +612,17 @@ class EngineLine(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class TablebaseCache(Base):
+    """Lichess tablebase answers (endgames, D5), kept forever: a tablebase
+    result never changes. Key: the FEN without its move counters."""
+
+    __tablename__ = "tablebase_cache"
+
+    fen: Mapped[str] = mapped_column(String(100), primary_key=True)
+    body: Mapped[str] = mapped_column(Text)  # the raw JSON response
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class AppMeta(Base):
     """Small key-value facts about the app's own data, e.g. which version of
     the opening dataset is loaded (opening_book)."""
