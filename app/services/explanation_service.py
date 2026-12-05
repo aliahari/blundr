@@ -689,14 +689,17 @@ async def explanation_worker(kick: asyncio.Event) -> None:
     if not settings.ANTHROPIC_API_KEY:
         logger.info("No ANTHROPIC_API_KEY: opening explanations are off")
         return
-    from .endgame_explanations import run_endgame_cycle  # it imports this module
+    from .endgame_explanations import run_endgame_cycle  # they import this module
+    from .tactic_explanations import run_tactic_cycle
 
     claude = claude_client()
     while True:
-        # Openings, then missed endgames (specs/features/04-endgames, D7): each its own
-        # batch kind, so one failing or waiting never holds the other back.
+        # Openings, missed endgames (specs/features/04-endgames, D7), then tactics
+        # (specs/features/03-tactics/tactics-polish.md, E): each its own batch kind, so
+        # one failing or waiting never holds another back.
         for name, cycle in (("Explanation", lambda: run_explanation_cycle(claude)),
-                            ("Endgame explanation", lambda: run_endgame_cycle(claude))):
+                            ("Endgame explanation", lambda: run_endgame_cycle(claude)),
+                            ("Tactic explanation", lambda: run_tactic_cycle(claude))):
             try:
                 summary = await cycle()
                 if any(summary.values()):
