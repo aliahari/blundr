@@ -29,6 +29,17 @@ the query with `URLSearchParams`), `frontend/src/components/TacticsPractice.tsx`
 shown `tactic_id` in a ref; pass it on `next` and `reviewMore`). Test in a new or existing
 vitest file: mock `getTacticPractice`, click Next, assert it was called with the previous id.
 
+## S3: Woodpecker cycle order respaced (added by the owner, 2026-12-05)
+
+Files: `app/services/tactic_payload.py` (`moment()`, `same_moment()`: the one closeness rule,
+also used by S1), `app/services/woodpecker_service.py` (`cycle_order(..., moments)`, pure
+`respace(order, moments)`, `_moments()` loads each item's tactic id, game id and ply in
+`next_item`), `tests/test_woodpecker_pure.py`.
+
+- Algorithm per the spec's "Woodpecker (S3)"; deterministic for the same (set, cycle).
+- Tests: (a) two close pairs, many sets and cycles: no close neighbours; (b) only close items:
+  every item once; (c) same inputs, same order; (d) existing Woodpecker tests pass unchanged.
+
 ## H1: history days (backend)
 
 Files: `app/models/schemas.py` (`TacticHistoryDay {date: str, right: int, wrong: int}`,
@@ -108,5 +119,5 @@ Files: `frontend/src/types.ts`, `frontend/src/components/TacticLinePlayer.tsx`,
 
 - CLAUDE.md: a line under Tactics for `tactic_explanations.py` (third batch kind) and the
   `after` parameter; project log entry (schema change, back up before deploy; first deploy
-  explains up to 500 tactics per cycle; follow-up: Woodpecker spacing).
+  explains up to 500 tactics per cycle; Woodpecker's cycle order is respaced too).
 - PR against `main` with auto-merge on (CLAUDE.md, Notes).

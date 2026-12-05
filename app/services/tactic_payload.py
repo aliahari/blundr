@@ -23,6 +23,21 @@ from .progress_service import local_date
 RIGHT_GRADES = ("good", "easy")
 # The most days the history strip shows
 HISTORY_DAYS = 20
+# Tactics of one game this close (in plies) are the same game moment
+TACTIC_CLOSE_PLIES = 2
+
+# (tactic id, game id, ply): where a tactic happened
+Moment = tuple[int, int, int]
+
+
+def moment(tactic: Tactic) -> Moment:
+    return (tactic.id, tactic.game_id, tactic.ply)
+
+
+def same_moment(a: Moment, b: Moment) -> bool:
+    """Whether two tactics are from the same game moment: the same tactic, or the same
+    game within TACTIC_CLOSE_PLIES (specs/features/03-tactics/tactics-polish.md, S)."""
+    return a[0] == b[0] or (a[1] == b[1] and abs(a[2] - b[2]) <= TACTIC_CLOSE_PLIES)
 
 
 def push_legal(board: chess.Board, uci: str) -> None:

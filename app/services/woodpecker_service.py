@@ -27,7 +27,7 @@ from ..models.db_models import (
 )
 from ..models.schemas import TacticPractice
 from .progress_service import month_of
-from .tactic_payload import tactic_payload
+from .tactic_payload import Moment, same_moment, tactic_payload
 
 logger = logging.getLogger(__name__)
 
@@ -42,11 +42,53 @@ class CycleStats:
     slowest: list[int] = field(default_factory=list)  # up to 5 item ids, slowest first
 
 
-def cycle_order(item_ids: list[int], set_id: int, cycle: int) -> list[int]:
-    """The cycle's shuffled order: fixed by (set, cycle), different each cycle."""
+def cycle_order(item_ids: list[int], set_id: int, cycle: int,
+                moments: dict[int, Moment] | None = None) -> list[int]:
+    """The cycle's shuffled order: fixed by (set, cycle), different each cycle. With
+    `moments` (item id -> its tactic's moment), respaced so no two neighbours are from
+    the same game moment where that can be done (tactics-polish.md, S3)."""
     order = sorted(item_ids)
     random.Random(f"{set_id}:{cycle}").shuffle(order)
-    return order
+    return respace(order, moments) if moments else order
+
+
+def respace(order: list[int], moments: dict[int, Moment]) -> list[int]:
+    """`order` with close neighbours (same_moment) moved apart, deterministically: walking
+    the list, an item close to the one before it swaps with the nearest later item that
+    fits between its new neighbours; when none does, the item moves back to the first
+    earlier gap it fits (if taking it out leaves no new close pair); else it stays."""
+    out = list(order)
+
+    def close(a: int, b: int) -> bool:
+        return a in moments and b in moments and same_moment(moments[a], moments[b])
+
+    def fits(item: int, left: int | None, right: int | None) -> bool:
+        return not (left is not None and close(item, left)) and not (
+            right is not None and close(item, right))
+
+    i = 1
+    while i < len(out):
+        if not close(out[i - 1], out[i]):
+            i += 1
+            continue
+        swapped = False
+        for j in range(i + 1, len(out)):
+            right = out[i] if j == i + 1 else out[i + 1]
+            if fits(out[j], out[i - 1], right):
+                out[i], out[j] = out[j], out[i]
+                swapped = True
+                break
+        if not swapped:
+            item = out[i]
+            after = out[i + 1] if i + 1 < len(out) else None
+            if after is None or not close(out[i - 1], after):
+                for k in range(i):  # the gap before out[k]
+                    if fits(item, out[k - 1] if k > 0 else None, out[k]):
+                        out.pop(i)
+                        out.insert(k, item)
+                        break
+        i += 1
+    return out
 
 
 def cycle_summary(attempts: list[tuple[int, bool, float]]) -> CycleStats:
@@ -210,6 +252,17 @@ async def cycle_complete(db: AsyncSession, wset: WoodpeckerSet) -> bool:
     return bool(items) and all(i.id in done for i in items)
 
 
+async def _moments(db: AsyncSession, items: dict[int, WoodpeckerItem]) -> dict[int, Moment]:
+    """Item id -> its tactic's (tactic id, game id, ply), for respacing the cycle order."""
+    tactic_ids = {i.tactic_id for i in items.values() if i.tactic_id is not None}
+    if not tactic_ids:
+        return {}
+    rows = {t_id: (t_id, game_id, ply) for t_id, game_id, ply in (await db.execute(
+        select(Tactic.id, Tactic.game_id, Tactic.ply).where(Tactic.id.in_(tactic_ids))
+    )).all()}
+    return {i.id: rows[i.tactic_id] for i in items.values() if i.tactic_id in rows}
+
+
 async def next_item(db: AsyncSession, wset: WoodpeckerSet) -> WoodpeckerItem | None:
     """The first live item in the cycle's order without an attempt this cycle; None when
     the cycle is complete or the set isn't active."""
@@ -217,7 +270,7 @@ async def next_item(db: AsyncSession, wset: WoodpeckerSet) -> WoodpeckerItem | N
         return None
     items = {i.id: i for i in await _live_items(db, wset)}
     done = {a.item_id for a in await _attempts(db, wset, wset.cycle)}
-    for item_id in cycle_order(list(items), wset.id, wset.cycle):
+    for item_id in cycle_order(list(items), wset.id, wset.cycle, await _moments(db, items)):
         if item_id not in done:
             return items[item_id]
     return None

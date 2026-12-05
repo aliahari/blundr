@@ -44,7 +44,7 @@ from ..services.explanation_service import preferred_explanation
 from ..services.masters_service import MastersBook, is_theory
 from ..services.repertoire_service import line_to, reachable
 from ..services.srs_service import apply_answer
-from ..services.tactic_payload import tactic_history, tactic_payload
+from ..services.tactic_payload import moment, same_moment, tactic_history, tactic_payload
 from ..services.theory_line import out_of_theory_at
 from .analysis import blunder_to_response
 from .deps import get_current_user
@@ -634,17 +634,9 @@ async def _line_practice(
 TACTIC_MAX_BAD = 3
 # Due cards read to find one not from the same game moment as the last tactic
 TACTIC_SPACING_CANDIDATES = 20
-# Tactics of one game this close (in plies) count as the same moment
-TACTIC_CLOSE_PLIES = 2
-
-
 def _close(tactic: Tactic, previous: Tactic | None) -> bool:
     """Whether `tactic` is from the same game moment as `previous` (none: never)."""
-    if previous is None:
-        return False
-    return tactic.id == previous.id or (
-        tactic.game_id == previous.game_id
-        and abs(tactic.ply - previous.ply) <= TACTIC_CLOSE_PLIES)
+    return previous is not None and same_moment(moment(tactic), moment(previous))
 
 
 @router.get("/tactic", response_model=TacticPractice | None)
@@ -662,7 +654,7 @@ async def next_tactic(
     logged and skipped (a few at most), so it doesn't block the queue.
 
     With `after` (the tactic the client just finished), a tactic from the same game moment
-    (the same tactic, or its game within TACTIC_CLOSE_PLIES) is served only when nothing
+    (the same tactic, or its game within 2 plies) is served only when nothing
     else is due (specs/features/03-tactics/tactics-polish.md, S).
     """
     previous = await db.get(Tactic, after) if after is not None else None
