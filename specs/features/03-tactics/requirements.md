@@ -67,13 +67,16 @@ their design when they're next (as Phase 2's sub-features did).
 - **R3.1 Missed → "find"**: play your side, find the tactic. Every one of your moves in the line is
   its own step (card), as in openings; opponent replies play automatically.
 - **R3.2 Allowed → "spot"** (play the opponent's side and find their tactic, every step) **and
-  "avoid"** (find a safe move instead of the one you played; one step).
+  "avoid"** (find a safe move instead of the one you played; one step). No avoid card when the
+  same move was also a missed tactic: the find card already drills that position (2026-12-05).
 - **R3.3** Any move the engine rates as good as the solution is accepted (design D5), not only the
   engine's first choice.
 - **R3.4** A review plays the line from the start and grades only the due steps (same as line
   practice); a wrong move shows the right one and the line continues. *From 2026-12-01, grading is
   right/wrong with no buttons ([app structure](../app-structure/pass-fail-grading.md)).*
 - **R3.5** The theme is shown **after** the position is solved (showing it first is a hint).
+  So are the card type (find / spot / avoid), the opponent and the move played in the game:
+  before solving, the board says only which side is to move (2026-12-05).
 
 **R4 — Your weak themes.**
 - **R4.1** The Tactics tab shows themes ranked by how often you miss or allow them: missed,

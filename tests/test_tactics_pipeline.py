@@ -265,9 +265,9 @@ async def test_process_game_idempotent(factory, fake_check):
             return tactics, cards
 
         first = await snapshot()
-        # missed: find 0, 1; allowed: spot 0, 1 + avoid 0
+        # missed: find 0, 1; allowed: spot 0, 1 (no avoid: the same move was missed)
         assert sorted((c[2], c[3]) for c in first[1]) == [
-            ("avoid", 0), ("find", 0), ("find", 1), ("spot", 0), ("spot", 1)]
+            ("find", 0), ("find", 1), ("spot", 0), ("spot", 1)]
 
         assert await process_game(s, None, game) == 0  # already at DETECTOR_VERSION
         await s.commit()
@@ -388,9 +388,10 @@ async def test_missed_and_allowed_on_one_move(factory, fake_check):
             "tactic", allowed.id, "spot", 0, None)
         assert (_sm2(a), _sm2(p)) == (avoid_sm2, punish_sm2)
         assert missed.blunder_id == allowed.blunder_id == blunder.id
-        # 2 find + 2 spot + 1 avoid, no duplicate slot
+        # 2 find + 2 spot, no avoid (the find card drills that position), no duplicate slot
         slots = [(c.tactic_id, c.card_type, c.step) for c in await _cards(s, kind="tactic")]
-        assert len(slots) == len(set(slots)) == 5
+        assert len(slots) == len(set(slots)) == 4
+        assert "avoid" not in {card_type for _, card_type, _ in slots}
         assert await s.scalar(select(func.count()).select_from(ReviewLog)) == 3
 
 

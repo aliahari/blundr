@@ -60,3 +60,29 @@ describe('TacticLinePlayer done panel', () => {
     expect(screen.queryByText(/Before today/)).toBeNull();
   });
 });
+
+describe('TacticLinePlayer before solving', () => {
+  // One asked move: the board waits for it
+  const asked = (card_type: TacticPractice['card_type']): TacticPractice => ({
+    ...practice(null), card_type,
+    moves: [{ uci: 'e2e4', san: 'e4', by: 'trainee', fen_before: START, card_id: 7, graded: true, accepted: ['e2e4'] }],
+  });
+
+  it.each(['find', 'spot', 'avoid'] as const)('shows only the side to move for %s', async (cardType) => {
+    render(<TacticLinePlayer practice={asked(cardType)} mode="review" onNext={() => {}} />);
+    expect(await screen.findByText('White to move.')).toBeTruthy();
+    expect(screen.queryByText(/FIND|SPOT|AVOID/)).toBeNull();
+    expect(screen.queryByText(/alice/)).toBeNull();
+    expect(screen.queryByText(/e3/)).toBeNull();
+  });
+});
+
+describe('TacticLinePlayer after solving', () => {
+  it('shows the card type, opponent and the game move', async () => {
+    render(<TacticLinePlayer practice={{ ...practice(null), card_type: 'avoid' }} mode="review" onNext={() => {}} />);
+    await screen.findByRole('link');
+    expect(screen.getByText('AVOID')).toBeTruthy();
+    expect(screen.getByText('vs alice')).toBeTruthy();
+    expect(screen.getByText(/In the game you played e3, which allowed a tactic\./)).toBeTruthy();
+  });
+});
