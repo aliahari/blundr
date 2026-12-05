@@ -82,6 +82,7 @@ export interface SettingsInfo {
   max_new_per_day: number;
   goal_tactics: number; // daily rings: tactic lines a day
   goal_openings: number; // opening variations a day
+  goal_endgames: number; // endgame runs a day
   timezone: string; // IANA zone; "today" starts at its midnight
 }
 
@@ -89,7 +90,7 @@ export type SettingsUpdate = Partial<Omit<SettingsInfo, 'username' | 'lichess_us
 
 // --- Daily rings (specs/features/app-structure/daily-rings.md) ---
 
-export type RingArea = 'openings' | 'tactics';
+export type RingArea = 'openings' | 'tactics' | 'endgames';
 
 export interface Ring {
   area: RingArea;
@@ -584,4 +585,43 @@ export interface EndgameItem {
   target: 'win' | 'draw';
   actual: 'draw' | 'loss';
   explained: boolean;
+  /** A themed tactic drills the same move: no endgame card (R6.1). */
+  in_tactics: boolean;
+}
+
+/** GET /reviews/endgame: the most urgent due endgame card, to play out (04-endgames D10).
+ * No ending type or explanation: those come from the reveal after the graded run. */
+export interface EndgamePractice {
+  card_id: number;
+  endgame_id: number;
+  fen_start: string; // the player to move
+  target: 'win' | 'draw'; // win: "convert" card, draw: "hold"
+  player_color: 'white' | 'black';
+  played_at: string;
+  opponent: string;
+  due_count: number;
+}
+
+/** Where a failed run slipped: `ply` is the 1-based index of the slipping move in the run. */
+export interface EndgameSlip {
+  ply: number;
+  played_uci: string;
+  better_uci: string | null;
+}
+
+/** POST /endgames/{id}/move (D9). */
+export interface EndgameMoveResult {
+  status: 'playing' | 'secured' | 'failed';
+  reply_uci: string | null;
+  slipped: EndgameSlip | null;
+}
+
+/** GET /endgames/{id}/reveal: shown after the graded run. */
+export interface EndgameReveal {
+  ending_type: string;
+  ending_label: string;
+  explanation: { what_went_wrong: string; the_idea: string } | null;
+  played_san: string;
+  best_san: string;
+  line_san: string[];
 }

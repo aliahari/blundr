@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
-import { getEndgameStats, getEndgames } from '../services/api';
-import type { EndgameItem, EndgameMonth } from '../types';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { getEndgamePractice, getEndgameStats, getEndgames } from '../services/api';
+import type { EndgameItem, EndgameMonth, EndgamePractice } from '../types';
 import ComboChart from '../components/ComboChart';
+import EndgamePlayer from '../components/EndgamePlayer';
 import { monthLabel } from './TacticsStatsPage';
 
 const RESULT: Record<string, string> = { win: 'Win', draw: 'Draw', loss: 'Loss' };
@@ -23,13 +24,36 @@ function byType(items: EndgameItem[]): [string, EndgameItem[]][] {
 }
 
 /**
- * Endgames (specs/features/04-endgames/design.md D8, R5): how often endgames expected to be won
+ * Endgames (specs/features/04-endgames/design.md D8, D10, R5): the Train section plays the most
+ * urgent due endgame card out on the board; below it, how often endgames expected to be won
  * were won and expected to be drawn were held, per month, then the missed ones by ending type.
  */
 export default function EndgamesPage() {
   const [stats, setStats] = useState<EndgameMonth[] | null>(null);
   const [items, setItems] = useState<EndgameItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // undefined while loading, null when nothing is due
+  const [practice, setPractice] = useState<EndgamePractice | null | undefined>(undefined);
+  const [loads, setLoads] = useState(0); // remounts the board for each card, even a repeat
+  const live = useRef(true);
+
+  const loadPractice = useCallback(() => {
+    getEndgamePractice()
+      .then((next) => {
+        if (!live.current) return;
+        setPractice(next);
+        setLoads((n) => n + 1);
+      })
+      .catch((err: unknown) => {
+        if (live.current) setError(err instanceof Error ? err.message : 'Failed to load endgames');
+      });
+  }, []);
+
+  useEffect(() => {
+    live.current = true;
+    loadPractice();
+    return () => { live.current = false; };
+  }, [loadPractice]);
 
   useEffect(() => {
     let live = true;
@@ -47,6 +71,17 @@ export default function EndgamesPage() {
     <div className="dashboard endgames-page">
       <h2>Endgames</h2>
       {error && <div className="error-message">{error}</div>}
+
+      <section className="chart-card endgame-train" aria-labelledby="endgame-train-title">
+        <div className="chart-header">
+          <h4 className="chart-title" id="endgame-train-title">Train</h4>
+          {practice && <span className="chart-note">{practice.due_count} due</span>}
+        </div>
+        {practice === null && (
+          <p className="chart-note">Nothing due. Missed endgames come back here when due.</p>
+        )}
+        {practice && <EndgamePlayer key={loads} practice={practice} onNext={loadPractice} />}
+      </section>
 
       {stats && (
         <div>
@@ -91,6 +126,7 @@ export default function EndgamesPage() {
                     <li key={item.id}>
                       <span>{playedOn(item.played_at)}</span>
                       <span>{RESULT[item.target]} → {RESULT[item.actual]}</span>
+                      {item.in_tactics && <span className="muted">Trained in Tactics</span>}
                     </li>
                   ))}
                 </ul>

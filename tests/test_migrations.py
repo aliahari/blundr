@@ -897,21 +897,21 @@ async def test_phase2_database_gets_tactic_columns(temp_engine, tmp_path):
 
 @pytest.mark.asyncio
 async def test_migration_adds_goal_columns(temp_engine, tmp_path):
-    """Daily rings: goal_tactics, goal_openings and timezone reach old databases."""
+    """Daily rings: goal_tactics, goal_openings, goal_endgames and timezone reach old databases."""
     await app_db.create_tables()
     async with temp_engine.begin() as conn:
         await conn.exec_driver_sql(
             "INSERT INTO users (id, username, auth_provider, provider_user_id,"
             " sync_game_types, sync_days_back, max_new_per_day, created_at, is_owner)"
             " VALUES (9, 'Dana', 'lichess', 'dana', '[]', 7, 10, '2026-12-01', 0)")
-        for column in ("goal_tactics", "goal_openings", "timezone"):
+        for column in ("goal_tactics", "goal_openings", "goal_endgames", "timezone"):
             await conn.exec_driver_sql(f"ALTER TABLE users DROP COLUMN {column}")
         await conn.exec_driver_sql("DROP TABLE training_runs")
     await app_db.create_tables()
     async with temp_engine.connect() as conn:
         row = (await conn.exec_driver_sql(
-            "SELECT goal_tactics, goal_openings, timezone FROM users")).one()
-    assert tuple(row) == (10, 5, "UTC")
+            "SELECT goal_tactics, goal_openings, goal_endgames, timezone FROM users")).one()
+    assert tuple(row) == (10, 5, 3, "UTC")
 
     fresh = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'fresh_rings.db'}")
     async with fresh.begin() as conn:
@@ -923,10 +923,31 @@ async def test_migration_adds_goal_columns(temp_engine, tmp_path):
         await fresh.dispose()
 
 
+async def _review_cards_before_endgames(engine) -> None:
+    """Replace review_cards (empty) with its shape before Endgames F2: no endgame_id or its
+    index. SQLite can't drop a column a foreign key names, so the table is made anew."""
+    from sqlalchemy.dialects import sqlite
+    from sqlalchemy.schema import CreateIndex, CreateTable
+
+    table = Base.metadata.tables["review_cards"]
+    dialect = sqlite.dialect()
+    ddl = str(CreateTable(table).compile(dialect=dialect))
+    ddl = ddl.replace("\tendgame_id INTEGER, \n", "").replace(
+        ", \n\tFOREIGN KEY(endgame_id) REFERENCES endgames (id)", "")
+    assert "endgame_id" not in ddl
+    async with engine.begin() as conn:
+        await conn.exec_driver_sql("DROP TABLE review_cards")
+        await conn.exec_driver_sql(ddl)
+        for index in table.indexes:
+            if index.name != "ux_review_cards_endgame":
+                await conn.exec_driver_sql(str(CreateIndex(index).compile(dialect=dialect)))
+
+
 @pytest.mark.asyncio
 async def test_review_cards_gain_fsrs_columns(temp_engine, tmp_path):
     """FSRS (specs/features/fsrs/fsrs.md): the four state columns reach old databases, NULL."""
     await app_db.create_tables()
+    await _review_cards_before_endgames(temp_engine)  # FSRS came before endgame_id
     async with temp_engine.begin() as conn:
         await conn.exec_driver_sql(
             "INSERT INTO users (id, username, auth_provider, provider_user_id,"
@@ -949,6 +970,47 @@ async def test_review_cards_gain_fsrs_columns(temp_engine, tmp_path):
     assert {k: after[k] for k in before} == dict(before)
 
     fresh = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'fresh_fsrs.db'}")
+    async with fresh.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    try:
+        assert (await _describe(temp_engine, "review_cards")
+                == await _describe(fresh, "review_cards"))
+    finally:
+        await fresh.dispose()
+
+
+@pytest.mark.asyncio
+async def test_review_cards_gain_endgame_column_and_cards(temp_engine, tmp_path):
+    """Endgames F2 (specs/features/04-endgames, D4, D10): endgame_id and
+    ux_review_cards_endgame reach old databases, and every missed endgame gets its card."""
+    await app_db.create_tables()
+    async with temp_engine.begin() as conn:
+        await conn.exec_driver_sql(
+            "INSERT INTO users (id, username, auth_provider, provider_user_id,"
+            " sync_game_types, sync_days_back, max_new_per_day, created_at, is_owner)"
+            " VALUES (9, 'Dana', 'lichess', 'dana', '[]', 7, 10, '2026-12-05', 0)")
+        await conn.exec_driver_sql(
+            "INSERT INTO analyzed_games (id, user_id, lichess_game_id, lichess_username,"
+            " user_color, white_name, black_name, result, played_at, analyzed_at)"
+            " VALUES (1, 9, 'eg1', 'dana', 'white', 'Dana', 'Bo', '0-1', '2026-12-01',"
+            " '2026-12-01')")
+        await conn.exec_driver_sql(
+            "INSERT INTO endgames (id, user_id, game_id, ply, fen_start, target, actual,"
+            " played_uci, played_san, best_uci, best_san, line, ending_type, detector_version,"
+            " created_at) VALUES (4, 9, 1, 41, 'fen', 'draw', 'loss', 'a1a2', 'Ra2', 'a1a8',"
+            " 'Ra8', '[]', 'rook', 1, '2026-12-01')")
+    await _review_cards_before_endgames(temp_engine)
+    await app_db.create_tables()
+    await app_db.create_tables()  # idempotent: still one card
+    async with temp_engine.connect() as conn:
+        cards = (await conn.exec_driver_sql(
+            "SELECT user_id, kind, endgame_id, card_type, step, stability FROM review_cards"
+        )).fetchall()
+    assert cards == [(9, "endgame", 4, "hold", 0, None)]
+    _, indexes, _ = await _describe(temp_engine, "review_cards")
+    assert indexes["ux_review_cards_endgame"] == (1, ["endgame_id", "card_type", "step"])
+
+    fresh = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'fresh_endgame.db'}")
     async with fresh.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     try:

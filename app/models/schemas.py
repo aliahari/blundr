@@ -3,10 +3,12 @@ Pydantic schemas for API requests and responses.
 """
 from datetime import date, datetime
 from enum import Enum
-from typing import Literal
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, field_validator
+
+from ..config import settings
 
 
 class GameType(str, Enum):  # noqa: UP042 (StrEnum would change str() of members)
@@ -151,6 +153,7 @@ class SettingsResponse(BaseModel):
     max_new_per_day: int
     goal_tactics: int
     goal_openings: int
+    goal_endgames: int
     timezone: str
 
 
@@ -163,6 +166,7 @@ class SettingsUpdateRequest(BaseModel):
     max_new_per_day: int | None = Field(default=None, ge=0, le=100)
     goal_tactics: int | None = Field(default=None, ge=1, le=100)
     goal_openings: int | None = Field(default=None, ge=1, le=100)
+    goal_endgames: int | None = Field(default=None, ge=1, le=100)
     timezone: str | None = Field(default=None, max_length=64)
 
     @field_validator("timezone")
@@ -179,12 +183,12 @@ class SettingsUpdateRequest(BaseModel):
 
 # --- Training runs (daily rings) ---
 
-RING_AREAS = ("openings", "tactics")
+RING_AREAS = ("openings", "tactics", "endgames")
 
 
 class TrainingRunRequest(BaseModel):
     """A training item played to its end."""
-    area: Literal["openings", "tactics"]
+    area: Literal["openings", "tactics", "endgames"]
     ref: str = Field(min_length=1, max_length=64)
     run_id: str = Field(min_length=1, max_length=64)
 
@@ -316,11 +320,11 @@ class BestReplyResponse(BaseModel):
 class ReviewCardResponse(BaseModel):
     """A due review card with the payload for its kind of training item."""
     card_id: int
-    # "tactic" | "opening" | "deviation"; "blunder": old cards no tactic has taken.
-    # A tactic card carries no payload here: GET /reviews/tactic serves it.
+    # "tactic" | "opening" | "deviation" | "endgame"; "blunder": old cards no tactic has taken.
+    # Tactic and endgame cards carry no payload here: their own routes serve them.
     kind: str
     # tactic: "find" | "spot" | "avoid"; opening: "play"; deviation: "punish";
-    # blunder: "avoid" | "punish"
+    # endgame: "convert" | "hold"; blunder: "avoid" | "punish"
     card_type: str
     step: int  # which move of the item's line (tactic find/spot cards: one per winner move)
     due_at: str
@@ -545,6 +549,59 @@ class EndgameItemOut(BaseModel):
     target: str  # "win" | "draw"
     actual: str  # "draw" | "loss"
     explained: bool
+    in_tactics: bool  # a themed tactic drills the same move: no endgame card (R6.1)
+
+
+class EndgameMoveIn(BaseModel):
+    """Every move of a run since the item's start, the player's last included (D9). Bounded
+    so a request can't make the server replay an arbitrarily long list."""
+    moves: Annotated[
+        list[Annotated[str, Field(min_length=4, max_length=5)]],  # UCI
+        Field(min_length=1, max_length=2 * settings.ENDGAME_SECURE_MOVES),
+    ]
+
+
+class SlipOut(BaseModel):
+    """Where a failed run slipped (R7.4). A run failed at the ENDGAME_SECURE_MOVES limit
+    for ending in the gap points at the player's last move, not necessarily where the edge
+    was lost."""
+    ply: int  # the player's slipping move: its 1-based index in the run's moves
+    played_uci: str
+    better_uci: str | None  # the tablebase's or the engine's best before it
+
+
+class EndgameMoveOut(BaseModel):
+    status: Literal["playing", "secured", "failed"]
+    reply_uci: str | None = None  # the opponent's reply, when one was played
+    slipped: SlipOut | None = None  # only when failed
+
+
+class EndgamePractice(BaseModel):
+    """The most urgent due endgame card (D10). No ending type, no explanation: both are
+    shown only after the graded run (`EndgameReveal`)."""
+    card_id: int
+    endgame_id: int
+    fen_start: str  # the user to move
+    target: Literal["win", "draw"]
+    player_color: Literal["white", "black"]
+    played_at: str
+    opponent: str
+    due_count: int  # endgame items due now (the queue's count)
+
+
+class EndgameExplanationOut(BaseModel):
+    what_went_wrong: str
+    the_idea: str
+
+
+class EndgameReveal(BaseModel):
+    """What the board shows once the graded run is over (D10)."""
+    ending_type: str
+    ending_label: str
+    explanation: EndgameExplanationOut | None  # None until Claude wrote it (or it refused)
+    played_san: str
+    best_san: str
+    line_san: list[str]  # best_san, then the stored line, as SAN from fen_start
 
 
 # --- Woodpecker drills (specs/features/03-tactics/woodpecker.md) ------------

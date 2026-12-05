@@ -143,10 +143,11 @@ def test_endgame_list_own_rows_newest_first():
     assert r.status_code == 200, r.text
     assert r.json() == [
         {"id": newer, "played_at": "2026-11-01T10:00:00", "ending_type": "rook",
-         "ending_label": "Rook", "target": "win", "actual": "draw", "explained": False},
+         "ending_label": "Rook", "target": "win", "actual": "draw", "explained": False,
+         "in_tactics": False},
         {"id": older, "played_at": "2026-10-01T10:00:00", "ending_type": "pawn",
          "ending_label": "King and pawn", "target": "draw", "actual": "loss",
-         "explained": False},
+         "explained": False, "in_tactics": False},
     ]
     _set("UPDATE endgames SET explanation = ? WHERE id = ?",
          (json.dumps({"what_went_wrong": "x", "the_idea": "y"}), newer))

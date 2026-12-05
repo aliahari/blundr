@@ -60,5 +60,6 @@ async def today(
         .group_by(TrainingRun.area)
     )
     done = dict(rows.all())
-    goals = {"openings": user.goal_openings, "tactics": user.goal_tactics}
+    goals = {"openings": user.goal_openings, "tactics": user.goal_tactics,
+             "endgames": user.goal_endgames}
     return [RingOut(area=area, done=done.get(area, 0), goal=goals[area]) for area in RING_AREAS]

@@ -26,6 +26,7 @@
   /* Daily rings, one colour per area (the app has one, dark, theme) */
   --ring-openings: #e0a23c;
   --ring-tactics: #3fc1a5;
+  --ring-endgames: #c56cd6;
   --ring-check: #14120e;
 }
 
@@ -1834,6 +1835,9 @@ body {
 .tactics-stats > .link-button { align-self: flex-start; }
 /* Endgames page (specs/features/04-endgames D8) */
 .endgames-page { display: flex; flex-direction: column; gap: 1rem; }
+.endgame-goal { font-size: 1rem; margin: 0 0 0.5rem; }
+.endgame-explanation h5 { font-size: 0.85rem; margin: 0.8rem 0 0.2rem; color: var(--text-secondary); }
+.endgame-explanation p { margin: 0; }
 .endgames-clock-note { color: var(--text-secondary); font-size: 0.8rem; margin: 0.4rem 0 0; }
 .endgame-group + .endgame-group { margin-top: 1rem; }
 .endgame-group h5 { font-size: 0.9rem; margin: 0 0 0.4rem; }
@@ -1916,6 +1920,7 @@ a.link-button {
 .ring:hover .ring-track { opacity: 0.28; }
 .ring-openings { --ring: var(--ring-openings); }
 .ring-tactics { --ring: var(--ring-tactics); }
+.ring-endgames { --ring: var(--ring-endgames); }
 .rings-legend { list-style: none; display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
 .rings-item {
   display: grid;

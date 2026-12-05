@@ -38,6 +38,7 @@ from .services.explanation_service import explanation_worker, finish_direct_call
 from .services.lichess_client import USER_AGENT, LichessClient
 from .services.masters_service import MastersBook, ensure_masters_db, masters_db_path
 from .services.opening_book import load_opening_book
+from .services.play_engine import PlayEngine
 from .services.tablebase import Tablebase
 from .services.tactics_backfill import set_tablebase
 from .utils.exceptions import (
@@ -107,6 +108,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     app.state.builder_jobs = {}  # user_id -> the builder's prefetch task
     app.state.analysis_jobs = {}  # user_id -> AnalysisJob (in-memory progress)
     app.state.tactics_jobs = {}  # user_id -> TacticsJob (tactics backfill, Phase 3)
+    # The engine endgame runs are played against (Phase 4 F2); its Stockfish
+    # process starts on the first search.
+    app.state.play_engine = PlayEngine()
     # Opening explanations (Phase 2): a background worker that batches
     # requests to Claude. Returns at once when no ANTHROPIC_API_KEY is set.
     # Accepting positions sets the kick so they're explained soon.
@@ -138,6 +142,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     if tactics_tasks:
         await asyncio.wait(tactics_tasks, timeout=5)
     await finish_direct_calls()
+    await app.state.play_engine.close()
     await http_client.aclose()
     await oauth_http.aclose()
     set_tablebase(None)

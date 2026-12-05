@@ -28,6 +28,7 @@ def _to_response(user: User) -> SettingsResponse:
         max_new_per_day=user.max_new_per_day,
         goal_tactics=user.goal_tactics,
         goal_openings=user.goal_openings,
+        goal_endgames=user.goal_endgames,
         timezone=user.timezone,
     )
 
@@ -75,6 +76,8 @@ async def update_settings(
         user.goal_tactics = request.goal_tactics
     if request.goal_openings is not None:
         user.goal_openings = request.goal_openings
+    if request.goal_endgames is not None:
+        user.goal_endgames = request.goal_endgames
     if request.timezone is not None:
         user.timezone = request.timezone
 

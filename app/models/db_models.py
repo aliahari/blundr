@@ -79,6 +79,7 @@ class User(Base):
     # goals per area, and their IANA time zone ("today" starts at their midnight)
     goal_tactics: Mapped[int] = mapped_column(Integer, default=10, server_default="10")
     goal_openings: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
+    goal_endgames: Mapped[int] = mapped_column(Integer, default=3, server_default="3")
     timezone: Mapped[str] = mapped_column(String(64), default="UTC", server_default="UTC")
 
     games: Mapped[list["AnalyzedGame"]] = relationship(back_populates="user", cascade="all, delete-orphan")
@@ -250,6 +251,12 @@ class Endgame(Base):
     detector_version: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
+    # One "endgame" card (F2, D10), none when a themed tactic drills the same move (R6.1).
+    # Load it eagerly before deleting the row (async sessions can't lazy-load the cascade).
+    cards: Mapped[list["ReviewCard"]] = relationship(
+        back_populates="endgame", cascade="all, delete-orphan"
+    )
+
 
 class ReviewCard(Base):
     """
@@ -284,6 +291,7 @@ class ReviewCard(Base):
             unique=True,
         ),
         Index("ux_review_cards_tactic", "tactic_id", "card_type", "step", unique=True),
+        Index("ux_review_cards_endgame", "endgame_id", "card_type", "step", unique=True),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -318,9 +326,12 @@ class ReviewCard(Base):
     difficulty: Mapped[float | None] = mapped_column(Float, nullable=True)
     fsrs_state: Mapped[int | None] = mapped_column(Integer, nullable=True)
     fsrs_step: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Phase 4 F2: a missed endgame (one "convert" or "hold" card, step 0)
+    endgame_id: Mapped[int | None] = mapped_column(ForeignKey("endgames.id"), nullable=True)
 
     blunder: Mapped[Blunder | None] = relationship(back_populates="cards")
     tactic: Mapped["Tactic | None"] = relationship(back_populates="cards")
+    endgame: Mapped["Endgame | None"] = relationship(back_populates="cards")
     repertoire_move: Mapped["RepertoireMove | None"] = relationship(back_populates="cards")
     repertoire_deviation: Mapped["RepertoireDeviation | None"] = relationship(
         back_populates="cards"
@@ -348,6 +359,7 @@ CARD_SOURCE_COLUMNS: dict[str, str] = {
     "opening": "repertoire_move_id",          # Phase 2: a position in the user's repertoire
     "deviation": "repertoire_deviation_id",   # Phase 2: punish an opponent's slip out of it
     "tactic": "tactic_id",                    # Phase 3: a tactic found, missed or allowed in a game
+    "endgame": "endgame_id",                  # Phase 4: a missed endgame, played out
 }
 
 

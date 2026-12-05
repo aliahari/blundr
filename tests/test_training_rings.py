@@ -36,8 +36,16 @@ def test_post_run_idempotent():
 def test_post_run_rejects_unknown_area():
     headers = make_user("ring_area")
     resp = client.post("/api/training/runs", headers=headers,
-                       json={"area": "endgames", "ref": "1", "run_id": str(uuid.uuid4())})
+                       json={"area": "strategy", "ref": "1", "run_id": str(uuid.uuid4())})
     assert resp.status_code == 422
+
+
+def test_endgames_run_counts_against_goal():
+    # Phase 4 F2 (specs/features/04-endgames, R9): a graded endgame run fills the Endgames ring.
+    headers = make_user("ring_endgames")
+    run = {"area": "endgames", "ref": "12", "run_id": str(uuid.uuid4())}
+    assert client.post("/api/training/runs", headers=headers, json=run).status_code == 204
+    assert _today(headers)["endgames"] == {"area": "endgames", "done": 1, "goal": 3}
 
 
 def test_run_id_of_another_user_is_not_theirs():
@@ -76,6 +84,7 @@ def test_today_defaults():
     assert resp.json() == [
         {"area": "openings", "done": 0, "goal": 5},
         {"area": "tactics", "done": 0, "goal": 10},
+        {"area": "endgames", "done": 0, "goal": 3},
     ]
 
 
@@ -90,6 +99,17 @@ def test_goals_in_settings():
     assert rings["openings"]["goal"] == 3
     assert client.put("/api/settings", headers=headers, json={"goal_tactics": 0}).status_code == 422
     assert client.put("/api/settings", headers=headers, json={"goal_openings": 101}).status_code == 422
+
+
+def test_endgames_goal_in_settings():
+    headers = make_user("ring_goal_endgames")
+    assert client.get("/api/settings", headers=headers).json()["goal_endgames"] == 3
+    resp = client.put("/api/settings", headers=headers, json={"goal_endgames": 7})
+    assert resp.status_code == 200
+    assert resp.json()["goal_endgames"] == 7
+    assert _today(headers)["endgames"]["goal"] == 7
+    assert client.put("/api/settings", headers=headers, json={"goal_endgames": 0}).status_code == 422
+    assert client.put("/api/settings", headers=headers, json={"goal_endgames": 101}).status_code == 422
 
 
 def test_timezone_validated():

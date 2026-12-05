@@ -15,6 +15,9 @@ import {
   DeviationInfo,
   EndgameItem,
   EndgameMonth,
+  EndgameMoveResult,
+  EndgamePractice,
+  EndgameReveal,
   PositionPanel,
   RepertoireGraph,
   ExplanationInfo,
@@ -387,6 +390,22 @@ export const getEndgameStats = async (): Promise<EndgameMonth[]> =>
 /** The user's missed endgames, newest first. */
 export const getEndgames = async (): Promise<EndgameItem[]> =>
   authFetch<EndgameItem[]>('/endgames');
+
+/** The most urgent due endgame card, or null when none is due (04-endgames D10). */
+export const getEndgamePractice = async (): Promise<EndgamePractice | null> =>
+  authFetch<EndgamePractice | null>('/reviews/endgame');
+
+/** Judges a run's last move: `moves` is every move since fen_start, the player's last
+ * included (D9). A 503 means the engine is busy; the same moves can be sent again. */
+export const postEndgameMove = async (endgameId: number, moves: string[]): Promise<EndgameMoveResult> =>
+  authFetch<EndgameMoveResult>(`/endgames/${endgameId}/move`, {
+    method: 'POST',
+    body: JSON.stringify({ moves }),
+  });
+
+/** Ending type, explanation and the better line, after the graded run. */
+export const getEndgameReveal = async (endgameId: number): Promise<EndgameReveal> =>
+  authFetch<EndgameReveal>(`/endgames/${endgameId}/reveal`);
 
 /** A right or wrong answer; a wrong one starts the card over. */
 export const answerCard = async (cardId: number, correct: boolean): Promise<ReviewCardInfo> =>
