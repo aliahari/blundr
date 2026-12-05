@@ -28,6 +28,7 @@ from ..models.db_models import (
 )
 from ..models.schemas import (
     DeviationCardPayload,
+    EndgamePractice,
     LineMove,
     LinePractice,
     OpeningCardPayload,
@@ -661,6 +662,34 @@ async def next_tactic(
         payload.history = await tactic_history(db, user, tactic.id)
         return payload
     return None
+
+
+# The most endgame cards read to count the due ones (one card per endgame)
+ENDGAME_DUE_MAX = 1000
+
+
+@router.get("/endgame", response_model=EndgamePractice | None)
+async def next_endgame(
+    extra_new: int = Query(0, ge=0, le=100, description="New endgames past today's limit"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> EndgamePractice | None:
+    """The most urgent due endgame card (new ones within today's allowance, as `/due`), to
+    be played out from its start (04-endgames D10). Ending type and explanation are left
+    out: `/endgames/{id}/reveal` gives them after the graded run. None when none is due."""
+    due = await _due_card_list(db, user, ENDGAME_DUE_MAX, ["endgame"], extra_new)
+    due = [c for c in due if c.endgame is not None]
+    if not due:
+        return None
+    card, eg = due[0], due[0].endgame
+    game = await db.get(AnalyzedGame, eg.game_id)
+    return EndgamePractice(
+        card_id=card.id, endgame_id=eg.id, fen_start=eg.fen_start, target=eg.target,
+        player_color=game.user_color,
+        played_at=game.played_at.isoformat(),
+        opponent=game.black_name if game.user_color == "white" else game.white_name,
+        due_count=len({c.endgame_id for c in due}),
+    )
 
 
 async def _tactic_practice(db: AsyncSession, tactic: Tactic, card_type: str) -> TacticPractice:

@@ -566,6 +566,34 @@ class EndgameMoveOut(BaseModel):
     slipped: SlipOut | None = None  # only when failed
 
 
+class EndgamePractice(BaseModel):
+    """The most urgent due endgame card (D10). No ending type, no explanation: both are
+    shown only after the graded run (`EndgameReveal`)."""
+    card_id: int
+    endgame_id: int
+    fen_start: str  # the user to move
+    target: Literal["win", "draw"]
+    player_color: Literal["white", "black"]
+    played_at: str
+    opponent: str
+    due_count: int  # endgame items due now (the queue's count)
+
+
+class EndgameExplanationOut(BaseModel):
+    what_went_wrong: str
+    the_idea: str
+
+
+class EndgameReveal(BaseModel):
+    """What the board shows once the graded run is over (D10)."""
+    ending_type: str
+    ending_label: str
+    explanation: EndgameExplanationOut | None  # None until Claude wrote it (or it refused)
+    played_san: str
+    best_san: str
+    line_san: list[str]  # best_san, then the stored line, as SAN from fen_start
+
+
 # --- Woodpecker drills (specs/features/03-tactics/woodpecker.md) ------------
 
 
