@@ -5,8 +5,9 @@ A second batch kind in the explanation worker, alongside the openings': each
 cycle collects an ended endgame batch, or else submits every `Endgame` row
 whose explanation is missing or older than ENDGAME_PROMPT_VERSION. Same
 adapter (ClaudeClient), same Batches API, same model setting. A refused or
-unusable answer gets one direct retry; still unusable, nothing is stored and
-the row is asked again next cycle. Tests use a fake; never the API.
+unusable answer gets one direct retry; still unusable, the row is marked
+refused (explanation NULL, model "refused") and not asked again until the
+prompt version changes or the detector changes the row. Tests use a fake; never the API.
 """
 import json
 import logging
@@ -57,8 +58,13 @@ ENDGAME_OUTPUT_SCHEMA: dict[str, Any] = {
 _RESULT_WORDS = {"win": "a win", "draw": "a draw", "loss": "a loss"}
 
 
-def custom_id(endgame_id: int) -> str:
-    return f"eg-{endgame_id}"
+REFUSED = "refused"  # explanation_model of a row Claude wouldn't explain (explanation NULL)
+
+
+def custom_id(eg: Endgame) -> str:
+    """eg-<id>-<ply>-<best_uci>: a result for a row the detector has since changed
+    (another move) no longer matches, so it isn't stored. At most ~40 chars, [a-z0-9-]."""
+    return f"eg-{eg.id}-{eg.ply}-{eg.best_uci}"
 
 
 def _better_line(board: chess.Board, best_uci: str, line_json: str) -> str:
@@ -135,7 +141,10 @@ def parse_endgame_explanation(message: Any) -> dict[str, str] | None:
 
 
 def _is_pending():
-    return or_(Endgame.explanation.is_(None), Endgame.explanation_version.is_(None),
+    """Not explained (nor refused) at the current prompt version. A refused row has
+    explanation NULL with the current version, so it's not asked again; the detector
+    clears all three fields when the item changes, so a changed row is."""
+    return or_(Endgame.explanation_version.is_(None),
                Endgame.explanation_version < ENDGAME_PROMPT_VERSION)
 
 
@@ -163,13 +172,14 @@ async def run_endgame_cycle(claude: ClaudeClient | None) -> dict:
                 batch.status = status
                 still_open = True
                 continue
-            pending = {custom_id(eg.id): eg
+            pending = {custom_id(eg): eg
                        for eg in (await db.scalars(select(Endgame).where(_is_pending()))).all()}
             retry: list[Endgame] = []
             for cid, result_type, message in await claude.batch_results(batch.batch_id):
                 eg = pending.pop(cid, None)
                 if eg is None or result_type != "succeeded":
-                    continue  # explained or removed meanwhile, or errored/expired: asked again
+                    # explained, changed or removed meanwhile, or errored/expired: asked again
+                    continue
                 parsed = parse_endgame_explanation(message)
                 if parsed is None:
                     retry.append(eg)
@@ -186,8 +196,11 @@ async def run_endgame_cycle(claude: ClaudeClient | None) -> dict:
                     continue
                 parsed = parse_endgame_explanation(message)
                 if parsed is None:
-                    # Nothing stored: asked again next cycle
+                    # Marker, as openings: don't ask (and pay) again at this prompt version
                     logger.warning(f"Endgame explanation refused or unusable twice: {eg.id}")
+                    eg.explanation = None
+                    eg.explanation_model = REFUSED
+                    eg.explanation_version = ENDGAME_PROMPT_VERSION
                     continue
                 _store(eg, parsed, batch.model, ENDGAME_PROMPT_VERSION)
                 summary["stored"] += 1
@@ -201,7 +214,7 @@ async def run_endgame_cycle(claude: ClaudeClient | None) -> dict:
         if not rows:
             return summary
         model = settings.EXPLANATION_MODEL
-        requests = [{"custom_id": custom_id(eg.id), "params": build_endgame_params(eg, model)}
+        requests = [{"custom_id": custom_id(eg), "params": build_endgame_params(eg, model)}
                     for eg in rows]
         batch_id = await claude.create_batch(requests)
         db.add(ExplanationBatch(batch_id=batch_id, model=model, status="in_progress",

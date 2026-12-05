@@ -73,6 +73,10 @@ async def _endgame(factory, **overrides) -> int:
         return row.id
 
 
+def _cid(eg_id: int, ply: int = 89, best: str = "e4f4") -> str:
+    return f"eg-{eg_id}-{ply}-{best}"
+
+
 async def _rows(factory) -> dict[int, Endgame]:
     async with factory() as s:
         return {r.id: r for r in (await s.scalars(select(Endgame))).all()}
@@ -91,7 +95,7 @@ async def test_pending_endgames_submitted(db):
     summary = await run_endgame_cycle(claude)
 
     (batch_id,) = claude.batches
-    assert {r["custom_id"] for r in claude.batches[batch_id]["requests"]} == {f"eg-{a}", f"eg-{b}"}
+    assert {r["custom_id"] for r in claude.batches[batch_id]["requests"]} == {_cid(a), _cid(b)}
     assert summary["submitted"] == 2
     (batch,) = await _batches(db)
     assert batch.kind == "endgame" and batch.batch_id == batch_id
@@ -109,7 +113,7 @@ async def test_results_stored(db):
     await run_endgame_cycle(claude)
     (batch_id,) = claude.batches
     claude.finish(batch_id, lambda cid: (
-        ("succeeded", _message(GOOD_EG)) if cid == f"eg-{good}"
+        ("succeeded", _message(GOOD_EG)) if cid == _cid(good)
         else ("succeeded", _message(stop_reason="refusal", text=""))
     ))
     claude.direct_reply = _message(stop_reason="refusal", text="")
@@ -122,14 +126,36 @@ async def test_results_stored(db):
     assert rows[good].explanation_version == 1
     assert len(claude.direct_calls) == 1  # the refusal, retried once
     assert rows[refused].explanation is None
+    assert rows[refused].explanation_model == "refused"  # marker, as openings
+    assert rows[refused].explanation_version == ENDGAME_PROMPT_VERSION
     assert summary["stored"] == 1 and summary["retried"] == 1
     assert (await _batches(db))[0].status == "ended"
 
-    # Still unexplained: asked again next cycle
+    # Refused twice: not asked (and paid for) again at this prompt version
     await run_endgame_cycle(claude)
-    assert len(claude.batches) == 2
+    assert len(claude.batches) == 1
+
+
+@pytest.mark.asyncio
+async def test_changed_row_not_stored_and_resubmitted(db):
+    eg = await _endgame(db)
+    claude = FakeClaude()
+    await run_endgame_cycle(claude)
+    (batch_id,) = claude.batches
+    # The detector re-points the row (another move) while the batch is open
+    async with db() as s:
+        row = await s.get(Endgame, eg)
+        row.ply, row.best_uci, row.best_san = 87, "e4d4", "Kd4"
+        row.explanation = row.explanation_model = row.explanation_version = None
+        await s.commit()
+    claude.finish(batch_id, lambda cid: ("succeeded", _message(GOOD_EG)))
+
+    summary = await run_endgame_cycle(claude)
+
+    assert (await _rows(db))[eg].explanation is None
+    assert summary["stored"] == 0 and not claude.direct_calls
     (second,) = [b for b in claude.batches if b != batch_id]
-    assert [r["custom_id"] for r in claude.batches[second]["requests"]] == [f"eg-{refused}"]
+    assert [r["custom_id"] for r in claude.batches[second]["requests"]] == [_cid(eg, 87, "e4d4")]
 
 
 @pytest.mark.asyncio
@@ -159,7 +185,7 @@ async def test_old_version_rewritten(db):
     await run_endgame_cycle(claude)
 
     (batch_id,) = claude.batches
-    assert [r["custom_id"] for r in claude.batches[batch_id]["requests"]] == [f"eg-{old}"]
+    assert [r["custom_id"] for r in claude.batches[batch_id]["requests"]] == [_cid(old)]
 
 
 @pytest.mark.asyncio
@@ -203,16 +229,17 @@ def test_prompt_fields():
     user = params["messages"][0]["content"]
     assert FEN in user
     assert "King and pawn" in user
-    assert "e3" in user
+    assert "The player played: 45. e3" in user
     assert "45. Kf4 Kf6 46. e4" in user  # the better move and its line, in SAN
-    assert "draw" in user and "win" in user  # expected and actual results
+    assert "Expected result before the move: a win." in user
+    assert "The game really ended in a draw for the player." in user
     schema = params["output_config"]["format"]["schema"]
     assert set(schema["required"]) == {"what_went_wrong", "the_idea"}
     system = params["system"]
     assert "what_went_wrong" in system and "the_idea" in system
     assert "50 words" in system
     assert "opposition" in system
-    assert "number" in system.lower()  # engine numbers aren't quoted
+    assert "don't quote engine numbers" in system
 
 
 def test_prompt_with_engine_evals():
