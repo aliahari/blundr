@@ -3,17 +3,20 @@ The board payload of one tactic and card type (specs/features/03-tactics, D7), s
 review queue (`/reviews/tactic`, with the tactic's cards) and Woodpecker drills (no cards).
 """
 import json
+from datetime import date
 
 import chess
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models.db_models import AnalyzedGame, ReviewCard, ReviewLog, Tactic, User
-from ..models.schemas import TacticHistory, TacticMove, TacticPractice
+from ..models.schemas import TacticHistory, TacticHistoryDay, TacticMove, TacticPractice
 from .progress_service import local_date
 
 # Grades that count as a right answer ("easy" is from before right/wrong answers)
 RIGHT_GRADES = ("good", "easy")
+# The most days the history strip shows
+HISTORY_DAYS = 20
 
 
 def push_legal(board: chess.Board, uci: str) -> None:
@@ -75,8 +78,15 @@ async def tactic_history(db: AsyncSession, user: User, tactic_id: int) -> Tactic
                ReviewCard.tactic_id == tactic_id)
     )).all()
     wrong = [at for grade, at in logs if grade == "again"]
+    by_day: dict[date, list[int]] = {}  # local day -> [right, wrong]
+    for grade, at in logs:
+        by_day.setdefault(local_date(at, user.timezone), [0, 0])[
+            0 if grade in RIGHT_GRADES else 1] += 1
+    days = [TacticHistoryDay(date=day.isoformat(), right=r, wrong=w)
+            for day, (r, w) in sorted(by_day.items())][-HISTORY_DAYS:]
     return TacticHistory(
-        times=len({local_date(at, user.timezone) for _, at in logs}),
+        times=len(by_day),
+        days=days,
         answers=len(logs),
         right=sum(1 for grade, _ in logs if grade in RIGHT_GRADES),
         last_wrong_at=max(wrong).isoformat() if wrong else None,

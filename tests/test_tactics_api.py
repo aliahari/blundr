@@ -394,7 +394,8 @@ def test_history_of_a_never_reviewed_tactic():
     _card(uid, tid, "find", 0)
     body = _tactic_review(h)
     assert body["tactic_id"] == tid
-    assert body["history"] == {"times": 0, "answers": 0, "right": 0, "last_wrong_at": None}
+    assert body["history"] == {"times": 0, "answers": 0, "right": 0, "last_wrong_at": None,
+                               "days": []}
 
 
 def test_history_counts_every_card_of_the_tactic_only():
@@ -413,7 +414,10 @@ def test_history_counts_every_card_of_the_tactic_only():
     body = _tactic_review(h)
     assert body["tactic_id"] == tid
     assert body["history"] == {"times": 3, "answers": 4, "right": 2,
-                               "last_wrong_at": "2026-11-12T18:00:00"}
+                               "last_wrong_at": "2026-11-12T18:00:00", "days": [
+                                   {"date": "2026-11-01", "right": 1, "wrong": 1},
+                                   {"date": "2026-11-10", "right": 1, "wrong": 0},
+                                   {"date": "2026-11-12", "right": 0, "wrong": 1}]}
 
 
 def test_history_days_in_the_users_timezone():
@@ -425,7 +429,27 @@ def test_history_days_in_the_users_timezone():
     _log(uid, c0, "good", "2026-11-01 23:30:00")
     assert _tactic_review(h)["history"]["times"] == 1
     _set("UPDATE users SET timezone = 'Europe/Zurich' WHERE id = ?", (uid,))
-    assert _tactic_review(h)["history"]["times"] == 2
+    history = _tactic_review(h)["history"]
+    assert history["times"] == 2
+    assert history["days"] == [{"date": "2026-11-01", "right": 1, "wrong": 0},
+                               {"date": "2026-11-02", "right": 1, "wrong": 0}]
+
+
+def test_history_days_two_days_three_answers_and_only_the_last_20():
+    h, uid = _user("tac_hist_days")
+    tid = _tactic(uid, _game(uid, "tachist3"), "missed", line=FIND_LINE)
+    c0 = _card(uid, tid, "find", 0, reviewed=True)
+    _log(uid, c0, "good", "2026-11-03 09:00:00")
+    _log(uid, c0, "again", "2026-11-03 09:01:00")
+    _log(uid, c0, "good", "2026-11-05 09:00:00")
+    assert _tactic_review(h)["history"]["days"] == [
+        {"date": "2026-11-03", "right": 1, "wrong": 1},
+        {"date": "2026-11-05", "right": 1, "wrong": 0}]
+    for day in range(1, 26):
+        _log(uid, c0, "good", f"2026-10-{day:02d} 09:00:00")
+    days = _tactic_review(h)["history"]["days"]
+    assert len(days) == 20
+    assert days[-1]["date"] == "2026-11-05"
 
 
 
