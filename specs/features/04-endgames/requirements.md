@@ -85,8 +85,12 @@ win, "hold" when it's a draw), scheduled by FSRS (`srs_service.apply_answer(card
   insufficient material, repetition), or when, after `ENDGAME_SECURE_MOVES` (10) of their own
   moves, the position is still clearly in the target result. Still winning but no longer
   clearly (the band between the win and draw thresholds) after 10 moves is a **fail** (owner,
-  2026-12-05): keeping a won ending clearly won is the skill.
-- **R7.4** After a failed run, the board shows the move where it slipped and the better move.
+  2026-12-05): keeping a won ending clearly won is the skill. A **hold** run fails after 10
+  moves only if the position is clearly lost; the band never fails it (owner, 2026-12-05: a
+  drawn position reading -95 one search and -105 the next must not fail correct play).
+- **R7.4** After a failed run, the board shows the move where it slipped and the better move. A
+  convert run that fails at the 10-move limit has no slip: it says "not clearly winning after
+  10 moves" and blames no move.
 
 **R8 — Grading and replays.** The first run of an item in a review session grades its card. After
 it, the item's explanation (R4) and type (R3) are shown, and "Play again" starts an ungraded

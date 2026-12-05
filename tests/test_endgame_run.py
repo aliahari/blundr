@@ -161,9 +161,21 @@ async def test_ten_moves_secure_or_fail():
     won = await step(None, _eg(TEN, "win"), _run(10), _FakeTablebase(), _StubEngine(-500))
     assert (won.status, won.reply_uci, won.slipped) == ("secured", None, None)
 
+    # Still not clearly winning after 10 moves fails a convert card (owner), but no single
+    # move slipped: the last move isn't blamed (it may have been the best one).
     gap = await step(None, _eg(TEN, "win"), _run(10), _FakeTablebase(), _StubEngine(-200))
-    assert gap.status == "failed" and gap.reply_uci is None
-    assert gap.slipped.ply == 19 and gap.slipped.played_uci == "b4b5"
+    assert (gap.status, gap.reply_uci, gap.slipped) == ("failed", None, None)
+
+
+@pytest.mark.asyncio
+async def test_hold_fails_after_ten_moves_only_when_lost():
+    # A hold card's gap is never a fail, at the limit too (owner, 2026-12-05): eval noise around
+    # -100 must not fail correct play. Black to move reads +150 / -150: the user is -150 / +150.
+    for cp in (150, -150):
+        out = await step(None, _eg(TEN, "draw"), _run(10), _FakeTablebase(), _StubEngine(cp))
+        assert (out.status, out.slipped) == ("secured", None)
+    lost = await step(None, _eg(TEN, "draw"), _run(10), _FakeTablebase(), _StubEngine(400))
+    assert lost.status == "failed" and lost.slipped.ply == 19
 
 
 @pytest.mark.asyncio

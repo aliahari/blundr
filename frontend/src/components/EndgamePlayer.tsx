@@ -168,7 +168,12 @@ export default function EndgamePlayer({ practice: p, onNext }: Props) {
 
   const win = p.target === 'win';
   let verdict = '';
-  if (result) verdict = result.status === 'failed' ? 'Slipped' : win ? 'Converted' : 'Held';
+  // A failed run without a slip ran out of moves still not clearly winning (convert only)
+  if (result) {
+    verdict = result.status === 'failed'
+      ? (result.slipped ? 'Slipped' : 'Not clearly winning after 10 moves')
+      : win ? 'Converted' : 'Held';
+  }
   const firstRun = run === 0;
 
   return (

@@ -171,8 +171,10 @@ included. The server keeps no run state.
    played_uci, better_uci}}`, where `better_uci` is the tablebase/engine best in the position
    before it.
 3. Game over with the target or better → `{status: "secured"}`. After `ENDGAME_SECURE_MOVES` (10)
-   player moves without failing, the run ends: secured if the position is in the target class,
-   failed if it's in the gap (owner, 2026-12-05: still winning but not clearly is a fail).
+   player moves without failing, the run ends: a convert card is secured if still in the win
+   class and failed in the gap (owner, 2026-12-05: still winning but not clearly is a fail),
+   with `slipped: null` (no single move lost it); a hold card is secured unless lost (owner,
+   2026-12-05: the gap never fails a hold, at the limit too).
 4. Otherwise the opponent's reply: the tablebase's first move (≤ 7 pieces: best for the defender
    is what it lists first from the side to move), else the play engine's best from the same
    search. → `{status: "playing", reply_uci}`. If the reply ends the game, that's judged the same
