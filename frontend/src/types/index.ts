@@ -472,6 +472,13 @@ export interface TacticHistory {
   answers: number;
   right: number;
   last_wrong_at: string | null; // naive UTC ISO
+  days: TacticHistoryDay[]; // one per local day with answers, oldest first, the last 20
+}
+
+export interface TacticHistoryDay {
+  date: string; // YYYY-MM-DD, the user's timezone
+  right: number;
+  wrong: number;
 }
 
 // --- Woodpecker drills (specs/features/03-tactics/woodpecker.md) ---

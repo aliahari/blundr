@@ -1995,7 +1995,28 @@ a.link-button {
 .woodpecker-summary > p { margin: 0.75rem 0; }
 .woodpecker-slowest { padding-left: 1.25rem; display: grid; gap: 0.25rem; }
 .woodpecker-slowest li span { margin-right: 0.75rem; }
-.tactic-history { font-size: 0.8rem; color: var(--text-secondary); margin-top: -0.35rem; }
+.tactic-history {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+.history-dots { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+.history-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--border);
+}
+.history-dot.right { background: var(--success); }
+.history-dot.wrong { background: var(--error); }
+.history-dot.today {
+  width: 0.75rem;
+  height: 0.75rem;
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--text-secondary);
+}
 
 /* Analysis board (specs/features/analysis-board/design.md) */
 .analysis-modal {
