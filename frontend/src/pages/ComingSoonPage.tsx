@@ -1,15 +1,11 @@
 /**
- * Strategy and Endgames before their phases ship: one sentence on what the
+ * Strategy before its phase ships: one sentence on what the
  * area will train, from the mission's table (specs/mission.md).
  */
 const AREAS = {
   strategy: {
     title: 'Strategy',
     text: "The slow mistakes from your games that the engine sees: bad trades, pawn-structure errors, misplaced pieces, with the plan you missed explained in plain language.",
-  },
-  endgames: {
-    title: 'Endgames',
-    text: 'The won or drawn endgames from your games that slipped away, replayed against the engine until you can win or hold them.',
   },
 } as const;
 

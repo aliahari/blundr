@@ -13,6 +13,8 @@ import {
   NamedLine,
   SuggestedFamily,
   DeviationInfo,
+  EndgameItem,
+  EndgameMonth,
   PositionPanel,
   RepertoireGraph,
   ExplanationInfo,
@@ -377,6 +379,14 @@ export const stopWoodpeckerSet = async (id: number): Promise<WoodpeckerSet> =>
 /** Every theme's totals and monthly miss rate (progress-stats D3). */
 export const getTacticThemes = async (months: number = 12): Promise<TacticThemes> =>
   authFetch<TacticThemes>(`/stats/tactic-themes?months=${months}`);
+
+/** Endgame conversion per month, last 12 months, oldest first (specs/features/04-endgames D8). */
+export const getEndgameStats = async (): Promise<EndgameMonth[]> =>
+  authFetch<EndgameMonth[]>('/stats/endgames');
+
+/** The user's missed endgames, newest first. */
+export const getEndgames = async (): Promise<EndgameItem[]> =>
+  authFetch<EndgameItem[]>('/endgames');
 
 /** A right or wrong answer; a wrong one starts the card over. */
 export const answerCard = async (cardId: number, correct: boolean): Promise<ReviewCardInfo> =>

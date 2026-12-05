@@ -15,6 +15,7 @@ import TacticsLayout from './pages/TacticsLayout';
 import WoodpeckerDrill from './pages/WoodpeckerDrill';
 import WoodpeckerPage from './pages/WoodpeckerPage';
 import ComingSoonPage from './pages/ComingSoonPage';
+import EndgamesPage from './pages/EndgamesPage';
 import SettingsPage from './pages/SettingsPage';
 import { IconLichess, IconLogout } from './components/icons';
 
@@ -173,7 +174,7 @@ function App() {
             </Route>
             <Route path="/stats/tactics" element={<TacticsStatsPage />} />
             <Route path="/strategy" element={<ComingSoonPage area="strategy" />} />
-            <Route path="/endgames" element={<ComingSoonPage area="endgames" />} />
+            <Route path="/endgames" element={<EndgamesPage />} />
             <Route path="/settings" element={<SettingsPage onSaved={refreshUser} />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

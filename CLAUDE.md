@@ -176,6 +176,32 @@ first touches it. Don't add a second module-level `TestClient`.
     is `TacticsLayout` (tabs Review | Woodpecker), `WoodpeckerPage` and `WoodpeckerDrill`; the
     board is `components/TacticLinePlayer.tsx` (`mode` review | drill), shared with the review
     queue. A drill visit posts one tactics ring run (`woodpecker:<set id>`).
+- Endgames (specs/features/04-endgames/; F1 missed endgames shipped, F2 play-it-out next):
+  - `services/endgame_outcome.py` — pure: expected result from an eval (`ENDGAME_WIN_CP` 300 /
+    `ENDGAME_DRAW_CP` 100, the band between is the gap) or a tablebase category, the ending type
+    (`ENDING_LABELS`: King and pawn, Rook, Minor piece, Queen, Rook and minor, Mixed) and
+    `find_mistake()`: the target is the best result the window reached before a user move; the
+    mistake is the user move after which it drops below that and doesn't come back. Clock losses
+    (`CLOCK_ENDINGS`) are never items.
+  - `services/endgame_service.py` — `check_game()`: from the first endgame position, when the
+    stored evals say the user stood better than the game ended, re-evaluates the window at
+    `ENDGAME_DEPTH` (tablebase first at ≤ 7 pieces) and creates, updates in place or deletes the
+    game's one `Endgame` row (a user move that was the engine's best is never the mistake); a
+    game with `termination` NULL is skipped, version untouched. Run
+    by the tactics backfill job (a game is picked when either version is behind). Engine and
+    tablebase calls all come before any write (the tablebase caches in its own session).
+    `conversion_by_month()` behind `GET /stats/endgames` (stored evals only, no engine);
+    `GET /endgames` (`routes/endgames.py`) lists the items.
+  - `services/tablebase.py` — Lichess tablebase (`TABLEBASE_URL`, Blundr's User-Agent), one
+    request at a time, 60 s back-off on a 429, cached forever in `tablebase_cache`; `probe()`
+    never raises (`None` = ask the engine). Tests point `TABLEBASE_URL` at a dead local port.
+  - `services/endgame_explanations.py` — Claude explains each item (`what_went_wrong` /
+    `the_idea`, `ENDGAME_PROMPT_VERSION`), a second batch kind in the explanation worker
+    (`ExplanationBatch.kind="endgame"`, custom ids `eg-<id>-<ply>-<best_uci>`, so a result for a
+    row the detector has since changed isn't stored). Refused twice → `explanation_model=
+    "refused"`, not re-sent until the prompt version changes.
+  - Frontend: `/endgames` is `pages/EndgamesPage.tsx` (the conversion chart, clock losses as a
+    note, items grouped by ending type); `ComboChart` takes an optional dashed `line2`.
 - `services/srs_service.py` — FSRS scheduling via py-fsrs (`fsrs`), right or wrong (no grade
   buttons; specs/features/fsrs/fsrs.md); the only module that imports `fsrs`.
   `apply_answer(card, correct)` mutates a `ReviewCard` in place: right is FSRS `Good`, wrong is
@@ -215,6 +241,14 @@ a theme's miss rate has its denominator), with the theme, the winning line and t
 (`kind="tactic"`, source `tactic_id`): `find` for missed, `spot` + `avoid` for allowed; `step` is the
 index among the winner's plies. The tactics backfill re-points old blunder cards in place (SM-2
 state and `ReviewLog` kept); punish cards of missed tactics stay `kind="blunder"`, unserved.
+`Endgame` (`endgames`, Phase 4) is a missed endgame, at most one per game: the user move (`ply`,
+`fen_start` before it) that let the expected result (`target` win / draw) go when the game also
+ended worse (`actual` draw / loss), the better move and its line, evals / tablebase categories,
+`ending_type`, Claude's explanation and `detector_version`. No cards yet (F2 adds `endgame`
+cards). `AnalyzedGame.termination` is Lichess's `status` (NULL = not known yet, filled by the
+move backfill; "unknown" = Lichess no longer has the game); `AnalyzedGame.endgames_version` is
+the detector version a game was checked with. `ExplanationBatch.kind` is "opening" or
+"endgame". `tablebase_cache` keeps raw tablebase answers by FEN without move counters.
 Opening cards are practised as whole lines, per course (`GET /reviews/line?course_id=`,
 `OpeningPractice.tsx` with `courseId`, the course page's Review): from the start to the end of the
 branch holding the most urgent due card of that course, staying on that course's lines; the user plays every one of
@@ -348,6 +382,12 @@ of a week-long session's usage was re-reading its own history). So:
 ## Project log
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
+
+- **2026-12-05 · Missed endgames (Phase 4 F1, PR pending).** `/endgames` shows monthly
+  conversion (won from winning, held from drawn) and the missed endgames by type, explained by
+  Claude. Schema change (`endgames`, `tablebase_cache`, three columns): back up the production DB
+  before deploy. The first sync after deploy re-exports every game once to fill `termination`;
+  the first backfill run then screens every old game. Follow-up: F2 (play it out) is next.
 
 - **2026-12-04 · FSRS replaces SM-2 (specs/features/fsrs).** Answers are scheduled by
   py-fsrs on default parameters (Good / Again); four new `review_cards` columns, filled on deploy
