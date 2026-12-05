@@ -427,3 +427,42 @@ def test_history_days_in_the_users_timezone():
     _set("UPDATE users SET timezone = 'Europe/Zurich' WHERE id = ?", (uid,))
     assert _tactic_review(h)["history"]["times"] == 2
 
+
+
+# --- Spacing: never two puzzles from the same game moment back to back --------
+# (specs/features/03-tactics/tactics-polish.md, S)
+
+def _spacing_setup(name: str, *, other_game: bool = True):
+    h, uid = _user(name)
+    game = _game(uid, f"{name}1")
+    t20 = _tactic(uid, game, "missed", ply=20, line=FIND_LINE)
+    t21 = _tactic(uid, game, "allowed", ply=21, line=SPOT_LINE)
+    _card(uid, t20, "find", 0, due="2026-01-01 00:00:00", reviewed=True)
+    _card(uid, t21, "spot", 0, due="2026-01-02 00:00:00", reviewed=True)
+    other = None
+    if other_game:
+        other = _tactic(uid, _game(uid, f"{name}2"), "missed", ply=20, line=FIND_LINE)
+        _card(uid, other, "find", 0, due="2026-01-03 00:00:00", reviewed=True)
+    return h, uid, t20, t21, other
+
+
+def test_spacing_skips_the_same_game_moment():
+    h, _, t20, _, other = _spacing_setup("tac_space_a")
+    assert _tactic_review(h, after=t20)["tactic_id"] == other
+
+
+def test_spacing_serves_a_close_tactic_when_nothing_else_is_due():
+    h, _, t20, _, _ = _spacing_setup("tac_space_b", other_game=False)
+    assert _tactic_review(h, after=t20)["tactic_id"] == t20
+
+
+def test_spacing_without_after_is_unchanged():
+    h, _, t20, _, _ = _spacing_setup("tac_space_c")
+    assert _tactic_review(h)["tactic_id"] == t20
+
+
+def test_spacing_ignores_another_users_tactic():
+    h, _, t20, _, _ = _spacing_setup("tac_space_d")
+    _, _, foreign, _, _ = _spacing_setup("tac_space_d_other", other_game=False)
+    assert _tactic_review(h, after=foreign)["tactic_id"] == t20
+    assert _tactic_review(h, after=999999)["tactic_id"] == t20
