@@ -36,3 +36,7 @@ Thumbs.db
 *.tsbuildinfo
 .eslintcache
 .prettiercache
+
+# Emitted by `tsc -b` (tsconfig.node.json is composite); the source is vite.config.ts
+vite.config.js
+vite.config.d.ts
