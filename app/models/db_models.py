@@ -608,6 +608,8 @@ class ExplanationBatch(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     prompt_version: Mapped[int | None] = mapped_column(Integer, nullable=True)  # null: before v4
+    # "opening" | "endgame" (specs/features/04-endgames, D7): each cycle reads only its own
+    kind: Mapped[str] = mapped_column(String(10), default="opening", server_default="opening")
 
 
 class ExplanationRequest(Base):

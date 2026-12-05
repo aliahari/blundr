@@ -187,8 +187,8 @@ def build_params(item: ExplanationInput, model: str) -> dict[str, Any]:
     }
 
 
-def parse_explanation(message: Any) -> dict[str, str | None] | None:
-    """The explanation in a Message, or None if refused or unusable."""
+def message_json(message: Any) -> dict | None:
+    """The JSON object a Message's text holds, or None if refused or not an object."""
     if getattr(message, "stop_reason", None) == "refusal":
         return None
     text = next((b.text for b in message.content if getattr(b, "type", None) == "text"), None)
@@ -198,7 +198,13 @@ def parse_explanation(message: Any) -> dict[str, str | None] | None:
         data = json.loads(text)
     except ValueError:
         return None
-    if not isinstance(data, dict):
+    return data if isinstance(data, dict) else None
+
+
+def parse_explanation(message: Any) -> dict[str, str | None] | None:
+    """The explanation in a Message, or None if refused or unusable."""
+    data = message_json(message)
+    if data is None:
         return None
     theirs, why, plan = data.get("their_move"), data.get("why_this_move"), data.get("plan")
     if not (isinstance(plan, str) and plan.strip() and isinstance(why, str) and why.strip()):
@@ -604,7 +610,8 @@ async def run_explanation_cycle(claude: ClaudeClient | None, engine=None) -> dic
     try:
         async with async_session() as db:
             open_batches = (await db.scalars(
-                select(ExplanationBatch).where(ExplanationBatch.status != "ended")
+                select(ExplanationBatch).where(ExplanationBatch.status != "ended",
+                                               ExplanationBatch.kind == "opening")
             )).all()
             still_open = False
             for batch in open_batches:
@@ -664,7 +671,7 @@ async def run_explanation_cycle(claude: ClaudeClient | None, engine=None) -> dic
             ]
             batch_id = await claude.create_batch(requests)
             db.add(ExplanationBatch(batch_id=batch_id, model=model, status="in_progress",
-                                    prompt_version=PROMPT_VERSION))
+                                    prompt_version=PROMPT_VERSION, kind="opening"))
             await db.commit()
             summary["submitted"] = len(requests)
             logger.info(f"Explanation batch {batch_id}: {len(requests)} positions ({model})")
@@ -682,16 +689,22 @@ async def explanation_worker(kick: asyncio.Event) -> None:
     if not settings.ANTHROPIC_API_KEY:
         logger.info("No ANTHROPIC_API_KEY: opening explanations are off")
         return
+    from .endgame_explanations import run_endgame_cycle  # it imports this module
+
     claude = claude_client()
     while True:
-        try:
-            summary = await run_explanation_cycle(claude)
-            if any(summary.values()):
-                logger.info(f"Explanation cycle: {summary}")
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("Explanation cycle failed; trying again next time")
+        # Openings, then missed endgames (specs/features/04-endgames, D7): each its own
+        # batch kind, so one failing or waiting never holds the other back.
+        for name, cycle in (("Explanation", lambda: run_explanation_cycle(claude)),
+                            ("Endgame explanation", lambda: run_endgame_cycle(claude))):
+            try:
+                summary = await cycle()
+                if any(summary.values()):
+                    logger.info(f"{name} cycle: {summary}")
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception(f"{name} cycle failed; trying again next time")
         try:
             await asyncio.wait_for(kick.wait(), timeout=settings.EXPLANATION_POLL_SECONDS)
             await asyncio.sleep(30)  # let a run of acceptances land in one batch
