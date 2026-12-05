@@ -290,7 +290,16 @@ export default function TacticLinePlayer({ practice: t, mode, onFinished, onNext
                 <div className="theme-chips" aria-label="Themes">
                   {themes.map((label) => <span key={label} className="theme-chip">{label}</span>)}
                 </div>
-                <p className="tactic-explanation">{gameNote(t)}{t.explanation ? ` ${asSentence(t.explanation)}` : ''}</p>
+                {t.ai_explanation ? (
+                  <dl className="tactic-explanation tactic-ai">
+                    <dt>{t.card_type === 'spot' ? 'Their winning move' : 'The best move'}</dt>
+                    <dd>{t.ai_explanation.best_move}</dd>
+                    <dt>Your move in the game</dt>
+                    <dd>{t.ai_explanation.your_move}</dd>
+                  </dl>
+                ) : (
+                  <p className="tactic-explanation">{gameNote(t)}{t.explanation ? ` ${asSentence(t.explanation)}` : ''}</p>
+                )}
                 <p className="tactic-game">
                   <a href={`https://lichess.org/${t.lichess_game_id}`} target="_blank" rel="noopener noreferrer">
                     Your game vs {t.opponent} · {formatGameDate(t.played_at)} · move {t.move_number}

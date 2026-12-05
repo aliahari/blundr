@@ -464,6 +464,13 @@ export interface TacticPractice {
   opponent: string;
   played_at: string; // naive UTC
   history?: TacticHistory | null; // review queue only; null in Woodpecker
+  ai_explanation?: TacticAiExplanation | null; // Claude's, shown after solving; null until written
+}
+
+/** Claude's explanation of a tactic, in two parts (tactics-polish.md, E). */
+export interface TacticAiExplanation {
+  best_move: string; // why the puzzle's solution works
+  your_move: string; // what was wrong with the move played in the game
 }
 
 /** The tactic's review history before this review (progress-stats D4). */

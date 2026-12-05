@@ -1870,6 +1870,15 @@ body {
   background: rgba(212, 163, 74, 0.15);
 }
 .tactic-explanation { color: var(--text); }
+.tactic-ai { margin: 0; display: grid; gap: 0.15rem; }
+.tactic-ai dt {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-secondary);
+}
+.tactic-ai dd { margin: 0 0 0.45rem; }
+.tactic-ai dd:last-child { margin-bottom: 0; }
 .tactic-game { font-size: 0.85rem; }
 .tactic-game a { color: var(--primary-light); }
 
