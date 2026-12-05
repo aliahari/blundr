@@ -117,7 +117,7 @@ describe('analyse', () => {
     const updates: EngineLine[][] = [];
     analyse(START, (lines) => updates.push(lines));
     stopAnalysis();
-    expect(w.sent.at(-1)).toBe('stop');
+    expect(w.sent[w.sent.length - 1]).toBe('stop');
     w.emit('info depth 5 multipv 1 score cp 30 pv e2e4');
     expect(updates).toHaveLength(0);
   });
