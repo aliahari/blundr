@@ -198,6 +198,33 @@ async def test_bad_moves_raise():
             await step(None, _eg(KQK, "win"), moves, _FakeTablebase(), _NoEngine())
 
 
+# Rooks and kings shuffling: the position after e1e2 comes back every 4 plies
+_SHUFFLE = ["e1e2", "h8h7", "e2e1", "h7h8"] * 2 + ["e1e2"]
+
+
+@pytest.mark.asyncio
+async def test_player_completes_threefold():
+    held = await step(None, _eg(KRKR, "draw"), _SHUFFLE, _FakeTablebase(), _NoEngine())
+    assert (held.status, held.reply_uci, held.slipped) == ("secured", None, None)
+    conv = await step(None, _eg(KRKR, "win"), _SHUFFLE, _FakeTablebase(), _StubEngine(0))
+    assert conv.status == "failed" and conv.slipped.ply == 9
+
+
+@pytest.mark.asyncio
+async def test_reply_completes_threefold():
+    # The player's e2e1 (7th ply); the reply h7h8 brings the start position back a third time
+    out = await step(None, _eg(KRKR, "draw"), _SHUFFLE[:7], _FakeTablebase(),
+                     _StubEngine(0, "h7h8"))
+    assert (out.status, out.reply_uci) == ("secured", "h7h8")
+
+
+@pytest.mark.asyncio
+async def test_run_past_the_limit_raises():
+    moves = _run(10) + [_BLACK[9], "c4c5"]
+    with pytest.raises(ValueError):
+        await step(None, _eg(TEN, "win"), moves, _FakeTablebase(), _StubEngine(-500))
+
+
 # --- the route ---------------------------------------------------------------------------
 
 

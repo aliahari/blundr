@@ -9,8 +9,9 @@ fails mid-run); after ENDGAME_SECURE_MOVES player moves it is secured in the tar
 better and failed otherwise; else the opponent replies, and a reply that ends the game is
 judged like the player's move.
 
-Games end on checkmate, stalemate, insufficient material and the automatic 75-move / fivefold
-rules (`claim_draw=False`); a threefold or 50-move claim isn't taken.
+Games end on checkmate, stalemate, insufficient material, the automatic 75-move / fivefold
+rules and a threefold repetition within the run's moves (R7.3: a drawn end, so it secures a hold
+and fails a convert). The 50-move claim isn't taken.
 """
 from __future__ import annotations
 
@@ -37,12 +38,19 @@ def _replay(fen: str, moves: list[str]) -> chess.Board:
         board.push(move)
     if len(moves) % 2 == 0:
         raise ValueError("the run must end on the player's move")
+    if (len(moves) + 1) // 2 > settings.ENDGAME_SECURE_MOVES:
+        raise ValueError("the run is over")
     return board
+
+
+def _game_over(board: chess.Board) -> bool:
+    """The run's game has ended: an automatic end or a threefold repetition (R7.3)."""
+    return board.is_game_over(claim_draw=False) or board.is_repetition(3)
 
 
 def _game_result(board: chess.Board, user: chess.Color) -> Result:
     outcome = board.outcome(claim_draw=False)
-    if outcome.winner is None:
+    if outcome is None or outcome.winner is None:  # None: the threefold
         return "draw"
     return "win" if outcome.winner == user else "loss"
 
@@ -99,7 +107,7 @@ async def step(
             slipped=SlipOut(ply=len(moves), played_uci=moves[-1], better_uci=better),
         )
 
-    if board.is_game_over(claim_draw=False):
+    if _game_over(board):
         if RANK[_game_result(board, user)] >= RANK[target]:
             return EndgameMoveOut(status="secured")
         return await failed()
@@ -115,7 +123,7 @@ async def step(
     if reply is None:  # the tablebase listed no move and the engine gave none
         raise RuntimeError("no reply for a position that isn't over")
     board.push_uci(reply)
-    if board.is_game_over(claim_draw=False):
+    if _game_over(board):
         if RANK[_game_result(board, user)] >= RANK[target]:
             return EndgameMoveOut(status="secured", reply_uci=reply)
         return await failed(reply)

@@ -554,7 +554,9 @@ class EndgameMoveIn(BaseModel):
 
 
 class SlipOut(BaseModel):
-    """Where a failed run slipped (R7.4)."""
+    """Where a failed run slipped (R7.4). A run failed at the ENDGAME_SECURE_MOVES limit
+    for ending in the gap points at the player's last move, not necessarily where the edge
+    was lost."""
     ply: int  # the player's slipping move: its 1-based index in the run's moves
     played_uci: str
     better_uci: str | None  # the tablebase's or the engine's best before it
