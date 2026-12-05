@@ -68,6 +68,14 @@ result.
 **R6 — Endgame cards.** Each item gets one `endgame` card (type "convert" when the target is a
 win, "hold" when it's a draw), scheduled by FSRS (`srs_service.apply_answer(card, correct)`: right = Good, wrong = Again) like every other card, counted against
 `max_new_per_day` like tactics.
+- **R6.1 No duplicates with Tactics** (owner, 2026-12-05): an item whose mistake is the same move
+  as a missed or allowed tactic **with a named theme** (same game, same ply) gets no endgame card;
+  the tactics trainer already drills it. It still counts in the stats and shows in the list,
+  marked "Trained in Tactics". A tactic with no theme (the trainer's fallback: the opponent's
+  best move after a big drop) doesn't count: the endgame card is the better lesson there. On
+  production's first run, 4 of 7 items matched a themed tactic (dropped rooks, a pin, a
+  back-rank mate) and 2 more only a no-theme one (among them a won rook ending let slip into
+  stalemate), so 3 items get endgame cards.
 
 **R7 — The run.** The player plays from the item's start position against the server.
 - **R7.1** The opponent replies with the tablebase's best move (≤ 7 pieces) or Stockfish's.

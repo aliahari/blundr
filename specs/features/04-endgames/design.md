@@ -191,6 +191,13 @@ for v1; the tablebase's distance-to-zero could tighten it later.
   startup (`db._backfill_endgame_cards`, idempotent). `kind="endgame"`, `card_type` "convert" or
   "hold", `step` 0, via `new_review_card()`. Served through `_served_filter` like other kinds;
   `/reviews/due?kind=endgame` gives the queue.
+- **Duplicates with Tactics are skipped** (R6.1): no card is made when a `Tactic` exists with the
+  same `game_id`, the same `ply`, `outcome` in ("missed", "allowed") and a non-empty `themes`
+  list (both use the user's move, 1-based; `themes` is JSON text, `"[]"` = no theme). Checked when the card would be created, in the detector and in
+  `_backfill_endgame_cards`; the tactics step runs before the endgame step for a game, so its
+  tactics already exist. A card already made is never deleted by a later tactic. `GET /endgames`
+  adds `in_tactics: bool` per item, and the list on `/endgames` shows "Trained in Tactics" for
+  those.
 - Scheduling is FSRS (specs/features/fsrs), untouched: the graded run calls
   `srs_service.apply_answer(card, correct)` through `POST /reviews/{id}` like every other kind;
   a new card's FSRS columns stay NULL until its first answer. Replays never call it.

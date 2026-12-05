@@ -35,11 +35,11 @@
 ### Task 1: Endgame cards
 
 **Files:**
-- Modify: `app/models/db_models.py` (`ReviewCard.endgame_id` FK nullable, relationship `endgame`; `Endgame.cards` with cascade; `CARD_SOURCE_COLUMNS["endgame"] = "endgame_id"`; unique index `ux_review_cards_endgame` on (`endgame_id`, `card_type`, `step`)), `app/db.py` (column, index, `_backfill_endgame_cards`), `app/services/endgame_service.py` (`check_game` creates the card for a new row), `app/routes/reviews.py` (`CARD_LOADS` and `cards_to_responses` include the new kind)
+- Modify: `app/routes/endgames.py` + `app/models/schemas.py` (`EndgameItemOut.in_tactics: bool`), `frontend/src/pages/EndgamesPage.tsx` ("Trained in Tactics" on those items), `app/models/db_models.py` (`ReviewCard.endgame_id` FK nullable, relationship `endgame`; `Endgame.cards` with cascade; `CARD_SOURCE_COLUMNS["endgame"] = "endgame_id"`; unique index `ux_review_cards_endgame` on (`endgame_id`, `card_type`, `step`)), `app/db.py` (column, index, `_backfill_endgame_cards`), `app/services/endgame_service.py` (`check_game` creates the card for a new row), `app/routes/reviews.py` (`CARD_LOADS` and `cards_to_responses` include the new kind)
 - Test: `tests/test_endgame_cards.py`
 
 **Interfaces:**
-- Produces: one card per `Endgame`: `kind="endgame"`, `card_type` `"convert"` (target win) or `"hold"` (target draw), `step=0`, made with `new_review_card()`. `GET /reviews/due?kind=endgame` returns them; they count against `max_new_per_day` as one item each.
+- Produces: one card per `Endgame` **unless a `Tactic` with the same `game_id`, the same `ply`, `outcome` in ("missed", "allowed") and non-empty `themes` exists** (R6.1, design D10): `kind="endgame"`, `card_type` `"convert"` (target win) or `"hold"` (target draw), `step=0`, made with `new_review_card()`. `GET /reviews/due?kind=endgame` returns them; they count against `max_new_per_day` as one item each.
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_new_endgame_gets_card`: `check_game` on F1's qualifying fixture → one card, `kind="endgame"`, type matches target.
@@ -47,6 +47,9 @@
   - `test_rerun_keeps_card`: re-detecting in place keeps the card id and its FSRS columns; deleting the row deletes the card.
   - `test_due_queue_serves_endgame`: `GET /reviews/due?kind=endgame` returns the card; it uses one slot of `max_new_per_day`.
   - `test_answer_schedules_with_fsrs`: `POST /reviews/{id} {"correct": true}` → `stability` set, a `ReviewLog` "good".
+  - `test_tactic_duplicate_gets_no_card`: an `Endgame` at ply 52 and a `Tactic` (outcome "missed", themes `["hanging_piece"]`) in the same game at ply 52 → no card, from both `check_game` and `_backfill_endgame_cards`; an "allowed" tactic there with themes `[]`, a `found` tactic at that ply, or a themed one at another ply doesn't stop the card.
+  - `test_later_tactic_keeps_card`: a card already made stays when a matching tactic appears afterwards.
+  - `test_list_marks_in_tactics`: `GET /endgames` returns `in_tactics: true` for the duplicate, `false` otherwise.
 - [ ] **Step 2: Run** `uv run pytest tests/test_endgame_cards.py -v` → FAIL.
 - [ ] **Step 3: Implement.** If the target changes on a re-detection, update `card_type` in place.
 - [ ] **Step 4: Run** with `tests/test_review_queues.py tests/test_migrations.py` → PASS.
