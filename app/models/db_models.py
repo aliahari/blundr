@@ -125,6 +125,11 @@ class AnalyzedGame(Base):
     # The tactics detector version this game was last checked with (Phase 3);
     # NULL = never checked.
     tactics_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # How the game ended, Lichess's `status` (mate, resign, outoftime, timeout,
+    # draw, stalemate...; specs/features/04-endgames, D2). NULL = not known
+    # yet (older games get it from the move backfill), "unknown" = Lichess
+    # no longer has the game.
+    termination: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     user: Mapped[User] = relationship(back_populates="games")
     blunders: Mapped[list["Blunder"]] = relationship(back_populates="game", cascade="all, delete-orphan")

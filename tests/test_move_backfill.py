@@ -43,7 +43,9 @@ class TestPositionsFromMoves:
         assert user_moves == 1
 
 
-def _lichess_game(game_id: str, moves: list[str], speed: str = "rapid") -> LichessGame:
+def _lichess_game(
+    game_id: str, moves: list[str], speed: str = "rapid", end_status: str = "resign",
+) -> LichessGame:
     return LichessGame(
         id=game_id,
         created_at=datetime(2026, 9, 1, 12, 0),
@@ -51,6 +53,7 @@ def _lichess_game(game_id: str, moves: list[str], speed: str = "rapid") -> Liche
         black=Player(id="opp", name="Opp", color="black"),
         moves=moves,
         speed=speed,
+        end_status=end_status,
     )
 
 
@@ -78,20 +81,29 @@ async def temp_db(tmp_path, monkeypatch):
     await engine.dispose()
 
 
-async def _seed(session_factory, games: list[tuple[str, str, bool]]) -> int:
-    """games: (lichess id, user colour, already has positions). Returns user id."""
+_POSITIONS = '[{"san": "d4", "uci": "d2d4", "eval_cp": 10, "best_uci": "d2d4"}]'
+
+
+async def _seed(session_factory, games: list[tuple]) -> int:
+    """
+    games: (lichess id, user colour, already has positions[, termination]).
+    A game with positions has its termination already, unless one is given
+    (None: an older game that still needs it). Returns user id.
+    """
     async with session_factory() as s:
         user = User(username="filler")
         s.add(user)
         await s.flush()
-        for lichess_id, color, has_positions in games:
+        for lichess_id, color, has_positions, *rest in games:
+            termination = rest[0] if rest else ("resign" if has_positions else None)
             s.add(AnalyzedGame(
                 user_id=user.id, lichess_game_id=lichess_id, lichess_username="tester",
                 user_color=color, white_name="W", black_name="B", result="1-0",
                 played_at=datetime(2026, 9, 1, 12, 0),
-                positions='[{"san": "d4", "uci": "d2d4", "eval_cp": 10, "best_uci": "d2d4"}]'
-                if has_positions else None,
+                positions=_POSITIONS if has_positions else None,
                 user_moves=1 if has_positions else None,
+                termination=termination,
+                tactics_version=2 if has_positions else None,
             ))
         await s.commit()
         return user.id
@@ -183,6 +195,63 @@ class TestBackfillMoves:
             first_week=week_start(row.played_at.date()), weeks=1, phase=None,
         )[0]
         assert (point["user_moves"], point["tactics"]) == (2, 1)
+
+
+class TestBackfillTermination:
+    """How each game ended (specs/features/04-endgames/design.md, D2)."""
+
+    @pytest.mark.asyncio
+    async def test_backfill_fills_termination_on_games_with_moves(self, temp_db):
+        user_id = await _seed(temp_db, [("has0001", "white", True, None)])
+        fake = _FakeLichess({
+            "has0001": _lichess_game("has0001", ["e4", "e5"], end_status="outoftime"),
+        })
+        job = AnalysisJob()
+
+        filled = await backfill_moves(job, user_id, fake)
+
+        assert filled == 0  # no game got its moves
+        assert fake.calls == [["has0001"]]
+        row = (await _rows(temp_db, user_id))["has0001"]
+        assert row.termination == "outoftime"
+        assert row.positions == _POSITIONS  # never overwritten
+        assert row.user_moves == 1
+        assert row.tactics_version == 2
+        assert (job.backfill_total, job.backfill_done) == (1, 1)
+
+    @pytest.mark.asyncio
+    async def test_backfill_sets_termination_with_moves(self, temp_db):
+        user_id = await _seed(temp_db, [("old0001", "white", False)])
+        fake = _FakeLichess({
+            "old0001": _lichess_game("old0001", ["e4", "e5", "Nf3"], end_status="mate"),
+        })
+
+        assert await backfill_moves(AnalysisJob(), user_id, fake) == 1
+
+        assert fake.calls == [["old0001"]]
+        row = (await _rows(temp_db, user_id))["old0001"]
+        assert row.termination == "mate"
+        assert [p["san"] for p in json.loads(row.positions)] == ["e4", "e5", "Nf3"]
+        assert row.user_moves == 2
+
+    @pytest.mark.asyncio
+    async def test_backfill_missing_game_termination_unknown(self, temp_db):
+        user_id = await _seed(temp_db, [
+            ("gone0001", "white", True, None),   # has moves: "unknown", not asked again
+            ("gone0002", "white", False),        # no moves: stays NULL, asked again
+        ])
+        fake = _FakeLichess({})
+
+        await backfill_moves(AnalysisJob(), user_id, fake)
+
+        rows = await _rows(temp_db, user_id)
+        assert rows["gone0001"].termination == "unknown"
+        assert rows["gone0001"].positions == _POSITIONS
+        assert rows["gone0002"].termination is None
+        assert rows["gone0002"].positions is None
+
+        await backfill_moves(AnalysisJob(), user_id, fake)
+        assert fake.calls == [["gone0001", "gone0002"], ["gone0002"]]
 
 
 class _FakeGameService:
