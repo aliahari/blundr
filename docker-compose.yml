@@ -24,6 +24,7 @@ services:
     environment:
       APP_NAME: ${APP_NAME:-Chess Blunder Analyzer}
       DEBUG: "False"
+      LOG_FILE: ${LOG_FILE:-/app/data/logs/blundr.log}
       JWT_SECRET: ${JWT_SECRET:?Set a real JWT_SECRET in .env before deploying — see .env.example}
       JWT_EXPIRES_MINUTES: ${JWT_EXPIRES_MINUTES:-10080}
       DATABASE_URL: sqlite+aiosqlite:////app/data/blundr.db
