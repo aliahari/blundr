@@ -24,6 +24,7 @@ from .routes import (
     analysis_router,
     auth_router,
     courses_router,
+    endgames_router,
     games_router,
     openings_router,
     repertoire_router,
@@ -34,9 +35,11 @@ from .routes import (
     woodpecker_router,
 )
 from .services.explanation_service import explanation_worker, finish_direct_calls
-from .services.lichess_client import LichessClient
+from .services.lichess_client import USER_AGENT, LichessClient
 from .services.masters_service import MastersBook, ensure_masters_db, masters_db_path
 from .services.opening_book import load_opening_book
+from .services.tablebase import Tablebase
+from .services.tactics_backfill import set_tablebase
 from .utils.exceptions import (
     GameNotFoundError,
     InvalidDateRangeError,
@@ -79,7 +82,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # defaults) on /api/games/user/{username} instead of a clearer 4xx —
     # confirmed by testing the same request with a custom UA, which reached
     # the real backend (got a genuine 429) instead of the disguised 404.
-    lichess_headers = {"User-Agent": f"Blundr/{settings.APP_VERSION} (+https://blundr.ch)"}
+    lichess_headers = {"User-Agent": USER_AGENT}
     if settings.LICHESS_TOKEN:
         # Raises the Lichess games-export rate limit (20 -> 30 req/s; see
         # config.py). This client only ever talks to lichess.org, so a
@@ -97,6 +100,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         headers={"User-Agent": lichess_headers["User-Agent"]},
     )
     app.state.oauth_http = oauth_http
+    # Endgames (Phase 4): the Lichess tablebase, no token, a few seconds' timeout
+    tablebase_http = httpx.AsyncClient(timeout=5, headers={"User-Agent": USER_AGENT})
+    app.state.tablebase = Tablebase(tablebase_http, settings.TABLEBASE_URL)
+    set_tablebase(app.state.tablebase)  # the backfill job's endgame step uses it
     app.state.builder_jobs = {}  # user_id -> the builder's prefetch task
     app.state.analysis_jobs = {}  # user_id -> AnalysisJob (in-memory progress)
     app.state.tactics_jobs = {}  # user_id -> TacticsJob (tactics backfill, Phase 3)
@@ -133,6 +140,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     await finish_direct_calls()
     await http_client.aclose()
     await oauth_http.aclose()
+    set_tablebase(None)
+    await tablebase_http.aclose()
     logger.info("Shutting down application")
 
 
@@ -170,6 +179,7 @@ app.include_router(openings_router, prefix="/api")
 app.include_router(courses_router, prefix="/api")
 app.include_router(training_router, prefix="/api")
 app.include_router(woodpecker_router, prefix="/api")
+app.include_router(endgames_router, prefix="/api")
 
 
 # Global exception handlers

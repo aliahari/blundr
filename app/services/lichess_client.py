@@ -27,6 +27,10 @@ from ..utils.exceptions import (
 
 logger = logging.getLogger(__name__)
 
+# Lichess (or infra in front of it) silently 404s requests carrying generic
+# HTTP-library User-Agents, so every Lichess-owned host gets this one.
+USER_AGENT = f"Blundr/{settings.APP_VERSION} (+https://blundr.ch)"
+
 
 class LichessClient:
     """

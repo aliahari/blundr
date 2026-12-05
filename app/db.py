@@ -123,6 +123,8 @@ async def create_tables() -> None:
             ("repertoire_checked_at", "DATETIME"),
             ("repertoire_plies", "INTEGER"),
             ("tactics_version", "INTEGER"),
+            ("termination", "VARCHAR(20)"),
+            ("endgames_version", "INTEGER"),
         ])
         await _add_missing_columns(conn, "review_cards", [
             ("repertoire_move_id", "INTEGER REFERENCES repertoire_moves (id)"),
@@ -142,6 +144,8 @@ async def create_tables() -> None:
         # The prompt version a batch was sent with (results are stamped with it)
         await _add_missing_columns(conn, "explanation_batches", [
             ("prompt_version", "INTEGER"),
+            # Opening or endgame batch (specs/features/04-endgames, D7)
+            ("kind", "VARCHAR(10) DEFAULT 'opening' NOT NULL"),
         ])
         # Daily rings (specs/features/app-structure/daily-rings.md)
         await _add_missing_columns(conn, "users", [

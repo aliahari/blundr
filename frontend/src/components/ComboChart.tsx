@@ -6,6 +6,8 @@ export interface ComboPoint {
   bar: number;
   /** Right-axis series; null = gap (undefined that day), not zero */
   line: number | null;
+  /** Optional second right-axis series (dashed), same scale as `line` */
+  line2?: number | null;
 }
 
 interface ComboChartProps {
@@ -15,6 +17,9 @@ interface ComboChartProps {
   lineLabel: string;
   barColor: string;
   lineColor: string;
+  /** Second line's legend label and colour; drawn only when given */
+  line2Label?: string;
+  line2Color?: string;
   /** Fixed right-axis max (e.g. 100 for percentages) or 'auto' */
   lineMax?: number | 'auto';
   /** Suffix for right-axis / tooltip values, e.g. '%' */
@@ -54,7 +59,7 @@ const fmtDate = (iso: string): string => {
  * legend, and per-axis labels keep the scales from being conflated.
  */
 function ComboChart({
-  title, points, barLabel, lineLabel, barColor, lineColor,
+  title, points, barLabel, lineLabel, barColor, lineColor, line2Label, line2Color,
   lineMax = 'auto', lineSuffix = '', labelEvery = 7, actions, titleLink,
   formatDate = fmtDate,
 }: ComboChartProps) {
@@ -67,7 +72,10 @@ function ComboChart({
   const barW = Math.max(2, Math.min(14, slot - 2)); // ≥2px gap between bars
 
   const yBarMax = niceMax(Math.max(...points.map(p => p.bar), 1));
-  const lineVals = points.map(p => p.line).filter((v): v is number => v !== null);
+  const hasLine2 = line2Label !== undefined && line2Color !== undefined;
+  const lineVals = points
+    .flatMap(p => (hasLine2 ? [p.line, p.line2 ?? null] : [p.line]))
+    .filter((v): v is number => v !== null);
   const yLineMax = lineMax === 'auto' ? niceMax(Math.max(...lineVals, 1)) : lineMax;
 
   const yBar = (v: number) => PAD.top + plotH * (1 - v / yBarMax);
@@ -75,19 +83,24 @@ function ComboChart({
   const cx = (i: number) => PAD.left + slot * i + slot / 2;
 
   // Line segments, broken at null gaps; a value with no neighbour is a dot
-  const segments: string[] = [];
-  const dots: [number, number][] = [];
-  let current: [number, number][] = [];
-  const flush = () => {
-    if (current.length > 1) segments.push(current.map(([x, y]) => `${x},${y}`).join(' '));
-    else if (current.length === 1) dots.push(current[0]);
-    current = [];
+  const trace = (values: (number | null)[]) => {
+    const segments: string[] = [];
+    const dots: [number, number][] = [];
+    let current: [number, number][] = [];
+    const flush = () => {
+      if (current.length > 1) segments.push(current.map(([x, y]) => `${x},${y}`).join(' '));
+      else if (current.length === 1) dots.push(current[0]);
+      current = [];
+    };
+    values.forEach((v, i) => {
+      if (v === null) flush();
+      else current.push([cx(i), yLine(v)]);
+    });
+    flush();
+    return { segments, dots };
   };
-  points.forEach((p, i) => {
-    if (p.line === null) flush();
-    else current.push([cx(i), yLine(p.line)]);
-  });
-  flush();
+  const { segments, dots } = trace(points.map(p => p.line));
+  const second = hasLine2 ? trace(points.map(p => p.line2 ?? null)) : null;
 
   const isEmpty = points.every(p => p.bar === 0) && lineVals.length === 0;
   const labelIdx = new Set<number>();
@@ -167,6 +180,18 @@ function ComboChart({
             <circle key={`${x}`} cx={x} cy={y} r="3" fill={lineColor} />
           ))}
 
+          {/* Second line: dashed, so it isn't told apart by colour alone */}
+          {second && second.segments.map((seg, i) => (
+            <polyline
+              key={`l2-${i}`} points={seg} fill="none"
+              stroke={line2Color} strokeWidth="2" strokeDasharray="5 4"
+              strokeLinejoin="round" strokeLinecap="round"
+            />
+          ))}
+          {second && second.dots.map(([x, y]) => (
+            <circle key={`l2-${x}`} cx={x} cy={y} r="3" fill={line2Color} />
+          ))}
+
           {/* Hover marker on the line (≥8px) */}
           {hover !== null && points[hover].line !== null && (
             <circle
@@ -204,6 +229,15 @@ function ComboChart({
             <span className="legend-swatch-line" style={{ background: lineColor }} />
             {lineLabel}
           </span>
+          {hasLine2 && (
+            <span className="legend-item">
+              <span
+                className="legend-swatch-line"
+                style={{ background: `repeating-linear-gradient(90deg, ${line2Color} 0 5px, transparent 5px 9px)` }}
+              />
+              {line2Label}
+            </span>
+          )}
         </div>
 
         {hover !== null && (
@@ -220,6 +254,12 @@ function ComboChart({
               <span className="chart-tooltip-value">
                 <span className="chart-tooltip-swatch chart-tooltip-swatch-line" style={{ background: lineColor }} />
                 {fmtLine(points[hover].line!)}
+              </span>
+            )}
+            {hasLine2 && points[hover].line2 != null && (
+              <span className="chart-tooltip-value">
+                <span className="chart-tooltip-swatch chart-tooltip-swatch-line" style={{ background: line2Color }} />
+                {fmtLine(points[hover].line2!)}
               </span>
             )}
           </div>

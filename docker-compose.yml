@@ -65,6 +65,11 @@ services:
       # Woodpecker drills: when a set is done
       WOODPECKER_DONE_SECONDS: ${WOODPECKER_DONE_SECONDS:-10}
       WOODPECKER_DONE_ACCURACY: ${WOODPECKER_DONE_ACCURACY:-0.9}
+      # Missed endgames (Phase 4)
+      ENDGAME_WIN_CP: ${ENDGAME_WIN_CP:-300}
+      ENDGAME_DRAW_CP: ${ENDGAME_DRAW_CP:-100}
+      ENDGAME_DEPTH: ${ENDGAME_DEPTH:-20}
+      TABLEBASE_URL: ${TABLEBASE_URL:-https://tablebase.lichess.ovh}
       # Master move statistics (repertoire graph). Empty = beside blundr.db.
       MASTERS_DB_PATH: ${MASTERS_DB_PATH:-}
       MASTERS_AUTO_BUILD: ${MASTERS_AUTO_BUILD:-True}

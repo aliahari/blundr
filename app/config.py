@@ -147,6 +147,12 @@ class Settings(BaseSettings):
     WOODPECKER_DONE_SECONDS: float = 10.0
     WOODPECKER_DONE_ACCURACY: float = 0.9
 
+    # Missed endgames (specs/features/04-endgames, D1, D3, D5)
+    ENDGAME_WIN_CP: int = 300  # expected win at or above this (user's side)
+    ENDGAME_DRAW_CP: int = 100  # expected draw within ± this
+    ENDGAME_DEPTH: int = 20  # engine depth for positions in an endgame window
+    TABLEBASE_URL: str = "https://tablebase.lichess.ovh"
+
     # Master move statistics built from the 40H database (repertoire graph).
     # Empty = masters.sqlite beside the main database file.
     MASTERS_DB_PATH: str = ""

@@ -521,6 +521,32 @@ class TacticThemesOut(BaseModel):
     themes: list[ThemeTrend]
 
 
+# --- Endgames (specs/features/04-endgames/design.md D8) ---------------------
+
+
+class EndgameMonthOut(BaseModel):
+    """Endgame conversion in one calendar month (user's timezone)."""
+    month: str  # "2026-11"
+    win_games: int  # endgames reached expected to win (stored eval)
+    won: int
+    win_rate: float | None  # % with one decimal; None under 2 games
+    draw_games: int  # endgames reached expected to draw
+    held: int  # drawn or won
+    held_rate: float | None
+    clock_losses: int  # ended worse than expected on the clock: in neither of the above
+
+
+class EndgameItemOut(BaseModel):
+    """One missed endgame from the user's games."""
+    id: int
+    played_at: datetime
+    ending_type: str
+    ending_label: str
+    target: str  # "win" | "draw"
+    actual: str  # "draw" | "loss"
+    explained: bool
+
+
 # --- Woodpecker drills (specs/features/03-tactics/woodpecker.md) ------------
 
 

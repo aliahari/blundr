@@ -18,7 +18,7 @@ import logging
 from typing import Protocol
 
 import chess
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from ..db import async_session
 from ..models.db_models import AnalyzedGame
@@ -60,15 +60,22 @@ def positions_from_moves(moves: list[str], user_color: str) -> tuple[list[dict],
 
 async def backfill_moves(job: AnalysisJob, user_id: int, lichess: _GameExporter) -> int:
     """
-    Fetch and store moves for every one of the user's games that has none.
-    Saves after each Lichess batch, so an interruption keeps what was done.
-    Games Lichess no longer has stay NULL and are asked for again on the
-    next run. Returns how many games got their moves.
+    Fetch and store moves for every one of the user's games that has none,
+    and how the game ended for every game that doesn't know it yet
+    (specs/features/04-endgames, D2). Positions are never overwritten: a
+    game that already has them only gets its termination. Saves after each
+    Lichess batch, so an interruption keeps what was done. A game Lichess no
+    longer has stays NULL and is asked for again on the next run if it has
+    no moves; one with moves gets termination "unknown". Returns how many
+    games got their moves.
     """
     async with async_session() as db:
         pending = (await db.execute(
             select(AnalyzedGame.id, AnalyzedGame.lichess_game_id)
-            .where(AnalyzedGame.user_id == user_id, AnalyzedGame.positions.is_(None))
+            .where(
+                AnalyzedGame.user_id == user_id,
+                or_(AnalyzedGame.positions.is_(None), AnalyzedGame.termination.is_(None)),
+            )
             .order_by(AnalyzedGame.id)
         )).all()
 
@@ -89,13 +96,18 @@ async def backfill_moves(job: AnalysisJob, user_id: int, lichess: _GameExporter)
         async with async_session() as db:
             filled_ids = []
             for lichess_id in batch:
+                row = await db.get(AnalyzedGame, row_ids[lichess_id])
+                if row is None:
+                    continue  # deleted meanwhile
                 game = fetched.get(lichess_id)
                 if game is None:
                     logger.warning(f"Backfill: Lichess has no game {lichess_id} (user {user_id})")
+                    if row.positions is not None and row.termination is None:
+                        row.termination = "unknown"
                     continue
-                row = await db.get(AnalyzedGame, row_ids[lichess_id])
-                if row is None or row.positions is not None:
-                    continue  # deleted or filled meanwhile
+                row.termination = game.end_status
+                if row.positions is not None:
+                    continue  # had its moves already (or filled meanwhile)
                 positions, user_moves = positions_from_moves(game.moves, row.user_color)
                 row.positions = json.dumps(positions)
                 row.user_moves = user_moves

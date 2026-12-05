@@ -1832,6 +1832,17 @@ body {
 /* Tactics progress page (specs/features/03-tactics/progress-stats.md) */
 .tactics-stats { display: flex; flex-direction: column; gap: 1rem; }
 .tactics-stats > .link-button { align-self: flex-start; }
+/* Endgames page (specs/features/04-endgames D8) */
+.endgames-page { display: flex; flex-direction: column; gap: 1rem; }
+.endgames-clock-note { color: var(--text-secondary); font-size: 0.8rem; margin: 0.4rem 0 0; }
+.endgame-group + .endgame-group { margin-top: 1rem; }
+.endgame-group h5 { font-size: 0.9rem; margin: 0 0 0.4rem; }
+.endgame-group .muted { color: var(--text-secondary); font-weight: 400; }
+.endgame-group ul { list-style: none; padding: 0; margin: 0; }
+.endgame-group li {
+  display: flex; justify-content: space-between; gap: 1rem;
+  padding: 0.3rem 0; border-top: 1px solid var(--border); font-size: 0.85rem;
+}
 .table-scroll { overflow-x: auto; }
 .theme-trends td:last-child { width: 1%; }
 .position-table tr.is-selected { background: var(--surface-light); }

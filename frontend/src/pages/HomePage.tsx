@@ -195,7 +195,7 @@ function HomePage({ hasLichessAccount }: HomePageProps) {
             </span>
             {sync?.tactics_running && (
               <span className="sync-status-text">
-                Finding tactics in your games: {sync.tactics_done ?? 0} / {sync.tactics_total ?? 0}
+                Checking your games: {sync.tactics_done ?? 0} / {sync.tactics_total ?? 0}
               </span>
             )}
             {hasLichessAccount && (

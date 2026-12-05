@@ -562,3 +562,26 @@ export interface TacticThemes {
   months: string[]; // oldest first
   themes: ThemeTrend[];
 }
+
+/** GET /stats/endgames: one calendar month (user's timezone), oldest first */
+export interface EndgameMonth {
+  month: string; // "2026-11"
+  win_games: number; // endgames reached expected to win
+  won: number;
+  win_rate: number | null; // percent, one decimal; null under 2 games
+  draw_games: number; // endgames reached expected to draw
+  held: number; // drawn or won
+  held_rate: number | null;
+  clock_losses: number; // ended worse on the clock: in neither rate
+}
+
+/** GET /endgames: one missed endgame, newest first */
+export interface EndgameItem {
+  id: number;
+  played_at: string;
+  ending_type: string;
+  ending_label: string;
+  target: 'win' | 'draw';
+  actual: 'draw' | 'loss';
+  explained: boolean;
+}

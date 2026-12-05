@@ -409,6 +409,7 @@ async def run_analysis_job(
                 user_moves=analysis.user_moves,
                 speed=game.speed or None,
                 initial_eval_cp=analysis.initial_eval_cp,
+                termination=game.end_status,
             )
             db.add(analyzed)
             await db.flush()

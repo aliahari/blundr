@@ -183,7 +183,7 @@ from what's new, and the rings fill and close at the player's goals.
 
 **Spec:** [features/04-endgames](features/04-endgames/requirements.md)
 
-**Status:** planned 2026-12-05 (owner): two features, F1 *Missed endgames* then F2 *Play it out*. A run starts just before the mistake and stops once the result is secure; one graded try (FSRS), ungraded replays; Claude explains the game's mistake; server-side Stockfish plus the Lichess tablebase.
+**Status:** F1 built 2026-12-05 (PR pending); F2 next. Planned 2026-12-05 (owner): two features, F1 *Missed endgames* then F2 *Play it out*. A run starts just before the mistake and stops once the result is secure; one graded try (FSRS), ungraded replays; Claude explains the game's mistake; server-side Stockfish plus the Lichess tablebase.
 
 **Goal:** convert winning endgames and hold drawn ones that you used to lose.
 
