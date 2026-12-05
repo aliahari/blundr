@@ -2056,3 +2056,4 @@ a.link-button {
 .analysis-engine-toggle { margin-left: auto; }
 .analysis-licence { margin: 0; font-size: 0.75rem; }
 .analysis-licence a { color: var(--text-secondary); }
+.analyse-row { display: flex; justify-content: flex-end; margin-top: 0.5rem; }

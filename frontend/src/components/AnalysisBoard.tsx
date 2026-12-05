@@ -149,6 +149,8 @@ export default function AnalysisBoard({ fen: startFen, orientation, onClose }: P
   const step = (to: number) => setIndex(Math.max(0, Math.min(moves.length, to)));
 
   const onKeyDown = (e: KeyboardEvent) => {
+    // The board behind has keys of its own (CourseView steps on ← →, on window)
+    if (['Escape', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) e.stopPropagation();
     if (e.key === 'Escape') {
       e.preventDefault();
       onClose();

@@ -57,6 +57,15 @@ function drop(from: string, to: string, piece = 'wR') {
 }
 
 describe('EndgamePlayer', () => {
+  it('offers Analyse only once the run is over, at the start position', async () => {
+    vi.mocked(api.postEndgameMove).mockResolvedValue(FAILED);
+    render(<EndgamePlayer practice={practice()} onNext={() => {}} />);
+    expect(screen.queryByRole('button', { name: 'Analyse' })).toBeNull();
+    drop('a1', 'a2');
+    expect(await screen.findByText('Slipped')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Analyse' })).toBeTruthy();
+  });
+
   it('says what to do: win this or hold the draw', () => {
     render(<EndgamePlayer practice={practice()} onNext={() => {}} />);
     expect(screen.getByText('Win this')).toBeTruthy();
