@@ -13,6 +13,11 @@ before Phase 1, moves fetched from Lichess later) is first re-analysed with the 
 A game with no moves at all (``positions`` NULL) only has its blunder cards moved onto fallback
 tactics, without an engine (``migrate_game_without_moves``), before the engine work starts.
 Games are spread over ANALYSIS_CONCURRENCY Stockfish processes, as in the analysis job.
+
+The same job checks games for missed endgames (specs/features/04-endgames, D3): a game is
+picked when its tactics version or its endgames version is behind, and each step runs only
+when its own version is. A game whose termination isn't known yet is left out of the endgame
+step until the move backfill fills it.
 """
 import asyncio
 import json
@@ -21,7 +26,7 @@ from dataclasses import dataclass, field
 
 import chess
 import chess.engine
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 
 from ..config import settings
 from ..db import async_session
@@ -29,9 +34,29 @@ from ..models.db_models import AnalyzedGame
 from ..models.game import LichessGame, Player
 from . import analysis_service
 from .analysis_service import analyze_game
+from .endgame_service import ENDGAME_DETECTOR_VERSION, check_game
+from .tablebase import Tablebase
 from .tactics_service import DETECTOR_VERSION, migrate_game_without_moves, process_game
 
 logger = logging.getLogger(__name__)
+
+# The shared tablebase client (app.state.tablebase), set once in main.py's lifespan; None
+# (tests, or before startup) means the engine alone decides.
+_tablebase: Tablebase | None = None
+
+
+def set_tablebase(tb: Tablebase | None) -> None:
+    global _tablebase
+    _tablebase = tb
+
+
+def _behind(version: int | None, current: int) -> bool:
+    return version is None or version < current
+
+
+def _endgames_due(game: AnalyzedGame) -> bool:
+    return (game.termination is not None
+            and _behind(game.endgames_version, ENDGAME_DETECTOR_VERSION))
 
 
 @dataclass
@@ -60,7 +85,11 @@ async def _process_one(engine, game_id: int) -> bool:
     """Check one game; False when there was nothing to do."""
     async with async_session() as db:
         game = await db.get(AnalyzedGame, game_id)
-        if game is None or not game.positions or game.tactics_version == DETECTOR_VERSION:
+        if game is None or not game.positions:
+            return False
+        tactics_due = _behind(game.tactics_version, DETECTOR_VERSION)
+        endgames_due = _endgames_due(game)
+        if not (tactics_due or endgames_due):
             return False
         positions = json.loads(game.positions)
         if positions and all(p.get("eval_cp") is None for p in positions):
@@ -68,8 +97,14 @@ async def _process_one(engine, game_id: int) -> bool:
             analysis = await analyze_game(engine, _replayable(game, positions), color)
             game.positions = json.dumps(analysis.positions)
             game.initial_eval_cp = analysis.initial_eval_cp
-        await process_game(db, engine, game)
+        if tactics_due:
+            await process_game(db, engine, game)
+        # Committed before the endgame step: Tablebase.probe() writes its cache in a session
+        # of its own, which would wait on this session's SQLite write lock.
         await db.commit()
+        if endgames_due:
+            await check_game(db, engine, _tablebase, game)
+            await db.commit()
     return True
 
 
@@ -82,8 +117,17 @@ async def tactics_backfill(job: TacticsJob, user_id: int) -> int:
             select(AnalyzedGame.id, AnalyzedGame.positions.is_(None))
             .where(
                 AnalyzedGame.user_id == user_id,
-                or_(AnalyzedGame.tactics_version.is_(None),
-                    AnalyzedGame.tactics_version < DETECTOR_VERSION),
+                or_(
+                    AnalyzedGame.tactics_version.is_(None),
+                    AnalyzedGame.tactics_version < DETECTOR_VERSION,
+                    # The endgame step needs the moves and how the game ended
+                    and_(
+                        AnalyzedGame.positions.is_not(None),
+                        AnalyzedGame.termination.is_not(None),
+                        or_(AnalyzedGame.endgames_version.is_(None),
+                            AnalyzedGame.endgames_version < ENDGAME_DETECTOR_VERSION),
+                    ),
+                ),
             )
             .order_by(AnalyzedGame.played_at, AnalyzedGame.id)
         )).all()

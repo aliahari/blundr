@@ -38,6 +38,7 @@ from .services.lichess_client import USER_AGENT, LichessClient
 from .services.masters_service import MastersBook, ensure_masters_db, masters_db_path
 from .services.opening_book import load_opening_book
 from .services.tablebase import Tablebase
+from .services.tactics_backfill import set_tablebase
 from .utils.exceptions import (
     GameNotFoundError,
     InvalidDateRangeError,
@@ -101,6 +102,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Endgames (Phase 4): the Lichess tablebase, no token, a few seconds' timeout
     tablebase_http = httpx.AsyncClient(timeout=5, headers={"User-Agent": USER_AGENT})
     app.state.tablebase = Tablebase(tablebase_http, settings.TABLEBASE_URL)
+    set_tablebase(app.state.tablebase)  # the backfill job's endgame step uses it
     app.state.builder_jobs = {}  # user_id -> the builder's prefetch task
     app.state.analysis_jobs = {}  # user_id -> AnalysisJob (in-memory progress)
     app.state.tactics_jobs = {}  # user_id -> TacticsJob (tactics backfill, Phase 3)
@@ -137,6 +139,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     await finish_direct_calls()
     await http_client.aclose()
     await oauth_http.aclose()
+    set_tablebase(None)
     await tablebase_http.aclose()
     logger.info("Shutting down application")
 
