@@ -68,7 +68,8 @@ their design when they're next (as Phase 2's sub-features did).
   its own step (card), as in openings; opponent replies play automatically.
 - **R3.2 Allowed → "spot"** (play the opponent's side and find their tactic, every step) **and
   "avoid"** (find a safe move instead of the one you played; one step). No avoid card when the
-  same move was also a missed tactic: the find card already drills that position (2026-12-05).
+  same move was also a missed tactic: the find card already drills that position; older ones
+  are deleted with their history (2026-12-05).
 - **R3.3** Any move the engine rates as good as the solution is accepted (design D5), not only the
   engine's first choice.
 - **R3.4** A review plays the line from the start and grades only the due steps (same as line

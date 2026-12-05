@@ -992,3 +992,60 @@ def test_status_reports_a_running_sync():
         assert client.get("/api/analysis/status", headers=h).json()["sync_running"] is False
     finally:
         app.state.analysis_jobs.pop(uid, None)
+
+
+async def _old_avoid_card(s, tactic: Tactic) -> ReviewCard:
+    """An avoid card as made before 2026-12-05, with one answer in its history."""
+    card = new_review_card(user_id=tactic.user_id, kind="tactic", card_type="avoid", step=0,
+                           tactic_id=tactic.id)
+    s.add(card)
+    await s.flush()
+    s.add(ReviewLog(user_id=tactic.user_id, card_id=card.id, grade="good"))
+    await s.flush()
+    return card
+
+
+@pytest.mark.asyncio
+async def test_duplicate_avoid_cards_are_deleted(factory, fake_check):
+    """An avoid card whose move was also missed goes with its history, at startup
+    (delete_duplicate_avoid_cards over every game) and on a re-tag (process_game); an
+    avoid card of a move that was only allowed stays."""
+    async with factory() as s:
+        user = await _user(s)
+        both = await _game(s, user, _fork_positions(), lichess_id="both")
+        only = await _game(s, user, _fork_positions(), lichess_id="only")
+        fake_check["findings"] = [_missed(), _allowed()]
+        await process_game(s, None, both)
+        fake_check["findings"] = [_allowed()]
+        await process_game(s, None, only)
+        allowed_both = await s.scalar(select(Tactic).where(
+            Tactic.game_id == both.id, Tactic.outcome == "allowed"))
+        dupe = await _old_avoid_card(s, allowed_both)
+        kept = await s.scalar(select(ReviewCard).join(Tactic).where(
+            Tactic.game_id == only.id, ReviewCard.card_type == "avoid"))
+        await s.commit()
+        dupe_id, kept_id = dupe.id, kept.id
+
+    async with factory() as s:
+        deleted = await s.run_sync(
+            lambda ss: tactics_service.delete_duplicate_avoid_cards(ss.connection()))
+        await s.commit()
+        assert deleted == 1
+        assert await s.get(ReviewCard, dupe_id) is None
+        assert await s.get(ReviewCard, kept_id) is not None
+        assert await s.scalar(select(func.count()).select_from(ReviewLog).where(
+            ReviewLog.card_id == dupe_id)) == 0
+        # Again: nothing left to delete
+        assert await s.run_sync(
+            lambda ss: tactics_service.delete_duplicate_avoid_cards(ss.connection())) == 0
+
+        # A re-tag that finds the move missed too deletes the avoid card it had
+        allowed_only = await s.scalar(select(Tactic).where(Tactic.game_id == only.id))
+        game = await s.get(AnalyzedGame, only.id)
+        game.tactics_version = None
+        fake_check["findings"] = [_missed(), _allowed()]
+        await process_game(s, None, game)
+        await s.commit()
+        assert await s.scalar(select(func.count()).select_from(ReviewCard).where(
+            ReviewCard.id == kept_id)) == 0
+        assert [c.card_type for c in await _cards(s, tactic_id=allowed_only.id)] == ["spot", "spot"]

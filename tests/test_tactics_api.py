@@ -427,18 +427,3 @@ def test_history_days_in_the_users_timezone():
     _set("UPDATE users SET timezone = 'Europe/Zurich' WHERE id = ?", (uid,))
     assert _tactic_review(h)["history"]["times"] == 2
 
-
-def test_avoid_card_not_served_when_the_move_was_also_missed():
-    """The user's move both missed a tactic and allowed one: the find card drills that
-    position, so the avoid card there is never served (its history stays)."""
-    h, uid = _user("tac_avoid_dupe")
-    game = _game(uid, "tacavo3")
-    missed = _tactic(uid, game, "missed", line=FIND_LINE, themes=["fork"])
-    allowed = _tactic(uid, game, "allowed", line=SPOT_LINE, avoid_moves=["b5c7"])
-    _card(uid, missed, "find", 0, due=FUTURE, reviewed=True)
-    _card(uid, missed, "find", 1, due=FUTURE, reviewed=True)
-    _card(uid, allowed, "spot", 0, due=FUTURE, reviewed=True)
-    _card(uid, allowed, "avoid", 0, reviewed=True)
-    r = client.get("/api/reviews/tactic", headers=h)
-    assert r.status_code == 200, r.text
-    assert r.json() is None
