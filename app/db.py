@@ -124,6 +124,7 @@ async def create_tables() -> None:
             ("repertoire_plies", "INTEGER"),
             ("tactics_version", "INTEGER"),
             ("termination", "VARCHAR(20)"),
+            ("endgames_version", "INTEGER"),
         ])
         await _add_missing_columns(conn, "review_cards", [
             ("repertoire_move_id", "INTEGER REFERENCES repertoire_moves (id)"),

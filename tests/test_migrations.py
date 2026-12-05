@@ -736,6 +736,7 @@ async def test_migration_adds_tactic_columns(temp_engine, tmp_path):
         await conn.exec_driver_sql("ALTER TABLE analyzed_games DROP COLUMN tactics_version")
         # Phase 4 (termination) came later still
         await conn.exec_driver_sql("ALTER TABLE analyzed_games DROP COLUMN termination")
+        await conn.exec_driver_sql("ALTER TABLE analyzed_games DROP COLUMN endgames_version")
         counts_before = (
             (await conn.exec_driver_sql("SELECT COUNT(*) FROM review_cards")).scalar(),
             (await conn.exec_driver_sql("SELECT COUNT(*) FROM analyzed_games")).scalar(),
@@ -760,7 +761,7 @@ async def test_migration_adds_tactic_columns(temp_engine, tmp_path):
         versions = (await conn.exec_driver_sql(
             "SELECT tactics_version FROM analyzed_games")).fetchall()
     assert "tactic_id" in card_cols and "tactics_version" in game_cols
-    assert "termination" in game_cols
+    assert "termination" in game_cols and "endgames_version" in game_cols
     assert "ux_review_cards_tactic" in indexes
     assert counts_after == counts_before
     assert tactics == 0
@@ -824,6 +825,7 @@ async def test_phase2_database_gets_tactic_columns(temp_engine, tmp_path):
         await conn.exec_driver_sql("ALTER TABLE analyzed_games DROP COLUMN tactics_version")
         # Phase 4 (termination) came later still
         await conn.exec_driver_sql("ALTER TABLE analyzed_games DROP COLUMN termination")
+        await conn.exec_driver_sql("ALTER TABLE analyzed_games DROP COLUMN endgames_version")
         for stmt in PHASE2_REVIEW_CARDS_DDL:
             await conn.exec_driver_sql(stmt)
         await conn.exec_driver_sql(

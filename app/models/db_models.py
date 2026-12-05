@@ -130,6 +130,9 @@ class AnalyzedGame(Base):
     # yet (older games get it from the move backfill), "unknown" = Lichess
     # no longer has the game.
     termination: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # The endgame detector version this game was last checked with (Phase 4,
+    # D3); NULL = never checked.
+    endgames_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     user: Mapped[User] = relationship(back_populates="games")
     blunders: Mapped[list["Blunder"]] = relationship(back_populates="game", cascade="all, delete-orphan")
@@ -211,6 +214,41 @@ class Tactic(Base):
     cards: Mapped[list["ReviewCard"]] = relationship(
         back_populates="tactic", cascade="all, delete-orphan"
     )
+
+
+class Endgame(Base):
+    """
+    A missed endgame in one of the user's games (specs/features/04-endgames, D4):
+    the user's move that let the expected result go (win -> draw or loss, draw ->
+    loss) when the game also ended worse. At most one per game. Evals are the
+    user's side, clamped like tactics; null when only the tablebase spoke.
+    """
+
+    __tablename__ = "endgames"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    game_id: Mapped[int] = mapped_column(ForeignKey("analyzed_games.id"), unique=True)
+    ply: Mapped[int] = mapped_column(Integer)  # the user's mistake, 1-based like Tactic.ply
+    fen_start: Mapped[str] = mapped_column(Text)  # position before the mistake, user to move
+    target: Mapped[str] = mapped_column(String(4))  # "win" | "draw"
+    actual: Mapped[str] = mapped_column(String(4))  # "draw" | "loss": the game's result
+    played_uci: Mapped[str] = mapped_column(String(8))
+    played_san: Mapped[str] = mapped_column(String(12))
+    best_uci: Mapped[str] = mapped_column(String(8))
+    best_san: Mapped[str] = mapped_column(String(12))
+    line: Mapped[str] = mapped_column(Text)  # JSON list of UCIs after best_uci
+    eval_before_cp: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    eval_after_cp: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tb_before: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    tb_after: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    ending_type: Mapped[str] = mapped_column(String(12))  # endgame_outcome.ending_type key
+    # JSON {what_went_wrong, the_idea}, null until written
+    explanation: Mapped[str | None] = mapped_column(Text, nullable=True)
+    explanation_model: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    explanation_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    detector_version: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class ReviewCard(Base):
