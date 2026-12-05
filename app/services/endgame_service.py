@@ -165,19 +165,24 @@ async def _find(
         (ply, (ply - first_user_ply) % 2 == 0, verdicts[ply - 1].result, verdicts[ply].result)
         for ply in range(start, last + 1)
     ]
-    mistake = find_mistake(steps)
-    if mistake is None:
-        return None
-    index, target = mistake
+    # A user move that was the engine's best (or has no best to name) isn't a mistake, whatever
+    # two separate searches made of the positions around it: unblame it and look again.
+    while True:
+        mistake = find_mistake(steps)
+        if mistake is None:
+            return None
+        index, target = mistake
+        ply = steps[index][0]
+        best_uci = verdicts[ply - 1].best_uci
+        if best_uci is not None and best_uci != positions[ply - 1]["uci"]:
+            break
+        logger.debug(f"Game {game.id}: ply {ply} was the best move or has none, not a mistake")
+        steps[index] = (ply, False, steps[index][2], steps[index][3])
     if RANK[actual] >= RANK[target]:
         return None
 
-    ply = steps[index][0]
     before, after = verdicts[ply - 1], verdicts[ply]
     board = boards[ply - 1]
-    if before.best_uci is None:
-        logger.warning(f"Game {game.id}: endgame mistake at ply {ply} has no better move, skipped")
-        return None
     played = chess.Move.from_uci(positions[ply - 1]["uci"])
     best = chess.Move.from_uci(before.best_uci)
     if before.tb is not None and tb is not None:

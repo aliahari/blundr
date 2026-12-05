@@ -12,6 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 import chess
+import chess.engine
 import pytest
 import pytest_asyncio
 from sqlalchemy import func, select
@@ -194,3 +195,59 @@ async def test_tablebase_wins_over_engine(db, stockfish):
         fake = _FakeTablebase(answer)
         result, cp, tb_cat, best = await classify(stockfish, fake, db, board, chess.WHITE)
         assert result == "loss" and cp is not None and tb_cat is None and best is not None
+
+
+class _ScriptedEngine:
+    """Answers by position: White's cp and the PV's first move, keyed by FEN."""
+
+    def __init__(self, script: dict[str, tuple[int, str]]):
+        self.script = script
+
+    async def analyse(self, board, limit, **kwargs):
+        cp, first = self.script[board.fen()]
+        return {"score": chess.engine.PovScore(chess.engine.Cp(cp), chess.WHITE),
+                "pv": [chess.Move.from_uci(first)]}
+
+
+def _scripted(best_at_30: str | None = None) -> _ScriptedEngine:
+    """The qualifying game (White) scored as: level up to the position before ply 31,
+    -2 (the gap) after it, lost from ply 32. Every PV starts with the move played next,
+    except the position before ply 31 when `best_at_30` is given."""
+    positions = GAMES["qualifying"]["positions"]
+    board = chess.Board()
+    script = {}
+    for k in range(len(positions) + 1):
+        cp = 0 if k <= 30 else -200 if k == 31 else -500
+        nxt = positions[k]["uci"] if k < len(positions) else "a1a1"
+        script[board.fen()] = (cp, best_at_30 if k == 30 and best_at_30 else nxt)
+        if k < len(positions):
+            board.push_uci(positions[k]["uci"])
+    return _ScriptedEngine(script)
+
+
+async def test_best_equals_played_not_an_item(db):
+    game = await _game(db, "qualifying")
+    # Control: with another best move before ply 31, Bg3 is the mistake
+    row = await check_game(db, _scripted(best_at_30="d6e5"), None, game)
+    assert row is not None and row.ply == 31 and row.best_uci == "d6e5"
+
+    # Bg3 was the engine's own pick: not a mistake, and nothing later is one either
+    game.endgames_version = None
+    assert await check_game(db, _scripted(), None, game) is None
+    assert await _rows(db) == 0
+    assert game.endgames_version == ENDGAME_DETECTOR_VERSION
+
+
+async def test_explanation_cleared_only_when_the_item_changes(db):
+    game = await _game(db, "qualifying")
+    row = await check_game(db, _scripted(best_at_30="d6e5"), None, game)
+    row.explanation, row.explanation_model, row.explanation_version = '{"x": 1}', "m", 1
+
+    game.endgames_version = None
+    same = await check_game(db, _scripted(best_at_30="d6e5"), None, game)
+    assert same.id == row.id and same.explanation == '{"x": 1}'
+
+    game.endgames_version = None
+    changed = await check_game(db, _scripted(best_at_30="d6f4"), None, game)
+    assert changed.id == row.id and changed.best_uci == "d6f4"
+    assert (changed.explanation, changed.explanation_model, changed.explanation_version) == (None, None, None)
