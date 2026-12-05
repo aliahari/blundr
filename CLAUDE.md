@@ -158,6 +158,15 @@ first touches it. Don't add a second module-level `TestClient`.
     restarts a dead engine. The first run after deploy re-analyses pre-Phase-1 games and re-points
     old blunder cards (below); a game without moves only gets its blunder cards moved onto
     fallback tactics (no engine), and is checked properly once the move backfill fills it.
+  - `services/tactic_explanations.py` — Claude explains each `missed` / `allowed` tactic in
+    two parts (`ai_best_move` / `ai_your_move` on `tactics`, `TACTIC_PROMPT_VERSION`), a third
+    batch kind in the explanation worker (`ExplanationBatch.kind="tactic"`, custom ids
+    `tc-<id>-<detector_version>`, at most 500 a batch); shown after solving (`ai_explanation`,
+    only while `ai_detector_version` matches), else the rule-built line
+    (specs/features/03-tactics/tactics-polish.md).
+  - `GET /reviews/tactic?after=<tactic id>`: never the same game moment (that tactic, or its
+    game within 2 plies) right after it unless nothing else is due; `history.days` feeds the
+    dot strip (`components/TacticHistoryStrip.tsx`).
   - `GET /stats/tactic-themes` in `routes/stats.py` (per-theme totals and monthly miss rate,
     specs/features/03-tactics/progress-stats.md; shown on `/stats/tactics`, `TacticsStatsPage`)
     and `GET /reviews/tactic` in `routes/reviews.py` (with the tactic's review `history`).
@@ -413,6 +422,12 @@ of a week-long session's usage was re-reading its own history). So:
 ## Project log
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
+
+- **2026-12-05 · Tactics polish (specs/features/03-tactics/tactics-polish.md, PR pending).**
+  Schema change (five `tactics.ai_*` columns): back up the production DB before deploy. The first
+  deploy explains up to 500 tactics per worker cycle until all are done. Puzzles from the same
+  game moment are spaced apart; the review history is a strip of dots. Follow-up: Woodpecker's
+  cycle order isn't spaced.
 
 - **2026-12-05 · Analysis board (PR pending).** An Analyse button on the endgame, line practice,
   punish, course and repertoire boards opens a free board with Stockfish 19 (lite, single-threaded)

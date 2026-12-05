@@ -1877,8 +1877,7 @@ body {
   letter-spacing: 0.02em;
   color: var(--text-secondary);
 }
-.tactic-ai dd { margin: 0 0 0.45rem; }
-.tactic-ai dd:last-child { margin-bottom: 0; }
+.tactic-ai dd { margin: 0 0 0.5rem; }
 .tactic-game { font-size: 0.85rem; }
 .tactic-game a { color: var(--primary-light); }
 
