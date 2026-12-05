@@ -277,7 +277,15 @@ async def _migrate_blunder_cards(
 
 async def _create_cards(db: AsyncSession, user_id: int, tactics: list[Tactic]) -> None:
     """missed: find per winner step; allowed: spot per winner step + avoid 0; found: none.
+    No avoid card when the same move was also missed: the find card drills that position.
     Never a second card in a slot."""
+    missed_plies = {
+        tuple(r) for r in await db.execute(
+            select(Tactic.game_id, Tactic.ply).where(
+                Tactic.game_id.in_({t.game_id for t in tactics}), Tactic.outcome == "missed"
+            )
+        )
+    }
     for tactic in tactics:
         if tactic.outcome == "found":
             continue
@@ -285,7 +293,9 @@ async def _create_cards(db: AsyncSession, user_id: int, tactics: list[Tactic]) -
         if tactic.outcome == "missed":
             wanted = [("find", s) for s in steps]
         else:
-            wanted = [("spot", s) for s in steps] + [("avoid", 0)]
+            wanted = [("spot", s) for s in steps]
+            if (tactic.game_id, tactic.ply) not in missed_plies:
+                wanted.append(("avoid", 0))
         have = {tuple(r) for r in await db.execute(
             select(ReviewCard.card_type, ReviewCard.step).where(ReviewCard.tactic_id == tactic.id)
         )}

@@ -412,6 +412,10 @@ Newest first. What a fresh session needs to know that the code and specs don't a
   `/reviews/due` without `kind` also returns endgame cards (no payload). Follow-ups: a per-user limit
   on `POST /endgames/{id}/move`, a skip during a run, a quicker `due_count` query.
 
+- **2026-12-05 · Tactic cards as plain puzzles.** No avoid card when the same move was also missed (the find card
+  drills that position); existing ones are hidden by `_live_card()` in `routes/reviews.py`, history kept. Before
+  solving, the board shows only the side to move; card type, opponent and game move come after. No schema change.
+
 - **2026-12-05 · Missed endgames (Phase 4 F1, #79).** Schema change: back up the production DB
   before deploy. The first sync re-exports every game once for `termination`; the first backfill
   runs the depth-20 check on old lost/drawn endgames. Follow-ups: early stop in the detection

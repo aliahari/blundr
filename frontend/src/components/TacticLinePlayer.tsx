@@ -42,11 +42,17 @@ const AUTO_MS = 400;
 // auto: a move plays itself (or the board is locked between moves)
 type Phase = 'auto' | 'ask' | 'wrong' | 'done';
 
-/** What to do on the first move; the theme stays hidden until the end (R3.5). */
+/** What to do on the first move. Only the side to move: the card type, the theme and what
+ * was played in the game stay hidden until the end (R3.5), so the position is a plain puzzle. */
 function firstPrompt(t: TacticPractice): string {
-  if (t.card_type === 'find') return 'Your move: find the tactic.';
-  if (t.card_type === 'spot') return `After your ${t.played_san}, find your opponent's best move.`;
-  return `In the game you played ${t.played_san}. Find a safe move instead.`;
+  return `${t.trainee_color === 'white' ? 'White' : 'Black'} to move.`;
+}
+
+/** After solving: what the card asked and what was played in the game. */
+function gameNote(t: TacticPractice): string {
+  if (t.card_type === 'find') return `In the game you played ${t.played_san} instead.`;
+  if (t.card_type === 'spot') return `This came after your ${t.played_san} in the game.`;
+  return `In the game you played ${t.played_san}, which allowed a tactic.`;
 }
 
 const BADGE: Record<TacticCardType, { label: string; className: string }> = {
@@ -257,10 +263,10 @@ export default function TacticLinePlayer({ practice: t, mode, onFinished, onNext
           {header}
           <div className="review-meta">
             <span>
-              <span className={`card-type-badge ${badge.className}`}>{badge.label}</span>
+              {phase === 'done' && <span className={`card-type-badge ${badge.className}`}>{badge.label}</span>}
               {steps.length > 1 ? `${stepsDone} of ${steps.length} moves` : ''}
             </span>
-            <span title={t.opponent}>vs {t.opponent}</span>
+            {phase === 'done' && <span title={t.opponent}>vs {t.opponent}</span>}
           </div>
 
           <div className="review-prompt">
@@ -291,9 +297,7 @@ export default function TacticLinePlayer({ practice: t, mode, onFinished, onNext
                 <div className="theme-chips" aria-label="Themes">
                   {themes.map((label) => <span key={label} className="theme-chip">{label}</span>)}
                 </div>
-                {t.card_type === 'avoid'
-                  ? <p className="tactic-explanation">In the game you played {t.played_san}.{t.explanation ? ` ${asSentence(t.explanation)}` : ''}</p>
-                  : t.explanation && <p className="tactic-explanation">{t.explanation}</p>}
+                <p className="tactic-explanation">{gameNote(t)}{t.explanation ? ` ${asSentence(t.explanation)}` : ''}</p>
                 <p className="tactic-game">
                   <a href={`https://lichess.org/${t.lichess_game_id}`} target="_blank" rel="noopener noreferrer">
                     Your game vs {t.opponent} · {formatGameDate(t.played_at)} · move {t.move_number}
