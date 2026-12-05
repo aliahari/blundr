@@ -174,4 +174,7 @@ def test_app_has_a_shared_tablebase_with_the_blundr_user_agent():
     tb = app.state.tablebase
     assert isinstance(tb, Tablebase)
     assert tb.client.headers["User-Agent"] == USER_AGENT
-    assert tb.base_url == "https://tablebase.lichess.ovh"
+    # conftest points the setting away from the live tablebase; the default is Lichess's
+    from app.config import Settings, settings
+    assert tb.base_url == settings.TABLEBASE_URL == "http://127.0.0.1:9"
+    assert Settings.model_fields["TABLEBASE_URL"].default == "https://tablebase.lichess.ovh"

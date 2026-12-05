@@ -187,7 +187,7 @@ async def tactics_backfill(job: TacticsJob, user_id: int) -> int:
 
     n_workers = max(1, min(settings.ANALYSIS_CONCURRENCY, len(pending)))
     await asyncio.gather(*(worker() for _ in range(n_workers)))
-    logger.info(f"Tactics backfill for user {user_id}: {processed} of {len(rows)} games")
+    logger.info(f"Tactics/endgames backfill for user {user_id}: {processed} of {len(rows)} games")
     return processed
 
 

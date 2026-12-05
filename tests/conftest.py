@@ -25,6 +25,8 @@ os.environ["OWNER_LICHESS_USERNAME"] = ""
 os.environ["MASTERS_AUTO_BUILD"] = "false"
 # No background explorer/engine work from the repertoire builder
 os.environ["BUILDER_PREFETCH"] = "false"
+# Never call the live Lichess tablebase: an address nothing listens on (probe() returns None)
+os.environ["TABLEBASE_URL"] = "http://127.0.0.1:9"
 os.environ["MASTERS_DB_PATH"] = str(pathlib.Path(__file__).parent / "test_masters.sqlite")
 
 # ONE shared TestClient for every test module. Each TestClient runs its own

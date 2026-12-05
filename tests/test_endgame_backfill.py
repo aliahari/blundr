@@ -184,3 +184,51 @@ async def test_tablebase_passed_to_check_game(factory, engines, monkeypatch):
     user_id, _ = await _game(factory, DETECTOR_VERSION, None)
     await tactics_backfill.tactics_backfill(TacticsJob(), user_id)
     assert seen == [sentinel]
+
+
+async def test_missing_evals_filled_before_endgame_check(factory, engines, calls, monkeypatch):
+    # Tactics current, endgames NULL, no evals: analyze_game fills them before check_game runs.
+    user_id, game_id = await _game(factory, DETECTOR_VERSION, None)
+    async with factory() as s:
+        game = await s.get(AnalyzedGame, game_id)
+        game.positions = json.dumps([{**p, "eval_cp": None, "best_uci": None}
+                                     for p in json.loads(game.positions)])
+        game.initial_eval_cp = None
+        await s.commit()
+
+    filled = [{**p, "eval_cp": 40} for p in json.loads(_positions(["e4", "e5", "Nf3"]))]
+
+    class _Analysis:
+        positions = filled
+        initial_eval_cp = 15
+
+    async def fake_analyze(engine, lichess_game, color):
+        calls.append(("analyze", game_id))
+        return _Analysis()
+    monkeypatch.setattr(tactics_backfill, "analyze_game", fake_analyze)
+
+    seen = []
+    real_check = tactics_backfill.check_game
+
+    async def check(db, engine, tb, game):
+        seen.append((json.loads(game.positions)[0]["eval_cp"], game.initial_eval_cp))
+        return await real_check(db, engine, tb, game)
+    monkeypatch.setattr(tactics_backfill, "check_game", check)
+
+    assert await tactics_backfill.tactics_backfill(TacticsJob(), user_id) == 1
+    assert calls == [("analyze", game_id), ("endgames", game_id)]
+    assert seen == [(40, 15)]
+    async with factory() as s:
+        game = await s.get(AnalyzedGame, game_id)
+        assert all(p["eval_cp"] == 40 for p in json.loads(game.positions))
+        assert game.initial_eval_cp == 15
+
+
+async def test_game_without_moves_not_picked_for_endgames(factory, engines, calls):
+    user_id, game_id = await _game(factory, DETECTOR_VERSION, None)
+    async with factory() as s:
+        (await s.get(AnalyzedGame, game_id)).positions = None
+        await s.commit()
+    job = TacticsJob()
+    assert await tactics_backfill.tactics_backfill(job, user_id) == 0
+    assert (job.total, calls, engines) == (0, [], [])
