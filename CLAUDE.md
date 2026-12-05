@@ -206,17 +206,18 @@ first touches it. Don't add a second module-level `TestClient`.
     `ENDGAME_PLAY_MS` 1500), restarted if it dies; over 5 s waiting → `EngineBusy` (503). Not
     shared with analysis or `engine_lines`.
   - `services/endgame_run.py` — `step()` behind `POST /endgames/{id}/move` `{moves}` (every move
-    since `fen_start`; no run state on the server): fails only in a definite class below the
-    target, secured on a game end at the target or after `ENDGAME_SECURE_MOVES` (10) moves in its
-    class (the gap then fails), else the tablebase's or engine's reply. `GET /reviews/endgame`
-    serves the most urgent card without type or explanation; `GET /endgames/{id}/reveal` gives
-    them after the graded run.
+    since `fen_start`, at most 2 × `ENDGAME_SECURE_MOVES`; no run state on the server): fails
+    only in a definite class below the target, secured on a game end at the target or after
+    `ENDGAME_SECURE_MOVES` (10) moves in its class (the gap then fails), else the tablebase's or
+    engine's reply. `GET /reviews/endgame` serves the most urgent card without type or
+    explanation; `GET /endgames/{id}/reveal` gives them after the graded run.
   - Frontend: `/endgames` is `pages/EndgamesPage.tsx` (Train: due count and
     `components/EndgamePlayer.tsx`; the conversion chart, clock losses as a note, items grouped
     by ending type); `ComboChart` takes an optional dashed `line2`. The board's first finished
     run posts the grade once (never again, even if that post failed) and the ring run, then
     shows the type, the slip (played red, better green) and the explanation; "Play again" posts
     nothing and shows no explanation. A 503 takes the move back ("Engine busy — try again").
+    Next waits for the grade's post to settle (else the same card comes back and is graded twice).
 - `services/srs_service.py` — FSRS scheduling via py-fsrs (`fsrs`), right or wrong (no grade
   buttons; specs/features/fsrs/fsrs.md); the only module that imports `fsrs`.
   `apply_answer(card, correct)` mutates a `ReviewCard` in place: right is FSRS `Good`, wrong is
@@ -330,8 +331,8 @@ table aside, or SQLite rewrites other tables' foreign keys to follow it) and
 `BrowserRouter` in `main.tsx`): the routes are in `App.tsx` (table in
 specs/features/app-structure/navigation-home.md) and each renders a page from `pages/` — Home,
 Openings (`OpeningsPage.tsx`: `/openings/:color`, `…/courses/:courseId` (Review, then Learn),
-`…/repertoire`), Tactics, Strategy/Endgames ("coming soon"),
-Settings. Navigate with `Link`/`NavLink`/`useNavigate`, not view state. Signed out, every path
+`…/repertoire`), Tactics, Endgames (`EndgamesPage.tsx`: Train, then the stats), Strategy
+("coming soon"), Settings. Navigate with `Link`/`NavLink`/`useNavigate`, not view state. Signed out, every path
 shows the landing page. `App.tsx` reads the `#auth=` / `#auth_error=` fragment once on mount
 after signing in with Lichess, then replaces the URL with `/`. nginx falls back to `index.html`,
 so deep links work in production. `services/api.ts` is the sole fetch layer (JWT from storage, attached
@@ -401,15 +402,15 @@ of a week-long session's usage was re-reading its own history). So:
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
 
-- **2026-12-05 · Play missed endgames out (Phase 4 F2, PR pending).** A Train section on `/endgames` plays each
-  missed endgame against a server-side engine and tablebase: one graded run (FSRS), ungraded replays, an Endgames ring.
-  Schema change (`review_cards.endgame_id`, `users.goal_endgames`, cards backfilled): back up the production DB before
-  deploy. Three `ENDGAME_*` settings (also in docker-compose). Follow-ups: the "done when" needs about a month of games;
-  shuffling in a won position meets the 10-move rule (tablebase DTZ could tighten it).
+- **2026-12-05 · Play missed endgames out (Phase 4 F2, PR pending).** Schema change: back up the
+  production DB before deploy. A card keeps its FSRS state when re-detection moves its ply or target;
+  `/reviews/due` without `kind` also returns endgame cards (no payload). Follow-ups: a per-user limit
+  on `POST /endgames/{id}/move`, a skip during a run, a quicker `due_count` query.
 
-- **2026-12-05 · Missed endgames (Phase 4 F1, PR pending).** Schema change: back up the production DB before deploy. The first sync
-  re-exports every game once for `termination`; the first backfill runs the depth-20 check on old lost/drawn endgames. Follow-ups:
-  F2 next; early stop in the detection window; re-check items judged by the engine during a tablebase back-off.
+- **2026-12-05 · Missed endgames (Phase 4 F1, #79).** Schema change: back up the production DB
+  before deploy. The first sync re-exports every game once for `termination`; the first backfill
+  runs the depth-20 check on old lost/drawn endgames. Follow-ups: early stop in the detection
+  window; re-check items judged by the engine during a tablebase back-off.
 
 - **2026-12-04 · FSRS replaces SM-2 (specs/features/fsrs).** Answers are scheduled by
   py-fsrs on default parameters (Good / Again); four new `review_cards` columns, filled on deploy

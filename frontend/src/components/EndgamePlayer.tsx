@@ -17,6 +17,7 @@ import { promotionFor } from '../utils/promotion';
  * reply comes back with it. The first finished run grades the card (once, even if the
  * post fails) and counts toward the Endgames ring, then the ending type and the
  * explanation show. "Play again" replays without grading and without the explanation.
+ * Next waits for the grade's post to settle, so the next card fetched isn't this one again.
  */
 
 interface Props {
@@ -79,6 +80,8 @@ export default function EndgamePlayer({ practice: p, onNext }: Props) {
   const [reveal, setReveal] = useState<EndgameReveal | null>(null);
   const [run, setRun] = useState(0); // 0: the graded run, then replays
   const graded = useRef(false); // the grade was posted (or tried): never again
+  const gradeRef = useRef<Promise<unknown> | null>(null); // the grade's post, settled or not
+  const [leaving, setLeaving] = useState(false); // Next pressed, waiting for the grade
   const token = useRef(0); // the current run; answers for an older one are dropped
   const clickToMove = useClickToMove();
 
@@ -93,7 +96,7 @@ export default function EndgamePlayer({ practice: p, onNext }: Props) {
     setPhase('done');
     if (graded.current) return; // a replay: nothing posted
     graded.current = true;
-    answerCard(p.card_id, r.status === 'secured')
+    gradeRef.current = answerCard(p.card_id, r.status === 'secured')
       .catch(() => setSaveError("Couldn't save that result. Check your connection."));
     postTrainingRun('endgames', `endgame:${p.endgame_id}`); // the daily ring
     getEndgameReveal(p.endgame_id).then(setReveal).catch(() => {});
@@ -131,6 +134,12 @@ export default function EndgamePlayer({ practice: p, onNext }: Props) {
     setPhase('wait');
     send(next);
     return true;
+  };
+
+  const next = async () => {
+    setLeaving(true);
+    await gradeRef.current?.catch(() => {});
+    onNext();
   };
 
   const playAgain = () => {
@@ -238,7 +247,7 @@ export default function EndgamePlayer({ practice: p, onNext }: Props) {
                 )}
                 <div className="review-grades">
                   <button type="button" className="btn btn-secondary" onClick={playAgain}>Play again</button>
-                  <button type="button" className="btn btn-primary" onClick={onNext}>
+                  <button type="button" className="btn btn-primary" onClick={next} disabled={leaving}>
                     <IconArrowRight size={16} /> Next
                   </button>
                 </div>

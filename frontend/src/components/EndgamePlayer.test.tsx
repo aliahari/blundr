@@ -177,13 +177,52 @@ describe('EndgamePlayer', () => {
     expect(board.position).toBe('3k4/R7/8/8/8/8/8/4K3 w - - 2 2');
   });
 
+  it('waits for the grade to be saved before Next moves on', async () => {
+    let resolveGrade: (v: any) => void = () => {};
+    vi.mocked(api.answerCard).mockReturnValue(new Promise((r) => { resolveGrade = r; }));
+    vi.mocked(api.postEndgameMove).mockResolvedValue(FAILED);
+    const onNext = vi.fn();
+    render(<EndgamePlayer practice={practice()} onNext={onNext} />);
+    drop('a1', 'a2');
+    await screen.findByText('Slipped');
+    await act(async () => screen.getByRole('button', { name: /Next/ }).click());
+    expect(onNext).not.toHaveBeenCalled();
+    await act(async () => resolveGrade({}));
+    expect(onNext).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves on from Next even when the grade failed to save', async () => {
+    vi.mocked(api.answerCard).mockRejectedValue(new Error('offline'));
+    vi.mocked(api.postEndgameMove).mockResolvedValue(FAILED);
+    const onNext = vi.fn();
+    render(<EndgamePlayer practice={practice()} onNext={onNext} />);
+    drop('a1', 'a2');
+    await screen.findByText(/Couldn't save that result/);
+    await act(async () => screen.getByRole('button', { name: /Next/ }).click());
+    expect(onNext).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a slip without a better move when none came back', async () => {
+    vi.mocked(api.postEndgameMove).mockResolvedValue({
+      ...FAILED, slipped: { ...FAILED.slipped, better_uci: null },
+    });
+    render(<EndgamePlayer practice={practice()} onNext={() => {}} />);
+    drop('a1', 'a2');
+    expect(await screen.findByText('Slipped')).toBeTruthy();
+    expect(board.customSquareStyles.a2).toBeTruthy();
+    expect(board.customSquareStyles.a7).toBeUndefined();
+    expect(board.customArrows).toHaveLength(1);
+    expect(screen.queryByText(/better was/)).toBeNull();
+    expect(screen.getByText(/You played/)).toBeTruthy();
+  });
+
   it('calls onNext from Next', async () => {
     vi.mocked(api.postEndgameMove).mockResolvedValue(FAILED);
     const onNext = vi.fn();
     render(<EndgamePlayer practice={practice()} onNext={onNext} />);
     drop('a1', 'a2');
     await screen.findByText('Slipped');
-    act(() => screen.getByRole('button', { name: /Next/ }).click());
+    await act(async () => screen.getByRole('button', { name: /Next/ }).click());
     expect(onNext).toHaveBeenCalledTimes(1);
   });
 });

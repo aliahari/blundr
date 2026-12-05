@@ -22,6 +22,7 @@ from ..config import settings
 from ..models.db_models import Endgame
 from ..models.schemas import EndgameMoveOut, SlipOut
 from .endgame_outcome import RANK, Result, expected_from_cp, expected_from_tb, flip_tb
+from .play_engine import EngineBusy
 from .tablebase import MAX_PIECES
 
 
@@ -30,6 +31,8 @@ def _replay(fen: str, moves: list[str]) -> chess.Board:
     doesn't end on the player's move."""
     if not moves:
         raise ValueError("no moves")
+    if (len(moves) + 1) // 2 > settings.ENDGAME_SECURE_MOVES:  # before any replaying
+        raise ValueError("the run is over")
     board = chess.Board(fen)
     for uci in moves:
         move = chess.Move.from_uci(uci)  # ValueError on garbage
@@ -38,8 +41,6 @@ def _replay(fen: str, moves: list[str]) -> chess.Board:
         board.push(move)
     if len(moves) % 2 == 0:
         raise ValueError("the run must end on the player's move")
-    if (len(moves) + 1) // 2 > settings.ENDGAME_SECURE_MOVES:
-        raise ValueError("the run is over")
     return board
 
 
@@ -101,7 +102,10 @@ async def step(
         before = chess.Board(eg.fen_start)
         for uci in moves[:-1]:
             before.push_uci(uci)
-        better = await _best_move(db, tb, engine, before)
+        try:
+            better = await _best_move(db, tb, engine, before)
+        except EngineBusy:  # the run is already judged failed: don't let a busy engine undo it
+            better = None
         return EndgameMoveOut(
             status="failed", reply_uci=reply_uci,
             slipped=SlipOut(ply=len(moves), played_uci=moves[-1], better_uci=better),

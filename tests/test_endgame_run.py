@@ -225,6 +225,34 @@ async def test_run_past_the_limit_raises():
         await step(None, _eg(TEN, "win"), moves, _FakeTablebase(), _StubEngine(-500))
 
 
+@pytest.mark.asyncio
+async def test_long_run_rejected_before_replay():
+    # Garbage moves: a replay would raise "illegal"/garbage; the length check comes first
+    with pytest.raises(ValueError, match="over"):
+        await step(None, _eg(TEN, "win"), ["zzzz"] * 21, _FakeTablebase(), _NoEngine())
+
+
+class _BusySecond:
+    """The first search answers (the gap is fine, a definite loss isn't); later ones are busy."""
+
+    def __init__(self, cp: int):
+        self.cp, self.calls = cp, 0
+
+    async def search(self, board):
+        self.calls += 1
+        if self.calls > 1:
+            raise EngineBusy()
+        return self.cp, next(iter(board.legal_moves)).uci()
+
+
+@pytest.mark.asyncio
+async def test_failed_run_stays_failed_when_better_move_busy():
+    engine = _BusySecond(0)  # a definite draw: a convert fails
+    out = await step(None, _eg(MANY, "win"), ["a2a3"], _FakeTablebase(), engine)
+    assert out.status == "failed" and engine.calls == 2
+    assert out.slipped.played_uci == "a2a3" and out.slipped.better_uci is None
+
+
 # --- the route ---------------------------------------------------------------------------
 
 
@@ -260,12 +288,22 @@ def test_route_move(monkeypatch):
     assert body["reply_uci"]
 
     assert _move(h, eid, ["a2a5"]).status_code == 400
-    assert _move(h, eid, ["nonsense"]).status_code == 400
-    assert _move(h, eid, []).status_code == 400
+    assert _move(h, eid, ["zzzz"]).status_code == 400
+    assert _move(h, eid, ["nonsense"]).status_code == 422  # not 4-5 characters
+    assert _move(h, eid, []).status_code == 422
 
     other, _ = _user("eg_run_other")
     assert _move(other, eid, ["a2a3"]).status_code == 404
     assert _move(h, 999_999, ["a2a3"]).status_code == 404
+
+
+def test_route_rejects_long_runs_without_engine(monkeypatch):
+    h, uid = _user("eg_run_long")
+    eid = _endgame(uid, MANY)
+    monkeypatch.setattr(app.state, "play_engine", _NoEngine())
+    assert _move(h, eid, ["a2a3"] * 21).status_code == 422
+    assert _move(h, eid, ["a2a3q7"]).status_code == 422
+    assert _move(h, eid, ["a2a"]).status_code == 422
 
 
 def test_route_engine_busy(monkeypatch):

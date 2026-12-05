@@ -3,10 +3,12 @@ Pydantic schemas for API requests and responses.
 """
 from datetime import date, datetime
 from enum import Enum
-from typing import Literal
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, field_validator
+
+from ..config import settings
 
 
 class GameType(str, Enum):  # noqa: UP042 (StrEnum would change str() of members)
@@ -551,8 +553,12 @@ class EndgameItemOut(BaseModel):
 
 
 class EndgameMoveIn(BaseModel):
-    """Every move of a run since the item's start, the player's last included (D9)."""
-    moves: list[str]  # UCI
+    """Every move of a run since the item's start, the player's last included (D9). Bounded
+    so a request can't make the server replay an arbitrarily long list."""
+    moves: Annotated[
+        list[Annotated[str, Field(min_length=4, max_length=5)]],  # UCI
+        Field(min_length=1, max_length=2 * settings.ENDGAME_SECURE_MOVES),
+    ]
 
 
 class SlipOut(BaseModel):
