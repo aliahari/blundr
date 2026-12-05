@@ -10,7 +10,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models.db_models import AnalyzedGame, ReviewCard, ReviewLog, Tactic, User
-from ..models.schemas import TacticHistory, TacticHistoryDay, TacticMove, TacticPractice
+from ..models.schemas import (
+    TacticAiExplanation,
+    TacticHistory,
+    TacticHistoryDay,
+    TacticMove,
+    TacticPractice,
+)
 from .progress_service import local_date
 
 # Grades that count as a right answer ("easy" is from before right/wrong answers)
@@ -93,6 +99,15 @@ async def tactic_history(db: AsyncSession, user: User, tactic_id: int) -> Tactic
     )
 
 
+def ai_explanation(tactic: Tactic) -> TacticAiExplanation | None:
+    """Claude's explanation, when both parts exist and were written for the tactic as it
+    is now (one from an older detector version may not fit its move or line)."""
+    if (tactic.ai_best_move and tactic.ai_your_move
+            and tactic.ai_detector_version == tactic.detector_version):
+        return TacticAiExplanation(best_move=tactic.ai_best_move, your_move=tactic.ai_your_move)
+    return None
+
+
 async def tactic_payload(
     db: AsyncSession, tactic: Tactic, card_type: str,
     cards: dict[int, ReviewCard] | None = None, due_ids: set[int] | None = None,
@@ -113,4 +128,5 @@ async def tactic_payload(
         move_number=(tactic.ply + 1) // 2,
         opponent=game.black_name if user_color == "white" else game.white_name,
         played_at=game.played_at.isoformat(),
+        ai_explanation=ai_explanation(tactic),
     )

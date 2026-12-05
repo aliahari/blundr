@@ -489,6 +489,12 @@ class TacticHistory(BaseModel):
     days: list[TacticHistoryDay] = []  # oldest first, the last HISTORY_DAYS
 
 
+class TacticAiExplanation(BaseModel):
+    """Claude's explanation of a tactic (tactics-polish.md, E), shown after solving."""
+    best_move: str  # why the puzzle's solution works
+    your_move: str  # what was wrong with the move played in the game
+
+
 class TacticPractice(BaseModel):
     """One tactic and card type to practise: find / spot as the whole line, avoid as one move."""
     tactic_id: int
@@ -504,6 +510,7 @@ class TacticPractice(BaseModel):
     opponent: str
     played_at: str
     history: TacticHistory | None = None  # review queue only; None in Woodpecker
+    ai_explanation: TacticAiExplanation | None = None  # None until Claude wrote one
 
 
 class ThemeStat(BaseModel):

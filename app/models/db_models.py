@@ -211,6 +211,14 @@ class Tactic(Base):
     blunder_id: Mapped[int | None] = mapped_column(ForeignKey("blunders.id"), nullable=True)
     detector_version: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    # Claude's explanation in two parts (specs/features/03-tactics/tactics-polish.md, E):
+    # why the best move works, what was wrong with the game move. `ai_model` "refused" =
+    # texts NULL until a version moves; shown only while `ai_detector_version` matches.
+    ai_best_move: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ai_your_move: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ai_model: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    ai_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ai_detector_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     cards: Mapped[list["ReviewCard"]] = relationship(
         back_populates="tactic", cascade="all, delete-orphan"

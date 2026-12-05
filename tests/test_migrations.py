@@ -1018,3 +1018,33 @@ async def test_review_cards_gain_endgame_column_and_cards(temp_engine, tmp_path)
                 == await _describe(fresh, "review_cards"))
     finally:
         await fresh.dispose()
+
+
+@pytest.mark.asyncio
+async def test_migration_adds_tactic_explanation_columns(temp_engine, tmp_path):
+    """Claude's tactic explanations (tactics-polish.md, E): five columns reach an existing
+    tactics table, its rows kept with the new columns NULL."""
+    await app_db.create_tables()
+    columns = ("ai_best_move", "ai_your_move", "ai_model", "ai_version", "ai_detector_version")
+    async with temp_engine.begin() as conn:
+        await conn.exec_driver_sql(
+            "INSERT INTO tactics (id, user_id, game_id, ply, outcome, fen_before, played_uci,"
+            " played_san, best_uci, best_san, eval_best_cp, eval_played_cp, line, themes,"
+            " explanation, detector_version, created_at)"
+            " VALUES (1, 1, 1, 7, 'missed', 'fen', 'e2e3', 'e3', 'b5c7', 'Nc7+', 400, 30,"
+            " '{}', '[]', 'x', 2, '2026-12-01')")
+        for column in columns:
+            await conn.exec_driver_sql(f"ALTER TABLE tactics DROP COLUMN {column}")
+    await app_db.create_tables()
+    async with temp_engine.connect() as conn:
+        row = (await conn.exec_driver_sql(
+            f"SELECT id, {', '.join(columns)} FROM tactics")).one()
+    assert tuple(row) == (1, None, None, None, None, None)
+
+    fresh = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'fresh_tactic_ai.db'}")
+    async with fresh.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    try:
+        assert await _describe(temp_engine, "tactics") == await _describe(fresh, "tactics")
+    finally:
+        await fresh.dispose()

@@ -490,3 +490,30 @@ def test_spacing_ignores_another_users_tactic():
     _, _, foreign, _, _ = _spacing_setup("tac_space_d_other", other_game=False)
     assert _tactic_review(h, after=foreign)["tactic_id"] == t20
     assert _tactic_review(h, after=999999)["tactic_id"] == t20
+
+
+# --- Claude's explanation in the payload (tactics-polish.md, E) -------------------
+
+def _explain(tid: int, best, yours, ai_detector_version=1):
+    _set("UPDATE tactics SET ai_best_move = ?, ai_your_move = ?, ai_model = 'm', ai_version = 1,"
+         " ai_detector_version = ? WHERE id = ?", (best, yours, ai_detector_version, tid))
+
+
+def test_ai_explanation_shown_when_written_for_this_detector_version():
+    h, uid = _user("tac_ai_shown")
+    tid = _tactic(uid, _game(uid, "tacai1"), "missed", line=FIND_LINE)
+    _card(uid, tid, "find", 0)
+    assert _tactic_review(h)["ai_explanation"] is None
+    _explain(tid, "Nc7+ forks king and rook.", "e3 let the knight's fork go.")
+    assert _tactic_review(h)["ai_explanation"] == {
+        "best_move": "Nc7+ forks king and rook.", "your_move": "e3 let the knight's fork go."}
+
+
+def test_ai_explanation_hidden_when_the_detector_moved_or_a_part_is_missing():
+    h, uid = _user("tac_ai_hidden")
+    tid = _tactic(uid, _game(uid, "tacai2"), "missed", line=FIND_LINE)
+    _card(uid, tid, "find", 0)
+    _explain(tid, "Best.", "Yours.", ai_detector_version=0)
+    assert _tactic_review(h)["ai_explanation"] is None
+    _explain(tid, "Best.", None)
+    assert _tactic_review(h)["ai_explanation"] is None
