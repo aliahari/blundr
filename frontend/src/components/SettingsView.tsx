@@ -39,6 +39,7 @@ function SettingsView({ onSaved }: SettingsViewProps) {
   const [maxNewPerDay, setMaxNewPerDay] = useState(10);
   const [goalTactics, setGoalTactics] = useState(10);
   const [goalOpenings, setGoalOpenings] = useState(5);
+  const [goalEndgames, setGoalEndgames] = useState(3);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -54,6 +55,7 @@ function SettingsView({ onSaved }: SettingsViewProps) {
         setMaxNewPerDay(s.max_new_per_day);
         setGoalTactics(s.goal_tactics);
         setGoalOpenings(s.goal_openings);
+        setGoalEndgames(s.goal_endgames);
       })
       .catch(err => setError(err instanceof Error ? err.message : 'Failed to load settings'));
   }, []);
@@ -82,6 +84,7 @@ function SettingsView({ onSaved }: SettingsViewProps) {
         max_new_per_day: maxNewPerDay,
         goal_tactics: goalTactics,
         goal_openings: goalOpenings,
+        goal_endgames: goalEndgames,
       });
       setSaved(true);
       onSaved();
@@ -207,6 +210,15 @@ function SettingsView({ onSaved }: SettingsViewProps) {
               min={1} max={100}
               value={goalTactics}
               onChange={(e) => { setGoalTactics(clampGoal(e.target.value)); setSaved(false); }}
+            />
+          </div>
+          <div className="form-group">
+            <label htmlFor="set-goal-endgames">Endgames</label>
+            <input
+              type="number" id="set-goal-endgames" className="input input-narrow"
+              min={1} max={100}
+              value={goalEndgames}
+              onChange={(e) => { setGoalEndgames(clampGoal(e.target.value)); setSaved(false); }}
             />
           </div>
         </div>

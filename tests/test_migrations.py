@@ -897,21 +897,21 @@ async def test_phase2_database_gets_tactic_columns(temp_engine, tmp_path):
 
 @pytest.mark.asyncio
 async def test_migration_adds_goal_columns(temp_engine, tmp_path):
-    """Daily rings: goal_tactics, goal_openings and timezone reach old databases."""
+    """Daily rings: goal_tactics, goal_openings, goal_endgames and timezone reach old databases."""
     await app_db.create_tables()
     async with temp_engine.begin() as conn:
         await conn.exec_driver_sql(
             "INSERT INTO users (id, username, auth_provider, provider_user_id,"
             " sync_game_types, sync_days_back, max_new_per_day, created_at, is_owner)"
             " VALUES (9, 'Dana', 'lichess', 'dana', '[]', 7, 10, '2026-12-01', 0)")
-        for column in ("goal_tactics", "goal_openings", "timezone"):
+        for column in ("goal_tactics", "goal_openings", "goal_endgames", "timezone"):
             await conn.exec_driver_sql(f"ALTER TABLE users DROP COLUMN {column}")
         await conn.exec_driver_sql("DROP TABLE training_runs")
     await app_db.create_tables()
     async with temp_engine.connect() as conn:
         row = (await conn.exec_driver_sql(
-            "SELECT goal_tactics, goal_openings, timezone FROM users")).one()
-    assert tuple(row) == (10, 5, "UTC")
+            "SELECT goal_tactics, goal_openings, goal_endgames, timezone FROM users")).one()
+    assert tuple(row) == (10, 5, 3, "UTC")
 
     fresh = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'fresh_rings.db'}")
     async with fresh.begin() as conn:

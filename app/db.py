@@ -155,6 +155,7 @@ async def create_tables() -> None:
         await _add_missing_columns(conn, "users", [
             ("goal_tactics", "INTEGER DEFAULT '10' NOT NULL"),
             ("goal_openings", "INTEGER DEFAULT '5' NOT NULL"),
+            ("goal_endgames", "INTEGER DEFAULT '3' NOT NULL"),  # specs/features/04-endgames, D4
             ("timezone", "VARCHAR(64) DEFAULT 'UTC' NOT NULL"),
         ])
         await _add_missing_columns(conn, "opening_courses", [

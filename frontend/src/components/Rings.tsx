@@ -12,6 +12,7 @@ import { Ring, RingArea } from '../types';
 const AREAS: Record<RingArea, { label: string; unit: string; to: string }> = {
   openings: { label: 'Openings', unit: 'variations', to: '/openings' },
   tactics: { label: 'Tactics', unit: 'tactics', to: '/tactics' },
+  endgames: { label: 'Endgames', unit: 'endgames', to: '/endgames' },
 };
 
 const SIZE = 132;

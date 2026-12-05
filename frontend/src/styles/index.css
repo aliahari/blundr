@@ -26,6 +26,7 @@
   /* Daily rings, one colour per area (the app has one, dark, theme) */
   --ring-openings: #e0a23c;
   --ring-tactics: #3fc1a5;
+  --ring-endgames: #c56cd6;
   --ring-check: #14120e;
 }
 
@@ -1916,6 +1917,7 @@ a.link-button {
 .ring:hover .ring-track { opacity: 0.28; }
 .ring-openings { --ring: var(--ring-openings); }
 .ring-tactics { --ring: var(--ring-tactics); }
+.ring-endgames { --ring: var(--ring-endgames); }
 .rings-legend { list-style: none; display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
 .rings-item {
   display: grid;

@@ -82,6 +82,7 @@ export interface SettingsInfo {
   max_new_per_day: number;
   goal_tactics: number; // daily rings: tactic lines a day
   goal_openings: number; // opening variations a day
+  goal_endgames: number; // endgame runs a day
   timezone: string; // IANA zone; "today" starts at its midnight
 }
 
@@ -89,7 +90,7 @@ export type SettingsUpdate = Partial<Omit<SettingsInfo, 'username' | 'lichess_us
 
 // --- Daily rings (specs/features/app-structure/daily-rings.md) ---
 
-export type RingArea = 'openings' | 'tactics';
+export type RingArea = 'openings' | 'tactics' | 'endgames';
 
 export interface Ring {
   area: RingArea;

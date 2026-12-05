@@ -79,6 +79,7 @@ class User(Base):
     # goals per area, and their IANA time zone ("today" starts at their midnight)
     goal_tactics: Mapped[int] = mapped_column(Integer, default=10, server_default="10")
     goal_openings: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
+    goal_endgames: Mapped[int] = mapped_column(Integer, default=3, server_default="3")
     timezone: Mapped[str] = mapped_column(String(64), default="UTC", server_default="UTC")
 
     games: Mapped[list["AnalyzedGame"]] = relationship(back_populates="user", cascade="all, delete-orphan")

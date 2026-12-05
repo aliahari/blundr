@@ -151,6 +151,7 @@ class SettingsResponse(BaseModel):
     max_new_per_day: int
     goal_tactics: int
     goal_openings: int
+    goal_endgames: int
     timezone: str
 
 
@@ -163,6 +164,7 @@ class SettingsUpdateRequest(BaseModel):
     max_new_per_day: int | None = Field(default=None, ge=0, le=100)
     goal_tactics: int | None = Field(default=None, ge=1, le=100)
     goal_openings: int | None = Field(default=None, ge=1, le=100)
+    goal_endgames: int | None = Field(default=None, ge=1, le=100)
     timezone: str | None = Field(default=None, max_length=64)
 
     @field_validator("timezone")
@@ -179,12 +181,12 @@ class SettingsUpdateRequest(BaseModel):
 
 # --- Training runs (daily rings) ---
 
-RING_AREAS = ("openings", "tactics")
+RING_AREAS = ("openings", "tactics", "endgames")
 
 
 class TrainingRunRequest(BaseModel):
     """A training item played to its end."""
-    area: Literal["openings", "tactics"]
+    area: Literal["openings", "tactics", "endgames"]
     ref: str = Field(min_length=1, max_length=64)
     run_id: str = Field(min_length=1, max_length=64)
 
