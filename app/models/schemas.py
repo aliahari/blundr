@@ -879,6 +879,7 @@ class CourseOut(BaseModel):
     drill: Drill | None = None  # a resumed course opens in its drill
     due: int = 0  # variations with a move due for review
     complete: bool = False  # `total` is the whole course (else "so far")
+    entry_fen: str  # the position at the course's entry point, for its card
 
 
 class CourseSummary(BaseModel):

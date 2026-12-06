@@ -72,10 +72,16 @@ function block(selector, dark) {
   return `${selector} {\n${lines.join('\n')}\n}\n`;
 }
 
-// Not per theme. The eval bar is White and Black, so it never flips.
+// Not per theme. The eval bar is White and Black, so it never flips; the knight is one knight.
 const shape = `:root {
   --eval-white: #f2f5ef;
   --eval-black: #2f352f;
+  --mascot-body: #74b883;
+  --mascot-mane: #3c7a4d;
+  --mascot-light: #cdeed2;
+  --mascot-cheek: #f0a3a0;
+  --mascot-eye: #ffffff;
+  --mascot-ink: #10291a;
   --md-sys-shape-corner-small: 8px;
   --md-sys-shape-corner-medium: 12px;
   --md-sys-shape-corner-large: 16px;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getExplanation, writeExplanation } from '../services/api';
 import { ExplanationInfo } from '../types';
+import Knight from './mascot/Knight';
 
 /** The explanation for a repertoire move; the owner can write or edit it for every player. */
 export default function ExplanationPanel({
@@ -73,6 +74,7 @@ export default function ExplanationPanel({
       )}
       {explanation && (
         <>
+          <CoachKnight />
           <ExplanationParts explanation={explanation} moveSan={moveSan} />
           <div className="explanation-foot">
             <span>{explanation.source === 'owner' ? 'Written by the coach' : 'Explained by Claude'}</span>
@@ -86,6 +88,11 @@ export default function ExplanationPanel({
       )}
     </div>
   );
+}
+
+/** The knight pointing at the text beside it (hidden on narrow screens). */
+export function CoachKnight() {
+  return <Knight pose="pointing" size={56} className="coach-knight" />;
 }
 
 /** An explanation's parts, in order: their move, why yours, the plan; an old body's pawn note last. */

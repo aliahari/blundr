@@ -31,6 +31,11 @@ const practice = (outcome: 'missed' | 'allowed', ai = true): TacticPractice => (
 });
 
 describe('TacticTeachCard', () => {
+  it('has the knight pointing at the lesson', () => {
+    const { container } = render(<TacticTeachCard practice={practice('missed')} onNext={() => {}} />);
+    expect(container.querySelector('svg.coach-knight')).not.toBeNull();
+  });
+
   it('missed: heading, labels, the mistake first, plain theme chip', () => {
     render(<TacticTeachCard practice={practice('missed')} onNext={() => {}} />);
     expect(screen.getByText('You missed a tactic')).toBeTruthy();

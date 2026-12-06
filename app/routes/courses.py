@@ -286,8 +286,11 @@ async def _course_out(
     total, complete = course_service.shown_total(course, live_total)
     if rows is None:
         rows = await _accepted_rows(db, user.id, course.color)
+    entry = chess.Board()
+    for uci in course.spine_uci.split()[:course.entry_ply]:
+        entry.push_uci(uci)
     return CourseOut(
-        id=course.id, color=course.color, name=course.name, eco=course.eco,
+        id=course.id, entry_fen=entry.fen(), color=course.color, name=course.name, eco=course.eco,
         depth=course.depth, done=done, total=total, complete=complete, finished=course.finished_at is not None,
         drill=course_service.drill_out(course),
         due=_due_variations(course.id, course.color, rows),

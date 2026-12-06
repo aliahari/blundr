@@ -15,7 +15,7 @@ afterEach(cleanup);
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const COURSE: CourseOut = {
   id: 9, color: 'white', name: 'Italian Game', eco: 'C50', depth: 6, done: 0, total: 3,
-  finished: false, complete: true, drill: null, due: 0,
+  finished: false, complete: true, drill: null, due: 0, entry_fen: '',
 };
 const step = (over: Partial<CourseStep> = {}): CourseStep => ({
   kind: 'yours', fen: START, move_uci: 'e2e4', move_san: 'e4', known: false, on_spine: true,
