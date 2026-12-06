@@ -6,6 +6,7 @@ from .auth import router as auth_router
 from .courses import router as courses_router
 from .endgames import router as endgames_router
 from .games import router as games_router
+from .onboarding import router as onboarding_router
 from .openings import router as openings_router
 from .repertoire import router as repertoire_router
 from .reviews import router as reviews_router
@@ -27,4 +28,5 @@ __all__ = [
     "training_router",
     "woodpecker_router",
     "endgames_router",
+    "onboarding_router",
 ]

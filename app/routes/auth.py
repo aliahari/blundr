@@ -45,6 +45,7 @@ def _user_to_response(user: User) -> UserResponse:
         avatar_url=user.avatar_url,
         is_owner=bool(user.is_owner),
         lichess_connected=user_lichess_token(user) is not None,
+        onboarded=user.onboarded_at is not None,
     )
 
 

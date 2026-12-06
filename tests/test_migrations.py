@@ -907,7 +907,9 @@ async def test_migration_adds_goal_columns(temp_engine, tmp_path):
             "INSERT INTO users (id, username, auth_provider, provider_user_id,"
             " sync_game_types, sync_days_back, max_new_per_day, created_at, is_owner)"
             " VALUES (9, 'Dana', 'lichess', 'dana', '[]', 7, 10, '2026-12-01', 0)")
-        for column in ("goal_tactics", "goal_openings", "goal_endgames", "timezone"):
+        # onboarded_at too, so the columns are re-added in the model's order
+        for column in ("goal_tactics", "goal_openings", "goal_endgames", "timezone",
+                       "onboarded_at"):
             await conn.exec_driver_sql(f"ALTER TABLE users DROP COLUMN {column}")
         await conn.exec_driver_sql("DROP TABLE training_runs")
     await app_db.create_tables()
@@ -1100,3 +1102,31 @@ async def test_course_plan_columns_added(temp_engine):
         row = (await conn.exec_driver_sql(
             "SELECT name, planned_variations, planned_complete FROM opening_courses")).one()
     assert tuple(row) == ("Vienna Game", None, 0)
+
+
+@pytest.mark.asyncio
+async def test_migration_marks_existing_users_onboarded(temp_engine):
+    await app_db.create_tables()
+    async with temp_engine.begin() as conn:
+        await conn.exec_driver_sql(
+            "INSERT INTO users (id, username, auth_provider, provider_user_id,"
+            " sync_game_types, sync_days_back, max_new_per_day, created_at, is_owner)"
+            " VALUES (9, 'Dana', 'lichess', 'dana', '[]', 7, 10, '2026-11-28', 0)")
+        await conn.exec_driver_sql("ALTER TABLE users DROP COLUMN onboarded_at")
+
+    async def onboarded() -> dict:
+        async with temp_engine.connect() as conn:
+            rows = await conn.exec_driver_sql("SELECT username, onboarded_at FROM users")
+            return dict(rows.fetchall())
+
+    await app_db.create_tables()
+    first = await onboarded()
+    assert first["Dana"] is not None
+
+    # A user who signs up after the migration stays not onboarded on the next start
+    async with temp_engine.begin() as conn:
+        await conn.exec_driver_sql(
+            "INSERT INTO users (id, username, sync_game_types, sync_days_back,"
+            " max_new_per_day, created_at) VALUES (10, 'New', '[]', 7, 10, '2026-12-06')")
+    await app_db.create_tables()
+    assert await onboarded() == {**first, "New": None}

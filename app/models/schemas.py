@@ -135,6 +135,7 @@ class UserResponse(BaseModel):
     avatar_url: str | None = None
     is_owner: bool = False  # can write opening explanations and see reports
     lichess_connected: bool = False  # a usable Lichess token is stored
+    onboarded: bool = False  # finished or skipped /welcome
 
 
 # --- Settings ---

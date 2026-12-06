@@ -167,6 +167,12 @@ async def create_tables() -> None:
             ("goal_endgames", "INTEGER DEFAULT '3' NOT NULL"),  # specs/features/04-endgames, D4
             ("timezone", "VARCHAR(64) DEFAULT 'UTC' NOT NULL"),
         ])
+        # Onboarding (specs/features/redesign/design.md). Whoever has an account
+        # when the column is added has already found their way: marked done.
+        result = await conn.exec_driver_sql("PRAGMA table_info(users)")
+        if "onboarded_at" not in {row[1] for row in result.fetchall()}:
+            await conn.exec_driver_sql("ALTER TABLE users ADD COLUMN onboarded_at DATETIME")
+            await conn.exec_driver_sql("UPDATE users SET onboarded_at = CURRENT_TIMESTAMP")
         await _add_missing_columns(conn, "opening_courses", [
             ("drill_uci", "VARCHAR(400)"),
             ("drill_clean", "INTEGER DEFAULT '0' NOT NULL"),
