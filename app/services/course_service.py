@@ -141,6 +141,12 @@ def drilled_line(course: OpeningCourse) -> list[str] | None:
     return course.drill_uci.split() if course.drill_uci else None
 
 
+def shown_total(course: OpeningCourse, live_total: int) -> tuple[int, bool]:
+    """The variation total to show and whether it is the whole course: the
+    larger of the live count and the job's planned one (course-variations.md D2)."""
+    return max(live_total, course.planned_variations or 0), bool(course.planned_complete)
+
+
 def drill_out(course: OpeningCourse) -> Drill | None:
     line = drilled_line(course)
     if line is None:
@@ -305,12 +311,13 @@ async def course_step(
             course.finished_at = datetime.now(UTC).replace(tzinfo=None)
     else:
         course.finished_at = None  # more data, a swap or a drill left to do
-    done, total = variation_counts(result)
+    done, live_total = variation_counts(result)
+    total, complete = shown_total(course, live_total)
     on_spine = n < len(spine) and spine[:n] == line
 
     def step(kind: str, **fields) -> CourseStep:
         return CourseStep(kind=kind, fen=board.fen(), done=done, total=total,
-                          finished=course.finished_at is not None, drill=drill_out(course),
+                          complete=complete, finished=course.finished_at is not None, drill=drill_out(course),
                           opening=opening, **fields)
 
     if drilled is not None:

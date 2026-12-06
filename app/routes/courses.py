@@ -273,12 +273,13 @@ async def _course_out(
         db, request, user, course.color, course.spine_uci.split(), course.entry_ply,
         repertoire, course.depth,
     )
-    done, total = variation_counts(walked)
+    done, live_total = variation_counts(walked)
+    total, complete = course_service.shown_total(course, live_total)
     if rows is None:
         rows = await _accepted_rows(db, user.id, course.color)
     return CourseOut(
         id=course.id, color=course.color, name=course.name, eco=course.eco,
-        depth=course.depth, done=done, total=total, finished=course.finished_at is not None,
+        depth=course.depth, done=done, total=total, complete=complete, finished=course.finished_at is not None,
         drill=course_service.drill_out(course),
         due=_due_variations(course.id, course.color, rows),
     )
@@ -480,7 +481,8 @@ async def course_summary(
         db, request, user, course.color, course.spine_uci.split(), course.entry_ply,
         {r.position_key: r.move_uci for r in rows}, course.depth,
     )
-    done, total = variation_counts(walked)
+    done, live_total = variation_counts(walked)
+    total, _ = course_service.shown_total(course, live_total)
     cards = [c for r in rows if r.course_id == course.id for c in r.cards
              if c.last_reviewed_at is not None]
     return CourseSummary(
@@ -641,6 +643,7 @@ async def go_deeper(
                             f"This course already goes up to move {cap}")
     course.depth = min(course.depth + 2, cap)
     course.finished_at = None
+    course.planned_variations, course.planned_complete = None, 0  # mapped again
     await db.commit()
     builder_prefetch.schedule_course_explanations(request.app, user.id, course.id)  # new moves
     repertoire = {

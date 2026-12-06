@@ -685,6 +685,9 @@ async def test_course_drill_columns_added(temp_engine, tmp_path):
             " 3, 6, '2026-11-28')")
         await conn.exec_driver_sql("ALTER TABLE opening_courses DROP COLUMN drill_uci")
         await conn.exec_driver_sql("ALTER TABLE opening_courses DROP COLUMN drill_clean")
+        # dropped too, so the columns are re-added in the model's order
+        await conn.exec_driver_sql("ALTER TABLE opening_courses DROP COLUMN planned_variations")
+        await conn.exec_driver_sql("ALTER TABLE opening_courses DROP COLUMN planned_complete")
     await app_db.create_tables()
     async with temp_engine.connect() as conn:
         row = (await conn.exec_driver_sql(
@@ -1075,3 +1078,25 @@ async def test_migration_adds_tactic_taught_at(temp_engine, tmp_path):
         assert await _describe(temp_engine, "tactics") == await _describe(fresh, "tactics")
     finally:
         await fresh.dispose()
+
+
+@pytest.mark.asyncio
+async def test_course_plan_columns_added(temp_engine):
+    # opening_courses shipped without the plan columns: added in place, rows kept
+    await app_db.create_tables()
+    async with temp_engine.begin() as conn:
+        await conn.exec_driver_sql(
+            "INSERT INTO users (id, username, auth_provider, provider_user_id,"
+            " sync_game_types, sync_days_back, max_new_per_day, created_at, is_owner)"
+            " VALUES (9, 'Dana', 'lichess', 'dana', '[]', 7, 10, '2026-11-28', 0)")
+        await conn.exec_driver_sql(
+            "INSERT INTO opening_courses (user_id, color, name, eco, spine_uci, entry_ply,"
+            " depth, created_at) VALUES (9, 'white', 'Vienna Game', 'C25', 'e2e4 e7e5 b1c3',"
+            " 3, 6, '2026-11-28')")
+        await conn.exec_driver_sql("ALTER TABLE opening_courses DROP COLUMN planned_variations")
+        await conn.exec_driver_sql("ALTER TABLE opening_courses DROP COLUMN planned_complete")
+    await app_db.create_tables()
+    async with temp_engine.connect() as conn:
+        row = (await conn.exec_driver_sql(
+            "SELECT name, planned_variations, planned_complete FROM opening_courses")).one()
+    assert tuple(row) == ("Vienna Game", None, 0)

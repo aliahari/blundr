@@ -299,3 +299,56 @@ async def test_finish_direct_calls_waits_then_cancels(monkeypatch):
 async def test_finish_direct_calls_nothing_running(monkeypatch):
     monkeypatch.setattr(explanation_service, "_direct_tasks", set())
     assert await explanation_service.finish_direct_calls(timeout_s=0.1) == 0
+
+
+async def _two_replies_setup(factory, monkeypatch):
+    _fake_data(monkeypatch)
+
+    async def two_replies(db, http, *, user_id, token, key, band, timeout=None):
+        board = chess.Board(key + " 0 1")
+        return [ExplorerMove(uci=m.uci(), san=board.san(m), games=500, white=200, draws=100,
+                             black=200) for m in list(board.legal_moves)[:2]]
+    monkeypatch.setattr(explorer_service, "explorer_moves", two_replies)
+    uid, cid = await _course(factory)
+    async with factory() as s:
+        course = await s.get(OpeningCourse, cid)
+        course.depth = 4
+        await s.commit()
+    return uid, cid
+
+
+async def _plan(factory, cid):
+    async with factory() as s:
+        course = await s.get(OpeningCourse, cid)
+        return course.planned_variations, course.planned_complete
+
+
+@pytest.mark.asyncio
+async def test_course_explanations_store_the_plan(factory, monkeypatch):
+    uid, cid = await _two_replies_setup(factory, monkeypatch)
+    await builder_prefetch._run_course_explanations(_app(), uid, cid, factory)
+    planned, complete = await _plan(factory, cid)
+    assert planned is not None and planned > 1
+    assert complete == 1
+
+
+@pytest.mark.asyncio
+async def test_plan_incomplete_when_capped(factory, monkeypatch):
+    uid, cid = await _two_replies_setup(factory, monkeypatch)
+    monkeypatch.setattr(builder_prefetch, "COURSE_EXPLAIN_MAX", 2)
+    await builder_prefetch._run_course_explanations(_app(), uid, cid, factory)
+    planned, complete = await _plan(factory, cid)
+    assert planned is not None and complete == 0
+
+
+@pytest.mark.asyncio
+async def test_cancelled_job_writes_no_plan(factory, monkeypatch):
+    uid, cid = await _two_replies_setup(factory, monkeypatch)
+
+    async def cancelled(*args, **kwargs):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(explanation_service, "request_explanations", cancelled)
+    with pytest.raises(asyncio.CancelledError):
+        await builder_prefetch._run_course_explanations(_app(), uid, cid, factory)
+    assert await _plan(factory, cid) == (None, 0)

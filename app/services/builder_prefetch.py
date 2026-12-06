@@ -18,7 +18,7 @@ from ..config import settings
 from ..db import async_session
 from ..models.db_models import TRAINED, OpeningCourse, RepertoireMove, User
 from . import builder_service, course_service, explanation_service
-from .course_walk import course_walk, next_target
+from .course_walk import course_walk, next_target, variation_counts
 from .engine_lines import get_engine_lines
 from .explanation_service import ClaudeClient
 
@@ -162,6 +162,7 @@ async def _run_course_explanations(app, user_id: int, course_id: int, session_fa
                 db, http, masters, user, color, level_budget=lambda: LEVEL_BUDGET_S, engine_wait=0)
 
             wanted: list[tuple[list[str], str]] = []
+            result = None
             for _ in range(COURSE_EXPLAIN_ROUNDS):
                 result, _ = await builder_service.next_gaps(
                     db, http=http, masters=masters, user=user, color=color, depth=course.depth,
@@ -187,6 +188,12 @@ async def _run_course_explanations(app, user_id: int, course_id: int, session_fa
                     break
             added = await explanation_service.request_explanations(
                 db, color, wanted[:COURSE_EXPLAIN_MAX])
+            if result is not None:  # the course's whole size (course-variations.md D1)
+                fresh = await db.get(OpeningCourse, course_id, populate_existing=True)
+                if fresh is not None:  # still there (it may have been deleted meanwhile)
+                    fresh.planned_variations = variation_counts(result)[1]
+                    fresh.planned_complete = int(not result.missing and not result.gaps)
+                    await db.commit()
         if added:
             kick = getattr(app.state, "explanation_kick", None)
             if kick is not None:

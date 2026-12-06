@@ -872,6 +872,7 @@ class CourseOut(BaseModel):
     finished: bool
     drill: Drill | None = None  # a resumed course opens in its drill
     due: int = 0  # variations with a move due for review
+    complete: bool = False  # `total` is the whole course (else "so far")
 
 
 class CourseSummary(BaseModel):
@@ -902,6 +903,7 @@ class CourseStep(BaseModel):
     done: int
     total: int
     finished: bool
+    complete: bool = False  # `total` is the whole course (else "so far")
     drill: Drill | None = None  # while a variation is being replayed
     opening: OpeningLabel | None = None  # the deepest named opening reached by `fen`
     also_good: list[str] = []  # "yours": sound alternatives that aren't wrong

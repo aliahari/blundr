@@ -543,6 +543,10 @@ class OpeningCourse(Base):
     # variation being drilled (uci, space separated)
     drill_uci: Mapped[str | None] = mapped_column(String(400), nullable=True)
     drill_clean: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # The whole course's variation count, from the explanations job's last walk
+    # (course-variations.md D1); planned_complete = 1 once that walk was whole
+    planned_variations: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    planned_complete: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class OpeningExplanation(Base):
