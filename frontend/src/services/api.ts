@@ -23,7 +23,7 @@ import {
   RepertoireGraph,
   ExplanationInfo,
   RatePhase,
-  Ring,
+  PlanArea, Ring,
   RingArea,
   LinePractice,
   RepertoireSummary,
@@ -275,6 +275,8 @@ export const updateSettings = async (update: SettingsUpdate): Promise<SettingsIn
 
 /** Today's rings: items finished since the user's local midnight, per area. */
 export const getToday = async (): Promise<Ring[]> => authFetch<Ring[]>('/training/today');
+
+export const getTrainingPlan = async (): Promise<PlanArea[]> => authFetch<PlanArea[]>('/training/plan');
 
 const newRunId = (): string =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto

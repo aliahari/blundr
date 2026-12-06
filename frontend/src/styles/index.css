@@ -2221,3 +2221,33 @@ a.link-button {
 .analysis-licence { margin: 0; font-size: 0.75rem; }
 .analysis-licence a { color: var(--md-sys-color-on-surface-variant); }
 .analyse-row { display: flex; justify-content: flex-end; margin-top: 0.5rem; }
+
+/* Home: Next up, the area cards, progress below (specs/features/redesign) */
+.next-up {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.25rem;
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+.next-up-text { flex: 1 1 14rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.next-up-links { display: flex; flex-wrap: wrap; gap: 1rem; }
+.next-up-links a { color: inherit; font-weight: 700; text-decoration: underline; }
+.area-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
+.area-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  padding: 1rem;
+  color: var(--md-sys-color-on-surface);
+  text-decoration: none;
+}
+.area-card-due { font-weight: 700; }
+.area-card-ring { color: var(--md-sys-color-on-surface-variant); font-size: 0.85rem; }
+.home-progress-title { margin-top: 1rem; }
+@media (max-width: 600px) {
+  .area-cards { grid-template-columns: 1fr; }
+}

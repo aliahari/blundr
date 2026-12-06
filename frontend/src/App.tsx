@@ -164,7 +164,7 @@ function App() {
           </>
         ) : (
           <Routes>
-            <Route path="/" element={<HomePage hasLichessAccount={Boolean(user.lichess_username)} />} />
+            <Route path="/" element={<HomePage hasLichessAccount={Boolean(user.lichess_username)} name={displayName} />} />
             <Route path="/openings" element={<Navigate to="/openings/white" replace />} />
             <Route path="/openings/:color" element={<OpeningsLayout isOwner={user.is_owner} />}>
               <Route index element={<OpeningsColourPage />} />
