@@ -16,7 +16,7 @@ export function useThemeColors<K extends string>(names: Record<K, string>): Reco
 
 const CHART_TOKENS = {
   muted: '--md-sys-color-outline', // the "how many games" bars behind a line
-  green: '--chart-1', red: '--chart-2', blue: '--chart-3', amber: '--chart-4',
+  green: '--chart-1', red: '--chart-2', blue: '--chart-3', purple: '--chart-4',
 };
 
 export const useChartColors = () => useThemeColors(CHART_TOKENS);
