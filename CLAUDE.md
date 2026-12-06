@@ -430,11 +430,10 @@ Newest first. What a fresh session needs to know that the code and specs don't a
   respacing of the same shuffle, so existing sets' orders change once); the review history is a
   strip of dots.
 
-- **2026-12-05 · Analysis board (PR pending).** An Analyse button on the endgame, line practice,
+- **2026-12-05 · Analysis board (#87, #89).** An Analyse button on the tactics, endgame, line practice,
   punish, course and repertoire boards opens a free board with Stockfish 19 (lite, single-threaded)
   in the browser. No schema change. The engine files are committed (~1.9 MB), not installed: the
-  `stockfish` npm package is ~200 MB per `npm ci`. Follow-ups: the button on `TacticLinePlayer`
-  (A5, after the tactics polish PR), a variation tree, a Lichess analysis link.
+  `stockfish` npm package is ~200 MB per `npm ci`. Follow-ups: a variation tree, a Lichess analysis link.
 
 - **2026-12-05 · Hold runs judged at 10 moves (PR pending).** A hold card failed on a drawn
   position read just past -100 at the limit, blaming the best move. Now the gap never fails a

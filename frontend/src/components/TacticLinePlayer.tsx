@@ -3,6 +3,7 @@ import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
 import { answerCard, postTrainingRun } from '../services/api';
 import type { TacticCardType, TacticMove, TacticPractice } from '../types';
+import AnalyseButton from './AnalyseButton';
 import BoardWithPanel from './BoardWithPanel';
 import TacticHistoryStrip from './TacticHistoryStrip';
 import { IconArrowRight } from './icons';
@@ -317,6 +318,7 @@ export default function TacticLinePlayer({ practice: t, mode, onFinished, onNext
                   <button type="button" className="btn btn-primary" onClick={onNext}>
                     <IconArrowRight size={16} /> {nextLabel ?? 'Next'}
                   </button>
+                  <AnalyseButton fen={t.start_fen} orientation={t.trainee_color} />
                 </div>
               </>
             )}
