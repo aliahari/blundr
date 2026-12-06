@@ -108,8 +108,7 @@ function App() {
 
   return (
     <div className="min-h-screen">
-      {/* Top nav */}
-      {/* Signed out, the landing page has its own logo */}
+      {/* Top nav. Signed out, the landing page has its own logo instead. */}
       {(!sessionChecked || user) && (
         <header className="topnav">
           <div className="topnav-brand">
