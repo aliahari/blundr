@@ -109,3 +109,22 @@ describe('TacticLinePlayer explanation by Claude', () => {
     expect(screen.queryByText('The best move')).toBeNull();
   });
 });
+
+describe('TacticLinePlayer Analyse button', () => {
+  it('shows only once the puzzle is solved, in review and drill mode', async () => {
+    const asked: TacticPractice = {
+      ...practice(null),
+      moves: [{ uci: 'e2e4', san: 'e4', by: 'trainee', fen_before: START, card_id: 7, graded: true, accepted: ['e2e4'] }],
+    };
+    render(<TacticLinePlayer practice={asked} mode="review" onNext={() => {}} />);
+    await screen.findByText('White to move.');
+    expect(screen.queryByRole('button', { name: 'Analyse' })).toBeNull();
+    cleanup();
+
+    for (const mode of ['review', 'drill'] as const) {
+      render(<TacticLinePlayer practice={practice(null)} mode={mode} onNext={() => {}} />);
+      expect(await screen.findByRole('button', { name: 'Analyse' })).toBeTruthy();
+      cleanup();
+    }
+  });
+});
