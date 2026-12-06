@@ -3,7 +3,7 @@ Spaced-repetition review routes: due queue, answering cards, queue stats.
 """
 import json
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time, timedelta
 
 import chess
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -44,7 +44,13 @@ from ..services.explanation_service import preferred_explanation
 from ..services.masters_service import MastersBook, is_theory
 from ..services.repertoire_service import line_to, reachable
 from ..services.srs_service import apply_answer
-from ..services.tactic_payload import moment, same_moment, tactic_history, tactic_payload
+from ..services.tactic_payload import (
+    moment,
+    same_moment,
+    tactic_history,
+    tactic_payload,
+    teach_payload,
+)
 from ..services.theory_line import out_of_theory_at
 from .analysis import blunder_to_response
 from .deps import get_current_user
@@ -211,18 +217,28 @@ async def _items_started_today(
         .select_from(first_review_per_card)
         .join(ReviewCard, ReviewCard.id == first_review_per_card.c.card_id)
         .outerjoin(RepertoireMove, RepertoireMove.id == ReviewCard.repertoire_move_id)
+        .outerjoin(Tactic, Tactic.id == ReviewCard.tactic_id)
         .where(*_served_filter(kinds),
-               or_(RepertoireMove.id.is_(None), RepertoireMove.source != "course"))
+               or_(RepertoireMove.id.is_(None), RepertoireMove.source != "course"),
+               # a taught tactic is counted by `taught_at`, not by its first answer
+               Tactic.taught_at.is_(None))
         .group_by(ReviewCard.kind, source_id)
         .subquery()
     )
     today = _utcnow_naive().date().isoformat()
-    count = await db.scalar(
-        select(func.count()).select_from(first_review_per_item).where(
-            func.date(first_review_per_item.c.first_at) == today
-        )
-    )
-    return count or 0
+    answered = {
+        (kind, sid) for kind, sid in (await db.execute(
+            select(first_review_per_item.c.kind, first_review_per_item.c.source_id)
+            .where(func.date(first_review_per_item.c.first_at) == today)
+        )).all()
+    }
+    if kinds is None or "tactic" in kinds:
+        # Tactics taught today: their teaching card was the item's start (teach-first.md)
+        answered |= {("tactic", tid) for tid in (await db.scalars(
+            select(Tactic.id).where(Tactic.user_id == user_id,
+                                    func.date(Tactic.taught_at) == today)
+        )).all()}
+    return len(answered)
 
 
 # How many winner steps a card's tactic has in its line (one find/spot card per step).
@@ -639,6 +655,35 @@ def _close(tactic: Tactic, previous: Tactic | None) -> bool:
     return previous is not None and same_moment(moment(tactic), moment(previous))
 
 
+@router.post("/tactic/{tactic_id}/taught")
+async def mark_taught(
+    tactic_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The user read a tactic's teaching card (teach-first.md, T1): its never-seen cards are
+    introduced, first quiz tomorrow (no ReviewLog, no FSRS state), and `taught_at` marks the
+    item as started today. Idempotent."""
+    tactic = await db.get(Tactic, tactic_id)
+    if tactic is None or tactic.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Tactic not found")
+    now = _utcnow_naive()
+    tomorrow = datetime.combine(now.date() + timedelta(days=1), time.min)
+    if tactic.taught_at is None:
+        tactic.taught_at = now
+    cards = (await db.scalars(
+        select(ReviewCard).where(
+            ReviewCard.tactic_id == tactic.id, ReviewCard.last_reviewed_at.is_(None),
+            *_served_filter(["tactic"]),
+        )
+    )).all()
+    for card in cards:
+        card.last_reviewed_at = now
+        card.due_at = tomorrow
+    await db.commit()
+    return {"due_at": tomorrow.isoformat()}
+
+
 @router.get("/tactic", response_model=TacticPractice | None)
 async def next_tactic(
     extra_new: int = Query(0, ge=0, le=100, description="New tactics past today's limit"),
@@ -671,6 +716,8 @@ async def next_tactic(
         tactic, card_type = pick.tactic, pick.card_type
         try:
             payload = await _tactic_practice(db, tactic, card_type)
+            if await _is_fresh(db, tactic.id):
+                payload.teach = teach_payload(tactic)
         except (ValueError, AssertionError, KeyError) as exc:
             logger.warning(f"Tactic {tactic.id} can't be replayed, skipped: {exc!r}")
             bad = bad | {tactic.id}
@@ -706,6 +753,18 @@ async def next_endgame(
         opponent=game.black_name if game.user_color == "white" else game.white_name,
         due_count=len({c.endgame_id for c in due}),
     )
+
+
+async def _is_fresh(db: AsyncSession, tactic_id: int) -> bool:
+    """Whether no served card of the tactic was ever reviewed or introduced (teach-first.md, T1):
+    the item is new, so it is taught before it is quizzed."""
+    seen = await db.scalar(
+        select(ReviewCard.id).where(
+            ReviewCard.tactic_id == tactic_id, ReviewCard.last_reviewed_at.is_not(None),
+            *_served_filter(["tactic"]),
+        ).limit(1)
+    )
+    return seen is None
 
 
 async def _tactic_practice(db: AsyncSession, tactic: Tactic, card_type: str) -> TacticPractice:

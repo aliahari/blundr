@@ -170,6 +170,14 @@ first touches it. Don't add a second module-level `TestClient`.
   - `GET /stats/tactic-themes` in `routes/stats.py` (per-theme totals and monthly miss rate,
     specs/features/03-tactics/progress-stats.md; shown on `/stats/tactics`, `TacticsStatsPage`)
     and `GET /reviews/tactic` in `routes/reviews.py` (with the tactic's review `history`).
+  - Teach first (specs/features/03-tactics/teach-first.md): `GET /reviews/tactic` sets `teach`
+    (`TacticTeach`, `tactic_payload.teach_payload()`) when no served card of the tactic was ever
+    reviewed or introduced; the frontend shows `TacticTeachCard` (ungraded, no ring run) instead
+    of the puzzle. `POST /reviews/tactic/{id}/taught` sets `Tactic.taught_at` and introduces its
+    cards for tomorrow (no `ReviewLog`); `_items_started_today` counts a tactic by `taught_at`
+    and leaves a taught tactic's later answers out. In the quiz, repeating `played_uci` on a
+    find/avoid card brings the explanation back, other wrong moves get "Why?", and spot/avoid
+    theme chips read "Their tactic: …". Woodpecker is unchanged.
   - `services/tactic_payload.py` — `tactic_payload(db, tactic, card_type, cards=None)`: the
     board payload of one tactic, shared by `/reviews/tactic` (with its cards) and Woodpecker
     (no cards: nothing graded).
@@ -423,6 +431,12 @@ of a week-long session's usage was re-reading its own history). So:
 ## Project log
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
+
+- **2026-12-06 · Tactics teach first (specs/features/03-tactics/teach-first.md, PR pending).**
+  Schema change (`tactics.taught_at`): back up the production DB before deploy. A never-answered
+  missed/allowed tactic is shown as an ungraded teaching card, then quizzed from the next day; the
+  teaching card uses one of the day's new-item slots (so does the existing backlog of never-answered
+  tactics, within `max_new_per_day`). Follow-ups: none planned.
 
 - **2026-12-05 · Tactics polish (specs/features/03-tactics/tactics-polish.md, PR pending).**
   Schema change (five `tactics.ai_*` columns): back up the production DB before deploy. The first

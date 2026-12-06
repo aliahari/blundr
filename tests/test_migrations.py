@@ -1033,7 +1033,8 @@ async def test_migration_adds_tactic_explanation_columns(temp_engine, tmp_path):
             " explanation, detector_version, created_at)"
             " VALUES (1, 1, 1, 7, 'missed', 'fen', 'e2e3', 'e3', 'b5c7', 'Nc7+', 400, 30,"
             " '{}', '[]', 'x', 2, '2026-12-01')")
-        for column in columns:
+        # taught_at comes after them in the model: drop it too so the order is rebuilt
+        for column in (*columns, "taught_at"):
             await conn.exec_driver_sql(f"ALTER TABLE tactics DROP COLUMN {column}")
     await app_db.create_tables()
     async with temp_engine.connect() as conn:
@@ -1042,6 +1043,32 @@ async def test_migration_adds_tactic_explanation_columns(temp_engine, tmp_path):
     assert tuple(row) == (1, None, None, None, None, None)
 
     fresh = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'fresh_tactic_ai.db'}")
+    async with fresh.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    try:
+        assert await _describe(temp_engine, "tactics") == await _describe(fresh, "tactics")
+    finally:
+        await fresh.dispose()
+
+
+@pytest.mark.asyncio
+async def test_migration_adds_tactic_taught_at(temp_engine, tmp_path):
+    """teach-first.md: `tactics.taught_at` reaches an existing table, rows kept with NULL."""
+    await app_db.create_tables()
+    async with temp_engine.begin() as conn:
+        await conn.exec_driver_sql(
+            "INSERT INTO tactics (id, user_id, game_id, ply, outcome, fen_before, played_uci,"
+            " played_san, best_uci, best_san, eval_best_cp, eval_played_cp, line, themes,"
+            " explanation, detector_version, created_at)"
+            " VALUES (1, 1, 1, 7, 'missed', 'fen', 'e2e3', 'e3', 'b5c7', 'Nc7+', 400, 30,"
+            " '{}', '[]', 'x', 2, '2026-12-01')")
+        await conn.exec_driver_sql("ALTER TABLE tactics DROP COLUMN taught_at")
+    await app_db.create_tables()
+    async with temp_engine.connect() as conn:
+        row = (await conn.exec_driver_sql("SELECT id, taught_at FROM tactics")).one()
+    assert tuple(row) == (1, None)
+
+    fresh = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'fresh_taught.db'}")
     async with fresh.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     try:

@@ -145,6 +145,7 @@ def _drill_cycle(headers, set_id: int, *, correct=lambda i: True, seconds: float
         if nxt is None:
             break
         served.append(nxt["item_id"])
+        assert nxt["practice"]["teach"] is None  # no teaching card in a drill (teach-first.md)
         last = client.post(f"/api/woodpecker/sets/{set_id}/attempts", json={
             "item_id": nxt["item_id"], "cycle": nxt["cycle"], "correct": correct(i),
             "seconds": seconds,

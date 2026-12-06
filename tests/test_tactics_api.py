@@ -517,3 +517,112 @@ def test_ai_explanation_hidden_when_the_detector_moved_or_a_part_is_missing():
     assert _tactic_review(h)["ai_explanation"] is None
     _explain(tid, "Best.", None)
     assert _tactic_review(h)["ai_explanation"] is None
+
+
+# --- teach first (specs/features/03-tactics/teach-first.md) ------------------------------
+
+
+def test_a_fresh_missed_tactic_is_served_with_teach():
+    h, uid = _user("teach_missed")
+    tid = _tactic(uid, _game(uid, "teachm1"), "missed", line=FIND_LINE)
+    _card(uid, tid, "find", 0)
+    _card(uid, tid, "find", 1)
+    body = _tactic_review(h)
+    teach = body["teach"]
+    assert teach["outcome"] == "missed"
+    assert teach["fen"] == FEN
+    assert (teach["played_uci"], teach["played_san"]) == ("e2e3", "e3")
+    assert (teach["better_uci"], teach["better_san"]) == ("b5c7", "Nc7+")
+    assert [m["san"] for m in teach["line"]] == ["Nc7+", "Kd8", "Nxa8"]
+    assert body["played_uci"] == "e2e3"
+
+
+def test_an_allowed_teach_line_starts_with_the_game_move():
+    h, uid = _user("teach_allowed")
+    tid = _tactic(uid, _game(uid, "teacha1"), "allowed", line=SPOT_LINE, avoid_moves=["b5c7"])
+    _card(uid, tid, "avoid", 0)
+    _card(uid, tid, "spot", 0)
+    body = _tactic_review(h)
+    assert body["teach"]["outcome"] == "allowed"
+    assert [m["uci"] for m in body["teach"]["line"]] == ["e2e3", "h4f2", "e1f2"]
+    assert body["teach"]["better_uci"] == "b5c7"
+
+
+def test_an_answered_tactic_has_no_teach():
+    h, uid = _user("teach_answered")
+    tid = _tactic(uid, _game(uid, "teachn1"), "missed", line=FIND_LINE)
+    _card(uid, tid, "find", 0, due=FUTURE, reviewed=True)
+    _card(uid, tid, "find", 1)
+    body = _tactic_review(h)
+    assert body["teach"] is None
+    assert body["played_uci"] == "e2e3"
+
+
+def _taught(h, tid: int):
+    return client.post(f"/api/reviews/tactic/{tid}/taught", headers=h)
+
+
+def _row(sql: str, params=()):
+    con = _con()
+    try:
+        return con.execute(sql, params).fetchall()
+    finally:
+        con.close()
+
+
+def test_taught_introduces_the_cards_for_tomorrow():
+    h, uid = _user("taught_basic")
+    tid = _tactic(uid, _game(uid, "taught1"), "missed", line=FIND_LINE)
+    _card(uid, tid, "find", 0)
+    _card(uid, tid, "find", 1)
+    r = _taught(h, tid)
+    assert r.status_code == 200, r.text
+    assert _tactic_review(h) is None  # not served again today
+    rows = _row("SELECT last_reviewed_at, due_at FROM review_cards WHERE tactic_id = ?", (tid,))
+    assert all(seen is not None and due > _row("SELECT datetime('now')")[0][0] for seen, due in rows)
+    assert all(due.split(" ")[1].startswith("00:00:00") for _, due in rows), rows
+    assert _row("SELECT count(*) FROM review_logs WHERE user_id = ?", (uid,))[0][0] == 0
+    # Tomorrow it is due, and no longer taught
+    _set("UPDATE review_cards SET due_at = ? WHERE tactic_id = ?", (PAST, tid))
+    body = _tactic_review(h)
+    assert body["tactic_id"] == tid and body["teach"] is None
+
+
+def test_taught_is_idempotent_and_404_for_others():
+    h, uid = _user("taught_idem")
+    tid = _tactic(uid, _game(uid, "taught2"), "missed", line=FIND_LINE)
+    _card(uid, tid, "find", 0)
+    assert _taught(h, tid).status_code == 200
+    first = _row("SELECT taught_at FROM tactics WHERE id = ?", (tid,))[0][0]
+    assert first is not None
+    assert _taught(h, tid).status_code == 200
+    assert _row("SELECT taught_at FROM tactics WHERE id = ?", (tid,))[0][0] == first
+    other, _ = _user("taught_other")
+    assert _taught(other, tid).status_code == 404
+    assert _taught(h, 999999).status_code == 404
+
+
+def test_teaching_uses_one_new_slot_and_the_first_quiz_none():
+    h, uid = _user("taught_quota", max_new=1)
+    game = _game(uid, "taught3")
+    first = _tactic(uid, game, "missed", ply=7, line=FIND_LINE)
+    _card(uid, first, "find", 0)
+    _card(uid, first, "find", 1)
+    second = _tactic(uid, game, "missed", ply=15, line=FIND_LINE)
+    _card(uid, second, "find", 0)
+    _card(uid, second, "find", 1)
+    assert _tactic_review(h)["tactic_id"] == first
+    _taught(h, first)
+    assert _tactic_review(h) is None  # the one slot is used
+    assert _tactic_review(h, extra_new=1)["tactic_id"] == second
+
+    # Next day: the taught tactic is due, and answering it is not a second new item
+    _set("UPDATE tactics SET taught_at = datetime('now', '-1 day') WHERE id = ?", (first,))
+    _set("UPDATE review_cards SET due_at = ? WHERE tactic_id = ?", (PAST, first))
+    body = _tactic_review(h)
+    assert body["tactic_id"] == first and body["teach"] is None
+    for move in body["moves"]:
+        if move["graded"]:
+            r = client.post(f"/api/reviews/{move['card_id']}", headers=h, json={"correct": True})
+            assert r.status_code == 200, r.text
+    assert _tactic_review(h)["tactic_id"] == second  # still one new slot today

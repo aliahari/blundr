@@ -17,6 +17,12 @@ vi.mock('./TacticLinePlayer', () => ({
 
 afterEach(cleanup);
 
+vi.mock('./TacticTeachCard', () => ({
+  default: ({ practice, onNext }: { practice: TacticPractice; onNext: () => void }) => (
+    <button type="button" onClick={onNext}>Teach {practice.tactic_id}</button>
+  ),
+}));
+
 const tactic = (id: number) => ({ tactic_id: id } as TacticPractice);
 
 describe('TacticsPractice spacing', () => {
@@ -28,5 +34,15 @@ describe('TacticsPractice spacing', () => {
     await screen.findByText('Next after 9');
     expect(get).toHaveBeenNthCalledWith(1, 0, undefined);
     expect(get).toHaveBeenNthCalledWith(2, 0, 7);
+  });
+
+  it('serves the teaching card for a tactic with teach, and loads the next after it', async () => {
+    const get = vi.mocked(getTacticPractice);
+    get.mockReset();
+    get.mockResolvedValueOnce({ tactic_id: 3, teach: {} } as TacticPractice).mockResolvedValueOnce(tactic(5));
+    render(<TacticsPractice />);
+    fireEvent.click(await screen.findByText('Teach 3'));
+    await screen.findByText('Next after 5');
+    expect(get).toHaveBeenNthCalledWith(2, 0, 3);
   });
 });

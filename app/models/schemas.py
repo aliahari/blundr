@@ -495,6 +495,23 @@ class TacticAiExplanation(BaseModel):
     your_move: str  # what was wrong with the move played in the game
 
 
+class TacticTeachMove(BaseModel):
+    uci: str
+    san: str
+
+
+class TacticTeach(BaseModel):
+    """The teaching card of a never-answered tactic (teach-first.md, T1): the game move, the
+    better one and a line to step through from `fen`."""
+    outcome: Literal["missed", "allowed"]
+    fen: str  # before the user's game move, user to move
+    played_uci: str
+    played_san: str
+    better_uci: str
+    better_san: str
+    line: list[TacticTeachMove]
+
+
 class TacticPractice(BaseModel):
     """One tactic and card type to practise: find / spot as the whole line, avoid as one move."""
     tactic_id: int
@@ -505,12 +522,14 @@ class TacticPractice(BaseModel):
     themes: list[str]  # shown after solving, like the explanation
     explanation: str
     played_san: str  # the user's move in the game (what an avoid card avoids, what spot answers)
+    played_uci: str
     lichess_game_id: str
     move_number: int  # full-move number of the user's move in the game
     opponent: str
     played_at: str
     history: TacticHistory | None = None  # review queue only; None in Woodpecker
     ai_explanation: TacticAiExplanation | None = None  # None until Claude wrote one
+    teach: TacticTeach | None = None  # review queue only: a never-answered tactic is taught first
 
 
 class ThemeStat(BaseModel):

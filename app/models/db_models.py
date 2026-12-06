@@ -219,6 +219,9 @@ class Tactic(Base):
     ai_model: Mapped[str | None] = mapped_column(String(50), nullable=True)
     ai_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     ai_detector_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # When the user was first shown the teaching card (specs/features/03-tactics/teach-first.md):
+    # counts the item as started that day; its cards are introduced, with no ReviewLog.
+    taught_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     cards: Mapped[list["ReviewCard"]] = relationship(
         back_populates="tactic", cascade="all, delete-orphan"

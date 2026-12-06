@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getReviewStats, getTacticPractice, REVIEW_MORE_STEP } from '../services/api';
 import type { ReviewStats, TacticPractice } from '../types';
 import TacticLinePlayer from './TacticLinePlayer';
+import TacticTeachCard from './TacticTeachCard';
 
 /**
  * Practising tactics from your games (specs/features/03-tactics, D7, R3): the
@@ -83,7 +84,10 @@ export default function TacticsPractice() {
       </div>
     );
   } else {
-    content = <TacticLinePlayer key={loaded} practice={tactic} mode="review" onNext={next} />;
+    // A never-answered tactic is taught first (teach-first.md); "Got it" loads the next
+    content = tactic.teach
+      ? <TacticTeachCard key={loaded} practice={tactic} onNext={next} />
+      : <TacticLinePlayer key={loaded} practice={tactic} mode="review" onNext={next} />;
   }
 
   return (
