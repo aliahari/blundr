@@ -449,6 +449,13 @@ of a week-long session's usage was re-reading its own history). So:
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
 
+- **2026-12-06 · Redesign 3/4: Home and today's training (PR pending).** No schema change.
+  `GET /training/plan` (`done/goal/due/todo` per ring area, in ring units) drives Home's Next up and
+  area cards and `/train` (openings → tactics → endgames, `utils/trainSession.ts`). The players call
+  `onRunDone` when the user moves on from an item (not when the run is posted, so the result stays
+  visible); `getTrainingPlan()` waits for a run still being posted. `EndgameQueue` is the endgame
+  Train loop, shared with `/endgames`. No "Train" nav entry.
+
 - **2026-12-06 · Redesign 2/4: the knight and the landing page (PR pending).** No schema change.
   `components/mascot/Knight.tsx` (`pose`, `size`; greens are the `--mascot-*` tokens, the same in
   both themes); `thinking`, `celebrating` and `asleep` are for Parts 3–4. The pointing knight is

@@ -23,7 +23,7 @@ import {
   RepertoireGraph,
   ExplanationInfo,
   RatePhase,
-  Ring,
+  PlanArea, Ring,
   RingArea,
   LinePractice,
   RepertoireSummary,
@@ -287,10 +287,18 @@ const newRunId = (): string =>
  * board that shows an error, so failures are only logged. One retry with the
  * same run id, which the server counts once.
  */
+let postingRun: Promise<unknown> = Promise.resolve();
+
 export const postTrainingRun = (area: RingArea, ref: string | number): void => {
   const body = JSON.stringify({ area, ref: String(ref), run_id: newRunId() });
   const send = () => authFetch<void>('/training/runs', { method: 'POST', body });
-  send().catch(() => send().catch(err => console.warn('Training run not recorded', err)));
+  postingRun = send().catch(() => send().catch(err => console.warn('Training run not recorded', err)));
+};
+
+/** Today's counts per area. Waits for a run still being posted, so it is counted. */
+export const getTrainingPlan = async (): Promise<PlanArea[]> => {
+  await postingRun;
+  return authFetch<PlanArea[]>('/training/plan');
 };
 
 // --- Stats API ---

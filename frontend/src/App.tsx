@@ -15,6 +15,7 @@ import TacticsStatsPage from './pages/TacticsStatsPage';
 import TacticsLayout from './pages/TacticsLayout';
 import WoodpeckerDrill from './pages/WoodpeckerDrill';
 import WoodpeckerPage from './pages/WoodpeckerPage';
+import TrainPage from './pages/TrainPage';
 import ComingSoonPage from './pages/ComingSoonPage';
 import EndgamesPage from './pages/EndgamesPage';
 import SettingsPage from './pages/SettingsPage';
@@ -166,7 +167,8 @@ function App() {
           </>
         ) : (
           <Routes>
-            <Route path="/" element={<HomePage hasLichessAccount={Boolean(user.lichess_username)} />} />
+            <Route path="/" element={<HomePage hasLichessAccount={Boolean(user.lichess_username)} name={displayName} />} />
+            <Route path="/train" element={<TrainPage isOwner={user.is_owner} />} />
             <Route path="/openings" element={<Navigate to="/openings/white" replace />} />
             <Route path="/openings/:color" element={<OpeningsLayout isOwner={user.is_owner} />}>
               <Route index element={<OpeningsColourPage />} />

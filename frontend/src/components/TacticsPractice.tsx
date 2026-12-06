@@ -9,7 +9,12 @@ import TacticTeachCard from './TacticTeachCard';
  * review queue. The board itself is TacticLinePlayer in review mode; this keeps
  * loading, the empty states and "Review more". Stats are on /stats/tactics.
  */
-export default function TacticsPractice() {
+interface Props {
+  /** Called when the user moves on from a finished item (the training session). */
+  onRunDone?: () => void;
+}
+
+export default function TacticsPractice({ onRunDone }: Props = {}) {
   const [tactic, setTactic] = useState<TacticPractice | null>(null);
   const [loaded, setLoaded] = useState(0); // remounts the player on each load
   const [loading, setLoading] = useState(true);
@@ -46,6 +51,7 @@ export default function TacticsPractice() {
   const next = () => {
     setTacticsDone((n) => n + 1);
     load(extraNew);
+    onRunDone?.();
   };
 
   const reviewMore = () => {

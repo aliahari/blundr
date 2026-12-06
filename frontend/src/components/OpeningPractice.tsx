@@ -49,9 +49,11 @@ interface Props {
   onEmpty?: (linesDone: number) => void;
   /** A course's Review: how many of its lines were due when it opened, for the progress bar. */
   linesDue?: number;
+  /** Called when the user moves on from a finished line (the training session). */
+  onRunDone?: () => void;
 }
 
-export default function OpeningPractice({ isOwner, courseId, onEmpty, linesDue }: Props) {
+export default function OpeningPractice({ isOwner, courseId, onEmpty, linesDue, onRunDone }: Props) {
   const [line, setLine] = useState<LinePractice | null>(null);
   const [index, setIndex] = useState(0);
   const [phase, setPhase] = useState<Phase>('opponent');
@@ -313,7 +315,7 @@ export default function OpeningPractice({ isOwner, courseId, onEmpty, linesDue }
                 <p className="attempt-correct">Line done: {numbered(line.moves.map((m) => m.san))}</p>
                 <div className="review-grades">
                   <button type="button" className="btn btn-primary"
-                    onClick={() => { setLinesDone((n) => n + 1); load(extraNew); }}>
+                    onClick={() => { setLinesDone((n) => n + 1); load(extraNew); onRunDone?.(); }}>
                     Next line
                   </button>
                   <AnalyseButton fen={fen} orientation={line.color} />

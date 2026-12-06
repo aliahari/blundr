@@ -98,6 +98,12 @@ export interface Ring {
   goal: number;
 }
 
+/** What is left to train today in one area, in ring units (GET /training/plan). */
+export interface PlanArea extends Ring {
+  due: number;
+  todo: number; // min(what's left of the goal, due)
+}
+
 // --- Stats ---
 
 export interface StatsOverview {

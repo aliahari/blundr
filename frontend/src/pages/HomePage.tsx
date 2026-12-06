@@ -1,25 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  getStatsOverview, getTimeline, getTacticRate, getRepertoireDepth, getReviewStats, startSync,
+  getStatsOverview, getTimeline, getTacticRate, getRepertoireDepth, getTrainingPlan, startSync,
   getAnalysisStatus, ApiError,
 } from '../services/api';
 import {
-  AnalysisStatus, RatePhase, RepertoireDepthPoint, StatsOverview, TacticRatePoint, TimelinePoint,
+  AnalysisStatus, PlanArea, RatePhase, RepertoireDepthPoint, StatsOverview, TacticRatePoint, TimelinePoint,
 } from '../types';
 import ComboChart from '../components/ComboChart';
 import Rings from '../components/Rings';
+import NextUpCard from '../components/NextUpCard';
 import TacticRateChart, { RATE_WEEKS } from '../components/TacticRateChart';
-import { IconRefresh } from '../components/icons';
+import { IconEndgames, IconOpenings, IconRefresh, IconTactics } from '../components/icons';
 import { useChartColors } from '../utils/themeColors';
 
 interface HomePageProps {
   hasLichessAccount: boolean;
+  name: string;
 }
 
-// Card kinds trained under each section, for "due now" per area.
-const OPENING_KINDS = ['opening', 'deviation'];
-const TACTIC_KINDS = ['tactic'];
+const AREA_CARDS = {
+  openings: { label: 'Openings', to: '/openings', Icon: IconOpenings },
+  tactics: { label: 'Tactics', to: '/tactics', Icon: IconTactics },
+  endgames: { label: 'Endgames', to: '/endgames', Icon: IconEndgames },
+};
 
 const POLL_MS = 2500;
 
@@ -41,9 +45,9 @@ const relativeTime = (iso: string | null | undefined): string => {
 };
 
 /**
- * Home (specs/features/app-structure/navigation-home.md): the daily rings,
- * headline stats, progress charts, and the background
- * sync that keeps them fresh. Sync starts automatically on mount (using the
+ * Home (specs/features/redesign/design.md): the daily rings, what to train next,
+ * the three areas, then progress charts and the background sync that keeps
+ * them fresh. Sync starts automatically on mount (using the
  * user's saved preferences) and stats refresh as it progresses.
  */
 // Anything still working in the background: the analysis, the sync's move
@@ -52,10 +56,10 @@ const relativeTime = (iso: string | null | undefined): string => {
 const busy = (s: AnalysisStatus) =>
   s.state === 'running' || !!s.sync_running || !!s.tactics_running;
 
-function HomePage({ hasLichessAccount }: HomePageProps) {
+function HomePage({ hasLichessAccount, name }: HomePageProps) {
   const chart = useChartColors();
   const [overview, setOverview] = useState<StatsOverview | null>(null);
-  const [due, setDue] = useState<{ openings: number; tactics: number } | null>(null);
+  const [plan, setPlan] = useState<PlanArea[] | null>(null);
   const [timeline, setTimeline] = useState<TimelinePoint[]>([]);
   const [rate, setRate] = useState<TacticRatePoint[]>([]);
   const [depth, setDepth] = useState<RepertoireDepthPoint[]>([]);
@@ -68,16 +72,15 @@ function HomePage({ hasLichessAccount }: HomePageProps) {
 
   const refreshStats = useCallback(async () => {
     try {
-      const [o, t, r, d, openingStats, tacticStats] = await Promise.all([
+      const [o, t, r, d, p] = await Promise.all([
         getStatsOverview(),
         getTimeline(30),
         getTacticRate(RATE_WEEKS, ratePhaseRef.current),
         getRepertoireDepth(RATE_WEEKS),
-        getReviewStats(OPENING_KINDS),
-        getReviewStats(TACTIC_KINDS),
+        getTrainingPlan(),
       ]);
       setOverview(o);
-      setDue({ openings: openingStats.due_now, tactics: tacticStats.due_now });
+      setPlan(p);
       setTimeline(t);
       setRate(r);
       setDepth(d);
@@ -166,12 +169,48 @@ function HomePage({ hasLichessAccount }: HomePageProps) {
     ? Math.round((sync.games_done / sync.games_total) * 100)
     : 0;
 
+  const firstSync = overview?.games_analyzed === 0;
+
   return (
     <div className="dashboard">
+      <h2 className="type-headline-m">Hello, {name}</h2>
       {/* Daily rings (specs/features/app-structure/daily-rings.md) */}
       <div id="rings"><Rings /></div>
 
-      {/* Sync status line */}
+      {!hasLichessAccount && (
+        <div className="status-message">
+          <div className="icon">{'\u265F\uFE0E'}</div>
+          <p>Connect your Lichess account to start syncing games.</p>
+          <Link className="btn btn-primary" to="/settings">Open Settings</Link>
+        </div>
+      )}
+
+      {error && <div className="error-message">{error}</div>}
+
+      {plan && overview && (hasLichessAccount || !firstSync) && (
+        <NextUpCard plan={plan} gamesAnalyzed={overview.games_analyzed} sync={sync} />
+      )}
+
+      {plan && (
+        <nav className="area-cards" aria-label="Training areas">
+          {plan.map(({ area, done, goal, due }) => {
+            const { label, to, Icon } = AREA_CARDS[area];
+            return (
+              <Link key={area} to={to} className="card card-filled area-card">
+                <span className="icon-chip"><Icon /></span>
+                <span className="type-title-m">{label}</span>
+                <span className="area-card-due">{due} due</span>
+                <span className="area-card-ring">{done} / {goal} today</span>
+              </Link>
+            );
+          })}
+        </nav>
+      )}
+
+      <h3 className="type-title-l home-progress-title">Your progress</h3>
+
+      {/* Sync status line: during a first sync the Next up card shows it instead */}
+      {!(firstSync && syncing) && (
       <div className="sync-bar">
         {syncing ? (
           <>
@@ -213,16 +252,7 @@ function HomePage({ hasLichessAccount }: HomePageProps) {
           </>
         )}
       </div>
-
-      {!hasLichessAccount && (
-        <div className="status-message">
-          <div className="icon">{'\u265F\uFE0E'}</div>
-          <p>Connect your Lichess account to start syncing games.</p>
-          <Link className="btn btn-primary" to="/settings">Open Settings</Link>
-        </div>
       )}
-
-      {error && <div className="error-message">{error}</div>}
 
       {/* KPI row */}
       {overview && (
@@ -239,18 +269,6 @@ function HomePage({ hasLichessAccount }: HomePageProps) {
             <span className="stat-value">{overview.tactics_mastered}</span>
             <span className="stat-label">Tactics mastered</span>
           </div>
-          {due && (
-            <>
-              <Link className="stat-tile stat-tile-link" to="/openings">
-                <span className="stat-value">{due.openings}</span>
-                <span className="stat-label">Openings due</span>
-              </Link>
-              <Link className="stat-tile stat-tile-link" to="/tactics">
-                <span className="stat-value">{due.tactics}</span>
-                <span className="stat-label">Tactics due</span>
-              </Link>
-            </>
-          )}
           <div className="stat-tile">
             <span className="stat-value">{overview.reviews_done}</span>
             <span className="stat-label">Reviews done</span>
