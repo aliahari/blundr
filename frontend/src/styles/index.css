@@ -331,15 +331,20 @@ body {
 }
 
 .topnav-brand h1 {
-  font-family: var(--font-ui);
-  font-weight: 600;
-  font-size: 1.4rem;
-  letter-spacing: -0.01em;
-  color: var(--md-sys-color-on-surface);
+  font-size: 1.35rem;
+  line-height: 1;
 }
 
-.topnav-brand h1 span {
-  color: var(--md-sys-color-primary);
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.logo-word {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--md-sys-color-on-surface);
 }
 
 .topnav-tabs {
@@ -1111,9 +1116,12 @@ body {
 
   .topnav-tabs .tab {
     flex: 1 0 auto;
+    flex-direction: column;
+    gap: 0.15rem;
     justify-content: center;
-    padding: 0.6rem 0.3rem;
-    font-size: 0.9rem;
+    padding: 0.35rem 0.4rem;
+    font-size: 0.75rem;
+    border-radius: var(--md-sys-shape-corner-large);
   }
 
   .topnav-user {

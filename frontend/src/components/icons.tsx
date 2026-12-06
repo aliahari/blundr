@@ -58,9 +58,52 @@ export const IconArrowRight = ({ size = 16 }: IconProps) => stroke(size,
   <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
 );
 
-export const IconHome = ({ size = 24 }: IconProps) => stroke(size, <>
-  <path d="M4 11.5 12 4l8 7.5" strokeLinecap="round" strokeLinejoin="round" />
-  <path d="M6.5 10v9h11v-9" strokeLinecap="round" strokeLinejoin="round" />
+// One filled icon per part of the app (redesign/design.md), in currentColor.
+const filled = (size: number, children: ReactNode) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    {children}
+  </svg>
+);
+
+export const IconHome = ({ size = 24 }: IconProps) => filled(size,
+  <path d="M10.7 3.6a2 2 0 0 1 2.6 0l6.5 5.6a2 2 0 0 1 .7 1.500V19a2 2 0 0 1-2 2h-3a1 1 0 0 1-1-1v-4a1 1 0 0 0-1-1h-3a1 1 0 0 0-1 1v4a1 1 0 0 1-1 1h-3a2 2 0 0 1-2-2v-8.3a2 2 0 0 1 .7-1.5z" />
+);
+
+// A line that branches
+export const IconOpenings = ({ size = 24 }: IconProps) => filled(size, <>
+  <circle cx="6" cy="5" r="3" />
+  <circle cx="6" cy="19" r="3" />
+  <circle cx="18" cy="9" r="3" />
+  <path d="M5 6h2v12H5zM17 10h2c0 4-3 6-7 6H7v-2h5c3 0 5-1.400 5-4z" />
+</>);
+
+export const IconTactics = ({ size = 24 }: IconProps) => filled(size,
+  <path d="M13.6 2.2 4.8 13a1 1 0 0 0 .8 1.6H11l-1 6.600c-.1.9 1 1.4 1.6.7l8.700-10.8a1 1 0 0 0-.8-1.600H14l1.300-6.500c.2-.9-1.100-1.500-1.700-.8z" />
+);
+
+export const IconEndgames = ({ size = 24 }: IconProps) => filled(size,
+  <path d="M5 3a1 1 0 0 1 2 0v.5c3.500-1.500 5.500 1.5 9 1.2 1-.1 2-.4 2.700-.8.6-.3 1.3.1 1.3.8v9c0 .4-.2.700-.500.900-4.500 2.5-7-1.200-12.500.700V21a1 1 0 0 1-2 0z" />
+);
+
+// A compass
+export const IconStrategy = ({ size = 24 }: IconProps) => filled(size,
+  <path fillRule="evenodd" d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm4.500 5.500-6.200 2.800-2.800 6.200 6.200-2.800zM12 10.8a1.200 1.200 0 1 1 0 2.4 1.200 1.200 0 0 1 0-2.400z" />
+);
+
+// A clock with an arrow coming round again
+export const IconWoodpecker = ({ size = 24 }: IconProps) => filled(size, <>
+  <path d="M12 3a9 9 0 1 1-8.900 10.400 1.300 1.300 0 0 1 2.600-.400A6.400 6.4 0 1 0 7.600 7.400L9.500 9.300H3V2.8l2.800 2.800A9 9 0 0 1 12 3z" />
+  <path d="M11 8a1 1 0 0 1 2 0v3.600l2.3 1.4a1 1 0 0 1-1 1.700l-2.8-1.7a1 1 0 0 1-.500-.8z" />
+</>);
+
+export const IconTrain = ({ size = 24 }: IconProps) => filled(size,
+  <path d="M7 5.2c0-1.500 1.600-2.400 2.900-1.6l10 6.8a1.900 1.900 0 0 1 0 3.200l-10 6.8c-1.300.8-2.900-.1-2.900-1.6z" />
+);
+
+export const IconProgress = ({ size = 24 }: IconProps) => filled(size, <>
+  <rect x="3" y="12" width="4.500" height="9" rx="1.5" />
+  <rect x="9.750" y="3" width="4.500" height="18" rx="1.5" />
+  <rect x="16.500" y="8" width="4.500" height="13" rx="1.5" />
 </>);
 
 export const IconLearn = ({ size = 24 }: IconProps) => stroke(size, <>

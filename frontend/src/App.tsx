@@ -18,7 +18,10 @@ import WoodpeckerPage from './pages/WoodpeckerPage';
 import ComingSoonPage from './pages/ComingSoonPage';
 import EndgamesPage from './pages/EndgamesPage';
 import SettingsPage from './pages/SettingsPage';
-import { IconLichess, IconLogout } from './components/icons';
+import Logo from './components/Logo';
+import {
+  IconEndgames, IconHome, IconLichess, IconLogout, IconOpenings, IconStrategy, IconTactics,
+} from './components/icons';
 
 const SIGN_IN_ERRORS: Record<string, string> = {
   denied: 'You cancelled signing in on Lichess.',
@@ -27,12 +30,12 @@ const SIGN_IN_ERRORS: Record<string, string> = {
 };
 
 // The top nav: Home, then the four parts of the game (specs/features/app-structure).
-const SECTIONS: { to: string; label: string; end?: boolean }[] = [
-  { to: '/', label: 'Home', end: true },
-  { to: '/openings', label: 'Openings' },
-  { to: '/tactics', label: 'Tactics' },
-  { to: '/strategy', label: 'Strategy' },
-  { to: '/endgames', label: 'Endgames' },
+const SECTIONS = [
+  { to: '/', label: 'Home', Icon: IconHome, end: true },
+  { to: '/openings', label: 'Openings', Icon: IconOpenings },
+  { to: '/tactics', label: 'Tactics', Icon: IconTactics },
+  { to: '/strategy', label: 'Strategy', Icon: IconStrategy },
+  { to: '/endgames', label: 'Endgames', Icon: IconEndgames },
 ];
 
 const tabClass = ({ isActive }: { isActive: boolean }) => `tab ${isActive ? 'tab-active' : ''}`;
@@ -108,14 +111,16 @@ function App() {
       {/* Top nav */}
       <header className="topnav">
         <div className="topnav-brand">
-          <h1>Blund<span>r</span></h1>
+          <h1><Logo wordmark /></h1>
         </div>
 
         {user && (
           <>
             <nav className="topnav-tabs" aria-label="Sections">
               {SECTIONS.map((s) => (
-                <NavLink key={s.to} to={s.to} end={s.end} className={tabClass}>{s.label}</NavLink>
+                <NavLink key={s.to} to={s.to} end={s.end} className={tabClass}>
+                  <s.Icon size={18} />{s.label}
+                </NavLink>
               ))}
             </nav>
 
