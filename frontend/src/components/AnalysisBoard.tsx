@@ -4,7 +4,7 @@ import { Chess } from 'chess.js';
 import BoardWithPanel from './BoardWithPanel';
 import { useClickToMove } from '../utils/clickToMove';
 import { promotionFor } from '../utils/promotion';
-import { BOARD_DARK, BOARD_LIGHT } from '../utils/boardColors';
+import { BOARD_DARK, BOARD_LIGHT, LAST_MOVE_SQUARE, RIGHT_ARROW } from '../utils/boardColors';
 import {
   ANALYSIS_DEPTH, ENGINE_SOURCE_URL, ENGINE_VERSION, analyse, engineAvailable, stopAnalysis,
   type EngineLine,
@@ -30,8 +30,6 @@ interface Played {
   fen: string;
 }
 
-const ARROW = 'rgba(92, 184, 122, 0.85)';
-const LAST_MOVE: CSSProperties = { background: 'rgba(212, 163, 74, 0.35)' };
 const LINE_MOVES = 8;
 
 /** "+1.3", "-0.4", "0.0", "#3", "#-2": a line's score from White's view. */
@@ -196,12 +194,12 @@ export default function AnalysisBoard({ fen: startFen, orientation, onClose }: P
 
   const best = engineOn ? lines[0] : undefined;
   const arrows: Array<[any, any, string]> = best?.pv[0]
-    ? [[best.pv[0].slice(0, 2), best.pv[0].slice(2, 4), ARROW]] : [];
+    ? [[best.pv[0].slice(0, 2), best.pv[0].slice(2, 4), RIGHT_ARROW]] : [];
   const squareStyles: Record<string, CSSProperties> = {};
   if (index > 0) {
     const last = moves[index - 1].uci;
-    squareStyles[last.slice(0, 2)] = LAST_MOVE;
-    squareStyles[last.slice(2, 4)] = LAST_MOVE;
+    squareStyles[last.slice(0, 2)] = { background: LAST_MOVE_SQUARE };
+    squareStyles[last.slice(2, 4)] = { background: LAST_MOVE_SQUARE };
   }
   const share = whiteShare(best);
   const labels = numbering(startFen, moves.length);

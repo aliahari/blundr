@@ -4,6 +4,7 @@ import type { EndgameItem, EndgameMonth, EndgamePractice } from '../types';
 import ComboChart from '../components/ComboChart';
 import EndgamePlayer from '../components/EndgamePlayer';
 import { monthLabel } from './TacticsStatsPage';
+import { useChartColors } from '../utils/themeColors';
 
 const RESULT: Record<string, string> = { win: 'Win', draw: 'Draw', loss: 'Loss' };
 
@@ -29,6 +30,7 @@ function byType(items: EndgameItem[]): [string, EndgameItem[]][] {
  * were won and expected to be drawn were held, per month, then the missed ones by ending type.
  */
 export default function EndgamesPage() {
+  const chart = useChartColors();
   const [stats, setStats] = useState<EndgameMonth[] | null>(null);
   const [items, setItems] = useState<EndgameItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -96,9 +98,9 @@ export default function EndgamesPage() {
             barLabel="Endgames counted"
             lineLabel="Won from winning"
             line2Label="Held from drawn"
-            barColor="#8a7f6f"
-            lineColor="#6fae7a"
-            line2Color="#d9a441"
+            barColor={chart.muted}
+            lineColor={chart.green}
+            line2Color={chart.amber}
             lineMax={100}
             lineSuffix="%"
             labelEvery={3}

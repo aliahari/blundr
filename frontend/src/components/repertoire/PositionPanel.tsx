@@ -3,9 +3,8 @@ import type { Color, PositionPanel as Panel } from '../../types';
 import { evalText, GamesCell, pct } from './cells';
 import { numberedSan } from './layoutGraph';
 import AnalyseButton from '../AnalyseButton';
+import { BOARD_DARK, BOARD_LIGHT, RIGHT_ARROW } from '../../utils/boardColors';
 
-const BOARD_LIGHT = '#e9dcc3';
-const BOARD_DARK = '#8b6b4a';
 const ACT_MIN_GAMES = 2; // same as the server: a reply seen once is noise
 
 interface Props {
@@ -27,7 +26,7 @@ export default function PositionPanel({
   const side = color === 'white' ? 'White' : 'Black';
   const blocked = panel.pick_blocked_at;
   const rep = panel.repertoire_move;
-  const arrows: Array<[any, any, string]> = rep ? [[rep.uci.slice(0, 2), rep.uci.slice(2, 4), '#5cb87a']] : [];
+  const arrows: Array<[any, any, string]> = rep ? [[rep.uci.slice(0, 2), rep.uci.slice(2, 4), RIGHT_ARROW]] : [];
 
   return (
     <div className="position-panel">

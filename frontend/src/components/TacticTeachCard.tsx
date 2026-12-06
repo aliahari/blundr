@@ -8,6 +8,7 @@ import TacticExplanation from './TacticExplanation';
 import { IconArrowRight } from './icons';
 import { formatGameDate } from './TacticLinePlayer';
 import { themeChips } from '../utils/tacticText';
+import { BOARD_DARK, BOARD_LIGHT, NEUTRAL_ARROW, RIGHT_ARROW, WRONG_ARROW } from '../utils/boardColors';
 
 /**
  * The teaching card (specs/features/03-tactics/teach-first.md, T1): a tactic nobody has
@@ -16,11 +17,6 @@ import { themeChips } from '../utils/tacticText';
  * "Got it" introduces the cards (first quiz tomorrow) and loads the next one.
  */
 
-const BOARD_LIGHT = '#e9dcc3';
-const BOARD_DARK = '#8b6b4a';
-const RED = '#d9534f';
-const GREEN = '#5cb87a';
-const NEUTRAL = '#6f8fb8';
 
 /** The position after the first `n` moves of the line. */
 function fenAfter(fen: string, line: { uci: string }[], n: number): string {
@@ -62,10 +58,10 @@ export default function TacticTeachCard({ practice: t, onNext }: Props) {
 
   const arrows: Array<[any, any, string]> = step === 0
     ? [
-      [teach.played_uci.slice(0, 2), teach.played_uci.slice(2, 4), RED],
-      [teach.better_uci.slice(0, 2), teach.better_uci.slice(2, 4), GREEN],
+      [teach.played_uci.slice(0, 2), teach.played_uci.slice(2, 4), WRONG_ARROW],
+      [teach.better_uci.slice(0, 2), teach.better_uci.slice(2, 4), RIGHT_ARROW],
     ]
-    : [[teach.line[step - 1].uci.slice(0, 2), teach.line[step - 1].uci.slice(2, 4), NEUTRAL]];
+    : [[teach.line[step - 1].uci.slice(0, 2), teach.line[step - 1].uci.slice(2, 4), NEUTRAL_ARROW]];
 
   const gotIt = async () => {
     setSaving(true);

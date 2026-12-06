@@ -11,6 +11,7 @@ import { useClickToMove } from '../utils/clickToMove';
 import { promotionFor } from '../utils/promotion';
 import { themeChips } from '../utils/tacticText';
 import TacticExplanation from './TacticExplanation';
+import { BOARD_DARK, BOARD_LIGHT, RIGHT_ARROW } from '../utils/boardColors';
 
 /**
  * One tactic played as a line (specs/features/03-tactics, D7, R3), shared by the
@@ -38,8 +39,6 @@ interface Props {
 
 const MAX_SECONDS = 600;
 
-const BOARD_LIGHT = '#e9dcc3';
-const BOARD_DARK = '#8b6b4a';
 const AUTO_MS = 400;
 
 // auto: a move plays itself (or the board is locked between moves)
@@ -202,7 +201,7 @@ export default function TacticLinePlayer({ practice: t, mode, onFinished, onNext
   const traineeColor = t.trainee_color === 'white' ? 'w' : 'b';
   const canMove = phase === 'ask' || phase === 'wrong';
   const arrows: Array<[any, any, string]> =
-    phase === 'wrong' ? [[move.uci.slice(0, 2), move.uci.slice(2, 4), '#5cb87a']] : [];
+    phase === 'wrong' ? [[move.uci.slice(0, 2), move.uci.slice(2, 4), RIGHT_ARROW]] : [];
   const steps = t.moves.filter((m) => m.by === 'trainee');
   const stepsDone = t.moves.slice(0, index).filter((m) => m.by === 'trainee').length;
   const firstStep = stepsDone === 0;

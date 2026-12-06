@@ -14,6 +14,7 @@ import { pct } from './cells';
 import { useClickToMove } from '../../utils/clickToMove';
 import { promotionFor } from '../../utils/promotion';
 import MoveList, { ALSO_GOOD_SQUARE, OutOfTheoryTag } from '../MoveList';
+import { BOARD_DARK, BOARD_LIGHT, RIGHT_ARROW, VIEWED_ARROW } from '../../utils/boardColors';
 
 /**
  * Playing a course (specs/features/02-openings/opening-course.md): the server
@@ -27,8 +28,6 @@ import MoveList, { ALSO_GOOD_SQUARE, OutOfTheoryTag } from '../MoveList';
  * help, a wrong one marks the run unclean. The client reports each run.
  */
 
-const BOARD_LIGHT = '#e9dcc3';
-const BOARD_DARK = '#8b6b4a';
 const OPPONENT_MS = 450;
 const BUSY_RETRY_MS = 1500;
 const BUSY_TRIES = 10;
@@ -298,9 +297,9 @@ export default function CourseView({ course, onExit, exitLabel }: {
   const showHelp = step?.kind === 'yours' && (!step.known || wrong);
   const viewedUci = view !== null ? line[view] : undefined;
   const arrows: Array<[any, any, string]> = viewedUci
-    ? [[viewedUci.slice(0, 2), viewedUci.slice(2, 4), '#d6a84c']]
+    ? [[viewedUci.slice(0, 2), viewedUci.slice(2, 4), VIEWED_ARROW]]
     : showHelp && step?.move_uci && status === 'ready'
-      ? [[step.move_uci.slice(0, 2), step.move_uci.slice(2, 4), '#5cb87a']] : [];
+      ? [[step.move_uci.slice(0, 2), step.move_uci.slice(2, 4), RIGHT_ARROW]] : [];
   const drill = step ? step.drill : course.drill;
   const done = step?.done ?? course.done;
   const total = step?.total ?? course.total;

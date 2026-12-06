@@ -6,9 +6,9 @@ import ComboChart from '../components/ComboChart';
 import Sparkline from '../components/Sparkline';
 import TacticRateChart, { RATE_WEEKS } from '../components/TacticRateChart';
 import { themeLabel } from '../utils/tacticThemes';
+import { useChartColors } from '../utils/themeColors';
 
 const MONTHS = 12;
-const LINE_COLOR = '#d96b52'; // the rate chart's line
 
 /** The `?theme=` value of a theme row: its key, or "none" for no clear theme. */
 const themeParam = (theme: string | null) => theme ?? 'none';
@@ -29,6 +29,7 @@ const pct = (rate: number | null) =>
  * (`?theme=`, "none" = no clear theme). Reached from Home's tactics chart.
  */
 export default function TacticsStatsPage() {
+  const chart = useChartColors();
   const [rate, setRate] = useState<TacticRatePoint[]>([]);
   const [phase, setPhase] = useState<RatePhase>('all');
   const [data, setData] = useState<TacticThemes | null>(null);
@@ -114,7 +115,7 @@ export default function TacticsStatsPage() {
                       <td>{pct(t.miss_rate)}</td>
                       <td>
                         <Sparkline
-                          values={t.by_month.map((m) => m.miss_rate)} max={1} color={LINE_COLOR}
+                          values={t.by_month.map((m) => m.miss_rate)} max={1} color={chart.red}
                         />
                       </td>
                     </tr>
@@ -136,8 +137,8 @@ export default function TacticsStatsPage() {
           }))}
           barLabel="Moments (missed + found)"
           lineLabel="Miss rate"
-          barColor="#8a7f6f"
-          lineColor={LINE_COLOR}
+          barColor={chart.muted}
+          lineColor={chart.red}
           lineMax={100}
           lineSuffix="%"
           labelEvery={3}

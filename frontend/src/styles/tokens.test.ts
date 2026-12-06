@@ -1,10 +1,8 @@
-/// <reference types="node" />
-import { readFileSync } from 'node:fs';
+/// <reference types="vite/client" />
 import { describe, expect, it } from 'vitest';
+import css from './tokens.css?raw';
 
 // WCAG AA: text pairs meet 4.5:1 in both themes (redesign/design.md).
-const css = readFileSync('src/styles/tokens.css', 'utf8');
-
 function tokens(selector: string): Record<string, string> {
   const body = css.slice(css.indexOf(selector)).match(/\{([^}]*)\}/)![1];
   return Object.fromEntries([...body.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6})/g)].map(m => [m[1], m[2]]));

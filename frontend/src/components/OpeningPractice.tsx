@@ -10,6 +10,7 @@ import { useClickToMove } from '../utils/clickToMove';
 import { promotionFor } from '../utils/promotion';
 import AnalyseButton from './AnalyseButton';
 import MoveList, { ALSO_GOOD_SQUARE, numbered, OutOfTheoryTag } from './MoveList';
+import { BOARD_DARK, BOARD_LIGHT, RIGHT_ARROW } from '../utils/boardColors';
 
 /**
  * Practising whole lines (specs/features/02-openings/repertoire-builder.md,
@@ -20,8 +21,6 @@ import MoveList, { ALSO_GOOD_SQUARE, numbered, OutOfTheoryTag } from './MoveList
  * their own one-position flow.
  */
 
-const BOARD_LIGHT = '#e9dcc3';
-const BOARD_DARK = '#8b6b4a';
 const OPPONENT_MS = 450;
 
 type Phase = 'opponent' | 'learn' | 'ask' | 'wrong' | 'done';
@@ -196,7 +195,7 @@ export default function OpeningPractice({ isOwner, courseId, onEmpty, linesDue }
   const ownColor = line.color === 'white' ? 'w' : 'b';
   const showAnswer = phase === 'learn' || phase === 'wrong';
   const arrows: Array<[any, any, string]> =
-    showAnswer ? [[move.uci.slice(0, 2), move.uci.slice(2, 4), '#5cb87a']] : [];
+    showAnswer ? [[move.uci.slice(0, 2), move.uci.slice(2, 4), RIGHT_ARROW]] : [];
   const yours = line.moves.filter((m) => m.by === 'user');
   const yoursDone = line.moves.slice(0, index).filter((m) => m.by === 'user').length;
   // Why the opponent played their move, from the explanation of your reply:
