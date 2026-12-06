@@ -96,7 +96,7 @@ export default function TrainPage({ isOwner }: { isOwner: boolean }) {
     const { finished, next, plan } = state;
     const ring = plan.find((p) => p.area === finished);
     return (
-      <div className="status-message">
+      <div className="status-message train-end">
         {ring && ring.done >= ring.goal && <Knight pose="celebrating" size={120} />}
         <p className="type-title-l">
           {LABELS[finished]} done ✓ · next: {countOf(next, leftOf(plan, next, keepGoing))}
@@ -112,7 +112,7 @@ export default function TrainPage({ isOwner }: { isOwner: boolean }) {
   const more = nextStage(state.plan, true);
   const trained = state.plan.some((p) => p.done > 0);
   return (
-    <div className="status-message">
+    <div className="status-message train-end">
       <Knight pose={trained ? 'celebrating' : 'asleep'} size={140} />
       <h2 className="type-headline-m">Done for today</h2>
       <Rings />

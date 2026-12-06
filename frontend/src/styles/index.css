@@ -2235,6 +2235,8 @@ a.link-button {
 .next-up-text { flex: 1 1 14rem; display: flex; flex-direction: column; gap: 0.5rem; }
 .next-up-links { display: flex; flex-wrap: wrap; gap: 1rem; }
 .next-up-links a { color: inherit; font-weight: 700; text-decoration: underline; }
+.next-up .btn { text-decoration: none; }
+.next-up, .area-cards { margin-bottom: 1rem; }
 .area-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
 .area-card {
   display: flex;
@@ -2247,7 +2249,8 @@ a.link-button {
 }
 .area-card-due { font-weight: 700; }
 .area-card-ring { color: var(--md-sys-color-on-surface-variant); font-size: 0.85rem; }
-.home-progress-title { margin-top: 1rem; }
+.home-progress-title { margin: 1rem 0 0.5rem; }
+.home-progress-title ~ .stat-tiles .stat-value { font-size: 1.25rem; }
 @media (max-width: 600px) {
   .area-cards { grid-template-columns: 1fr; }
 }
@@ -2255,3 +2258,6 @@ a.link-button {
 /* The training session (/train) */
 .train-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 1rem; }
 .train-bar h2 { margin-right: auto; }
+.train-bar .btn, .status-message a.btn { text-decoration: none; }
+.train-end { display: flex; flex-direction: column; align-items: center; gap: 1rem; }
+.train-end .rings { text-align: left; }
