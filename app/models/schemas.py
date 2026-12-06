@@ -884,6 +884,35 @@ class CourseSummary(BaseModel):
     mastered_moves: int  # interval of 6 days or more
 
 
+class VariationExit(BaseModel):
+    """A game in which the user left a course variation (course-variations.md D8)."""
+    played_at: datetime
+    lichess_url: str
+    ply: int
+    played_san: str
+    expected_san: str
+    before_learned: bool  # the game was played before that course move was learned
+
+
+class VariationRow(BaseModel):
+    moves: list[str]  # san, from the start
+    branch_ply: int  # the plies before this are shared with other variations
+    opening: OpeningLabel | None = None
+    due: bool = False
+    met: int = 0
+    completed: int = 0
+    exits: int = 0
+    last_exit: VariationExit | None = None
+
+
+class CourseVariations(BaseModel):
+    games: int  # games that reached the course's entry position
+    early_exits: int  # user exits before any variation's branch point
+    last_early_exit: VariationExit | None = None
+    to_learn: int  # variations not learned yet
+    variations: list[VariationRow]
+
+
 class CourseStep(BaseModel):
     """One step of a course: the user's move to play, the opponent's reply, or
     the end of the variation (the client then starts again from the start)."""
