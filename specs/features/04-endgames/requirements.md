@@ -89,8 +89,10 @@ win, "hold" when it's a draw), scheduled by FSRS (`srs_service.apply_answer(card
   moves only if the position is clearly lost; the band never fails it (owner, 2026-12-05: a
   drawn position reading -95 one search and -105 the next must not fail correct play).
 - **R7.4** After a failed run, the board shows the move where it slipped and the better move. A
-  convert run that fails at the 10-move limit has no slip: it says "not clearly winning after
-  10 moves" and blames no move.
+  run that fails with no move to blame has no slip and blames none: the player's move was the
+  engine's best at its position (the position was already worse: a slow slide through the band
+  that no earlier move tripped, owner, 2026-12-06), or a convert run ended its 10 moves in the
+  band. A move that is the best one never fails a run (as in detection); the run plays on.
 
 **R8 — Grading and replays.** The first run of an item in a review session grades its card. After
 it, the item's explanation (R4) and type (R3) are shown, and "Play again" starts an ungraded

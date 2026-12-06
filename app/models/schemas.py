@@ -577,8 +577,9 @@ class EndgameMoveIn(BaseModel):
 
 
 class SlipOut(BaseModel):
-    """Where a failed run slipped (R7.4). A convert run failed at the ENDGAME_SECURE_MOVES
-    limit for ending in the gap has none (`slipped` is null): no single move lost it."""
+    """Where a failed run slipped (R7.4). `slipped` is null when no move is to blame: the
+    player's move was the engine's best (the position was already worse), or a convert run
+    failed at the ENDGAME_SECURE_MOVES limit for ending in the gap."""
     ply: int  # the player's slipping move: its 1-based index in the run's moves
     played_uci: str
     better_uci: str | None  # the tablebase's or the engine's best before it

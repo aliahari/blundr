@@ -245,7 +245,8 @@ async def test_long_run_rejected_before_replay():
 
 
 class _BusySecond:
-    """The first search answers (the gap is fine, a definite loss isn't); later ones are busy."""
+    """The first search answers (a definite draw, below a convert card's target); the second
+    (the best move before the player's) is busy."""
 
     def __init__(self, cp: int):
         self.cp, self.calls = cp, 0
@@ -258,11 +259,66 @@ class _BusySecond:
 
 
 @pytest.mark.asyncio
-async def test_failed_run_stays_failed_when_better_move_busy():
-    engine = _BusySecond(0)  # a definite draw: a convert fails
-    out = await step(None, _eg(MANY, "win"), ["a2a3"], _FakeTablebase(), engine)
-    assert out.status == "failed" and engine.calls == 2
-    assert out.slipped.played_uci == "a2a3" and out.slipped.better_uci is None
+async def test_busy_engine_while_checking_the_best_move_is_not_a_verdict():
+    # Failing needs the best move before the player's (is it a slip?): if the engine is busy
+    # the verdict is unknown, so the request is refused (503) and the move can be resent.
+    engine = _BusySecond(0)
+    with pytest.raises(EngineBusy):
+        await step(None, _eg(MANY, "win"), ["a2a3"], _FakeTablebase(), engine)
+
+
+class _Scripted:
+    """Reads `cp` (side to move) everywhere and names the next move of `script` as best, so a
+    run that follows the script always plays the engine's best (and its reply is the script's)."""
+
+    def __init__(self, cp: int, script: list[str]):
+        self.cp, self.script, self.calls = cp, script, 0
+
+    async def search(self, board):
+        self.calls += 1
+        if board.is_game_over():
+            return None, None
+        n = len(board.move_stack)
+        return self.cp, self.script[n] if n < len(self.script) else next(iter(board.legal_moves)).uci()
+
+
+def _interleaved(player_moves: int) -> list[str]:
+    return _run(player_moves) + [_BLACK[player_moves - 1]]  # the script covers the next reply
+
+
+@pytest.mark.asyncio
+async def test_the_engines_best_move_never_fails_the_run():
+    # The position was already lost (a slow slide through the gap, then past -300): the move
+    # played is the best one at its position, so it isn't the slip. Keep playing.
+    engine = _Scripted(400, _interleaved(1))  # Black to move reads +400: the user is lost
+    out = await step(None, _eg(TEN, "draw"), _run(1), _FakeTablebase(), engine)
+    assert (out.status, out.slipped) == ("playing", None) and out.reply_uci == _BLACK[0]
+    assert engine.calls == 2  # the classifying search and the best move before it
+
+    # ... but a move that isn't the best one still fails, with the better move named
+    other = _Scripted(400, ["a2a3"] + [""] * 3)  # the engine's best at the start is a2a3
+    out = await step(None, _eg(TEN, "draw"), ["b2b3"], _FakeTablebase(), other)
+    assert out.status == "failed" and out.slipped.played_uci == "b2b3"
+    assert out.slipped.better_uci == "a2a3"
+
+
+@pytest.mark.asyncio
+async def test_a_lost_position_after_best_moves_fails_at_the_limit_without_a_slip():
+    for target in ("draw", "win"):
+        engine = _Scripted(400, _interleaved(10))
+        nine = await step(None, _eg(TEN, target), _run(9), _FakeTablebase(), engine)
+        assert nine.status == "playing"
+        ten = await step(None, _eg(TEN, target), _run(10), _FakeTablebase(), engine)
+        assert (ten.status, ten.reply_uci, ten.slipped) == ("failed", None, None)
+
+
+@pytest.mark.asyncio
+async def test_a_mate_after_the_best_move_blames_no_move():
+    # Black's reply mates, but the player's move was the engine's best: no slip to show
+    fen = "k7/8/8/8/8/6q1/P4r2/7K w - - 0 1"  # Kh1 has no move; only the pawn can move
+    out = await step(None, _eg(fen, "draw"), ["a2a3"], _FakeTablebase(),
+                     _Scripted(900, ["a2a3", "g3g2"]))  # ... Qg2#
+    assert out.status == "failed" and out.slipped is None
 
 
 # --- the route ---------------------------------------------------------------------------

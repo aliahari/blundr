@@ -225,15 +225,23 @@ describe('EndgamePlayer', () => {
     expect(screen.getByText(/You played/)).toBeTruthy();
   });
 
-  it('says a convert run ran out of moves without blaming a move', async () => {
+  it('blames no move when a run fails without a slip', async () => {
     vi.mocked(api.postEndgameMove).mockResolvedValue({ status: 'failed', reply_uci: null, slipped: null });
     render(<EndgamePlayer practice={practice()} onNext={() => {}} />);
     drop('a1', 'a2');
-    expect(await screen.findByText('Not clearly winning after 10 moves')).toBeTruthy();
+    expect(await screen.findByText('Not kept winning')).toBeTruthy();
+    expect(screen.getByText(/No single move lost it/)).toBeTruthy();
     expect(screen.queryByText('Slipped')).toBeNull();
     expect(screen.queryByText(/You played/)).toBeNull();
     expect(board.customArrows).toHaveLength(0);
     expect(vi.mocked(api.answerCard)).toHaveBeenCalledWith(7, false);
+  });
+
+  it('says a hold run was not held when no move is to blame', async () => {
+    vi.mocked(api.postEndgameMove).mockResolvedValue({ status: 'failed', reply_uci: null, slipped: null });
+    render(<EndgamePlayer practice={practice({ target: 'draw' })} onNext={() => {}} />);
+    drop('a1', 'a2');
+    expect(await screen.findByText('Not held')).toBeTruthy();
   });
 
   it('calls onNext from Next', async () => {
