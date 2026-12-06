@@ -216,7 +216,7 @@ function HomePage({ hasLichessAccount }: HomePageProps) {
 
       {!hasLichessAccount && (
         <div className="status-message">
-          <div className="icon">♟️</div>
+          <div className="icon">{'\u265F\uFE0E'}</div>
           <p>Connect your Lichess account to start syncing games.</p>
           <Link className="btn btn-primary" to="/settings">Open Settings</Link>
         </div>
@@ -271,7 +271,7 @@ function HomePage({ hasLichessAccount }: HomePageProps) {
           }))}
           barLabel="Games analyzed"
           lineLabel="Tactical mistakes per game"
-          barColor={chart.amber}
+          barColor={chart.muted}
           lineColor={chart.red}
         />
         <ComboChart

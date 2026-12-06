@@ -305,7 +305,9 @@ body {
   color: var(--md-sys-color-on-surface-variant);
 }
 
+/* the ♟ glyph, as text so it takes the colour */
 .status-message .icon {
+  color: var(--md-sys-color-on-surface-variant);
   font-size: 2rem;
   margin-bottom: 1rem;
 }
@@ -360,6 +362,7 @@ body {
 }
 
 .topnav-profile {
+  text-decoration: none;
   display: flex;
   align-items: center;
   gap: 0.5rem;
