@@ -5,8 +5,9 @@ The server keeps no run state: every request carries all the moves since the ite
 `fen_start` (the player's last included), replayed here. After the player's move the position
 is classified (D1: the tablebase at ≤ 7 pieces, else one play-engine search, the same search
 that picks the reply). The run fails only in a definite class below the target (the gap never
-fails mid-run); after ENDGAME_SECURE_MOVES player moves a convert card is secured only when
-still clearly winning (the gap fails it, with no slip), a hold card unless lost; else the opponent replies, and a reply that ends the game is
+fails mid-run, and neither does the engine's own best move: the position was already worse and
+no move is to blame); after ENDGAME_SECURE_MOVES player moves a convert card is secured only
+when still clearly winning (the gap fails it, with no slip), a hold card unless lost; else the opponent replies, and a reply that ends the game is
 judged like the player's move.
 
 Games end on checkmate, stalemate, insufficient material, the automatic 75-move / fivefold
@@ -22,7 +23,6 @@ from ..config import settings
 from ..models.db_models import Endgame
 from ..models.schemas import EndgameMoveOut, SlipOut
 from .endgame_outcome import RANK, Result, expected_from_cp, expected_from_tb, flip_tb
-from .play_engine import EngineBusy
 from .tablebase import MAX_PIECES
 
 
@@ -98,18 +98,21 @@ async def step(
     target = eg.target
     player_moves = (len(moves) + 1) // 2
 
-    async def failed(reply_uci: str | None = None) -> EndgameMoveOut:
+    async def slip() -> SlipOut | None:
+        """Where the run slipped: the player's last move, unless it was the best one at its
+        position (tablebase first, else the engine): then the position was already worse and
+        no move is to blame (the way detection never blames a best move). May raise
+        EngineBusy: without the best move a slip can't be told from a lost position."""
         before = chess.Board(eg.fen_start)
         for uci in moves[:-1]:
             before.push_uci(uci)
-        try:
-            better = await _best_move(db, tb, engine, before)
-        except EngineBusy:  # the run is already judged failed: don't let a busy engine undo it
-            better = None
-        return EndgameMoveOut(
-            status="failed", reply_uci=reply_uci,
-            slipped=SlipOut(ply=len(moves), played_uci=moves[-1], better_uci=better),
-        )
+        better = await _best_move(db, tb, engine, before)
+        if better == moves[-1]:
+            return None
+        return SlipOut(ply=len(moves), played_uci=moves[-1], better_uci=better)
+
+    async def failed(reply_uci: str | None = None) -> EndgameMoveOut:
+        return EndgameMoveOut(status="failed", reply_uci=reply_uci, slipped=await slip())
 
     if _game_over(board):
         if RANK[_game_result(board, user)] >= RANK[target]:
@@ -117,13 +120,18 @@ async def step(
         return await failed()
 
     result, reply = await _classify(db, tb, engine, board)
-    if result is not None and RANK[result] < RANK[target]:
-        return await failed()
+    below = result is not None and RANK[result] < RANK[target]
+    if below:
+        found = await slip()
+        if found is not None:
+            return EndgameMoveOut(status="failed", slipped=found)
+        # The best move at its position: the position was already lost. Play on (the limit
+        # below decides), the opponent's reply is still to come.
     if player_moves >= settings.ENDGAME_SECURE_MOVES:
-        # A definite worse class already failed above. The gap after the last move fails a
-        # convert card (still winning but not clearly, owner) with no slip to show: no single
-        # move lost it. It never fails a hold card (owner, 2026-12-05): only a loss does.
-        if result is None and target == "win":
+        # A definite worse class that blamed a move failed above; one that didn't (the last
+        # move was the best) fails here with no slip. The gap fails a convert card (still
+        # winning but not clearly, owner) and never a hold card (owner, 2026-12-05).
+        if below or (result is None and target == "win"):
             return EndgameMoveOut(status="failed")
         return EndgameMoveOut(status="secured")
 

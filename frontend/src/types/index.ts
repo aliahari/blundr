@@ -617,7 +617,8 @@ export interface EndgamePractice {
 }
 
 /** Where a failed run slipped: `ply` is the 1-based index of the slipping move in the run.
- *  Null on a convert run that ran out of moves still not clearly winning. */
+ *  Null when no move is to blame: the move was the engine's best (the position was already
+ *  worse), or a convert run ran out of moves still not clearly winning. */
 export interface EndgameSlip {
   ply: number;
   played_uci: string;

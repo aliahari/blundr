@@ -174,7 +174,10 @@ included. The server keeps no run state.
    player moves without failing, the run ends: a convert card is secured if still in the win
    class and failed in the gap (owner, 2026-12-05: still winning but not clearly is a fail),
    with `slipped: null` (no single move lost it); a hold card is secured unless lost (owner,
-   2026-12-05: the gap never fails a hold, at the limit too).
+   2026-12-05: the gap never fails a hold, at the limit too). A player move that is the best one
+   at its position (tablebase first, else one more search; EngineBusy → 503) never fails the
+   run (2026-12-06: a slide through the band can read past the failing class on a best move);
+   the run plays on, and a definite worse class at the limit then fails with `slipped: null`.
 4. Otherwise the opponent's reply: the tablebase's first move (≤ 7 pieces: best for the defender
    is what it lists first from the side to move), else the play engine's best from the same
    search. → `{status: "playing", reply_uci}`. If the reply ends the game, that's judged the same

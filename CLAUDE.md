@@ -218,7 +218,8 @@ first touches it. Don't add a second module-level `TestClient`.
     since `fen_start`, at most 2 × `ENDGAME_SECURE_MOVES`; no run state on the server): fails
     only in a definite class below the target, secured on a game end at the target or after
     `ENDGAME_SECURE_MOVES` (10) moves (convert: still in the win class, the gap fails with no
-    slip; hold: unless lost), else the tablebase's or
+    slip; hold: unless lost); a move that is the best one at its position never fails the run (no
+    slip to blame, the run plays on); else the tablebase's or
     engine's reply. `GET /reviews/endgame` serves the most urgent card without type or
     explanation; `GET /endgames/{id}/reveal` gives them after the graded run.
   - Frontend: `/endgames` is `pages/EndgamesPage.tsx` (Train: due count and
@@ -436,7 +437,11 @@ Newest first. What a fresh session needs to know that the code and specs don't a
   `stockfish` npm package is ~200 MB per `npm ci`. Follow-ups: the button on `TacticLinePlayer`
   (A5, after the tactics polish PR), a variation tree, a Lichess analysis link.
 
-- **2026-12-05 · Hold runs judged at 10 moves (PR pending).** A hold card failed on a drawn
+- **2026-12-06 · A best move never fails a run (PR pending).** A hold run failed with "You played
+  Rxe6; better was Rxe6": an earlier slip (Bg3, -240) sat in the never-failing band, then a best move
+  read past -300. Now a best move isn't blamed (one extra search only when failing); `slipped: null`.
+
+- **2026-12-05 · Hold runs judged at 10 moves (#82).** A hold card failed on a drawn
   position read just past -100 at the limit, blaming the best move. Now the gap never fails a
   hold; a convert run failing at the limit has `slipped: null` and blames no move.
 

@@ -169,10 +169,11 @@ export default function EndgamePlayer({ practice: p, onNext }: Props) {
 
   const win = p.target === 'win';
   let verdict = '';
-  // A failed run without a slip ran out of moves still not clearly winning (convert only)
+  // A failed run without a slip: the position was already worse (the played moves were the
+  // engine's best) or a convert run ran out of moves still not clearly winning: no move to blame
   if (result) {
     verdict = result.status === 'failed'
-      ? (result.slipped ? 'Slipped' : 'Not clearly winning after 10 moves')
+      ? (result.slipped ? 'Slipped' : win ? 'Not kept winning' : 'Not held')
       : win ? 'Converted' : 'Held';
   }
   const firstRun = run === 0;
@@ -224,6 +225,9 @@ export default function EndgamePlayer({ practice: p, onNext }: Props) {
             {phase === 'done' && (
               <>
                 <p className={result?.status === 'failed' ? 'attempt-wrong' : 'attempt-correct'}>{verdict}</p>
+                {result?.status === 'failed' && !result.slipped && (
+                  <p className="muted">No single move lost it: the position was already slipping.</p>
+                )}
                 {slip && slipFen && (
                   <p>
                     You played <span className="sym attempt-wrong">{sanOf(slipFen, slip.played_uci)}</span>
