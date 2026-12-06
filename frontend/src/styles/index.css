@@ -2247,3 +2247,26 @@ a.link-button {
 .train-bar .btn, .status-message a.btn { text-decoration: none; }
 .train-end { display: flex; flex-direction: column; align-items: center; gap: 1rem; }
 .train-end .rings { text-align: left; }
+
+/* Onboarding (specs/features/redesign) */
+.welcome { max-width: 40rem; margin: 0 auto; display: grid; gap: 1rem; justify-items: center; text-align: center; }
+.welcome-step { color: var(--md-sys-color-on-surface-variant); }
+.welcome-body { display: grid; gap: 1rem; justify-items: center; width: 100%; }
+.welcome-areas { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; text-align: left; }
+.welcome-areas li { display: flex; align-items: center; gap: 0.75rem; }
+.welcome-choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; }
+.welcome-time { display: grid; gap: 0.25rem; padding: 1rem; cursor: pointer; color: inherit; font: inherit; }
+.welcome-time-selected {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  border-color: var(--md-sys-color-primary);
+}
+.welcome-progress { width: 100%; max-width: 20rem; }
+.welcome-picks {
+  display: grid; gap: 1rem; width: 100%; text-align: left;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+}
+.welcome-pick { display: grid; gap: 0.5rem; align-content: start; padding: 1rem; min-width: 0; }
+.welcome-pick ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.welcome-pick .opening-card { width: 100%; }
+.welcome-picked { font-weight: 700; }

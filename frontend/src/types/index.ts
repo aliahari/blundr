@@ -68,6 +68,7 @@ export interface UserInfo {
   avatar_url: string | null;
   is_owner: boolean;
   lichess_connected: boolean; // false: the Lichess sign-in ended, sign in again
+  onboarded: boolean; // false: / sends them to /welcome
 }
 
 // --- Settings ---

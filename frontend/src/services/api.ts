@@ -228,6 +228,10 @@ export const LICHESS_SIGN_IN_URL = `${API_BASE_URL}/auth/lichess/start`;
 
 export const getMe = async (): Promise<UserInfo> => authFetch<UserInfo>('/auth/me');
 
+/** Onboarding finished or skipped: /welcome is never shown again. */
+export const finishOnboarding = async (): Promise<void> =>
+  authFetch<void>('/onboarding/done', { method: 'POST' });
+
 // --- Analysis API ---
 
 export const startAnalysis = async (
