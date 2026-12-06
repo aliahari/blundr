@@ -303,7 +303,7 @@ function HomePage({ hasLichessAccount }: HomePageProps) {
             lineMax={100}
             lineSuffix="%"
             barColor={chart.muted}
-            lineColor={chart.amber}
+            lineColor={chart.purple}
             labelEvery={3}
           />
         ) : (

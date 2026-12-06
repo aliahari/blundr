@@ -100,7 +100,7 @@ export default function EndgamesPage() {
             line2Label="Held from drawn"
             barColor={chart.muted}
             lineColor={chart.green}
-            line2Color={chart.amber}
+            line2Color={chart.purple}
             lineMax={100}
             lineSuffix="%"
             labelEvery={3}
