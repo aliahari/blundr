@@ -3,6 +3,7 @@ import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
 import { markTaught } from '../services/api';
 import type { TacticPractice } from '../types';
+import { CoachKnight } from './ExplanationPanel';
 import BoardWithPanel from './BoardWithPanel';
 import TacticExplanation from './TacticExplanation';
 import { IconArrowRight } from './icons';
@@ -111,6 +112,7 @@ export default function TacticTeachCard({ practice: t, onNext }: Props) {
           </div>
           <div className="review-prompt">
             {error && <div className="error-message">{error}</div>}
+            <CoachKnight />
             <h3 className="teach-heading">
               {missed ? 'You missed a tactic' : 'Your move allowed a tactic'}
             </h3>

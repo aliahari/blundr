@@ -21,11 +21,6 @@ export const IconSave = ({ size = 16 }: IconProps) => stroke(size, <>
   <path d="M8 4v6h8V4M8 14h8v6H8z" strokeLinejoin="round" />
 </>);
 
-export const IconEye = ({ size = 16 }: IconProps) => stroke(size, <>
-  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" strokeLinejoin="round" />
-  <circle cx="12" cy="12" r="3" />
-</>);
-
 export const IconRefresh = ({ size = 16 }: IconProps) => stroke(size, <>
   <path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3" strokeLinecap="round" />
   <path d="M18 3v4h-4M6 21v-4h4" strokeLinecap="round" strokeLinejoin="round" />
@@ -104,12 +99,6 @@ export const IconProgress = ({ size = 24 }: IconProps) => filled(size, <>
   <rect x="3" y="12" width="4.500" height="9" rx="1.5" />
   <rect x="9.750" y="3" width="4.500" height="18" rx="1.5" />
   <rect x="16.500" y="8" width="4.500" height="13" rx="1.5" />
-</>);
-
-export const IconLearn = ({ size = 24 }: IconProps) => stroke(size, <>
-  <path d="M4 19.5V6a2 2 0 0 1 2-2h8l6 6v9.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" strokeLinejoin="round" />
-  <path d="M14 4v5a1 1 0 0 0 1 1h5" strokeLinejoin="round" />
-  <path d="M8 13h8M8 16.5h5" strokeLinecap="round" />
 </>);
 
 // A line that branches: the repertoire's move tree.

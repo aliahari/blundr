@@ -396,6 +396,7 @@ export interface CourseOut {
   complete: boolean; // `total` is the whole course (else it can still grow: "so far")
   drill: Drill | null; // a resumed course opens in its drill
   due: number; // variations with a move due for review
+  entry_fen: string; // the position at the course's entry point
 }
 
 // --- Course variations (specs/features/02-openings/course-variations.md) ---

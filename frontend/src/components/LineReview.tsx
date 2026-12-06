@@ -3,7 +3,7 @@ import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
 import { getDueCards, answerCard, reportExplanation, REVIEW_MORE_STEP } from '../services/api';
 import { ExplanationInfo, LineReviewCard, isLineCard } from '../types';
-import ExplanationPanel, { ExplanationParts } from './ExplanationPanel';
+import ExplanationPanel, { CoachKnight, ExplanationParts } from './ExplanationPanel';
 import AnalyseButton from './AnalyseButton';
 import { useClickToMove } from '../utils/clickToMove';
 import { promotionFor } from '../utils/promotion';
@@ -101,6 +101,7 @@ export function ExplanationBox({ explanation, moveSan, hideTheirMove = false }: 
 
   return (
     <div className="explanation">
+      <CoachKnight />
       <ExplanationParts explanation={explanation} moveSan={moveSan} hideTheirMove={hideTheirMove} />
       <div className="explanation-foot">
         <span>{explanation.source === 'owner' ? 'Written by the coach' : 'Explained by Claude'}</span>

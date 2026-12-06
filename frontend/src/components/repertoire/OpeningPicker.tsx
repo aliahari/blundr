@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Chess } from 'chess.js';
 import { conflictsOf, deleteCourse, getCourses, getSuggestedOpenings, searchOpenings, startCourse } from '../../services/api';
 import ConflictDialog from './ConflictDialog';
+import MiniBoard from '../MiniBoard';
+import Knight from '../mascot/Knight';
 import type { Color, CourseConflict, CourseOut, NamedLine, SuggestedFamily } from '../../types';
 
 /**
@@ -105,29 +107,34 @@ export default function OpeningPicker({ color, onStart }: Props) {
       {courses.length > 0 && (
         <div className="opening-picker-section">
           <h4>Your courses</h4>
-          <ul className="opening-list">
+          <ul className="course-cards">
             {courses.map((c) => (
-              <li key={c.id}>
-                <span>
-                  {c.name} <span className="colour-home-note">· {c.done} of {c.total}{c.complete ? '' : ' so far'}</span>
-                  {c.due > 0 && <span className="colour-home-count course-due"> · {c.due} to review</span>}
-                </span>
-                <span className="course-list-actions">
-                  <button type="button" className="btn btn-sm btn-primary" disabled={c.due === 0}
-                    onClick={() => onStart(c, 'review')}>
-                    Review <span className="count-badge">{c.due}</span>
-                  </button>
-                  <button type="button" className="btn btn-sm btn-secondary" onClick={() => onStart(c, 'learn')}>
-                    Learn
-                  </button>
-                  <button type="button" className="btn btn-sm btn-secondary" onClick={() => onStart(c, 'variations')}>
-                    Variations
-                  </button>
-                  <button type="button" className="btn btn-sm btn-secondary" title={`Delete ${c.name}`}
-                    onClick={() => remove(c)}>
-                    Delete
-                  </button>
-                </span>
+              <li key={c.id} className="card-outlined course-card">
+                <MiniBoard fen={c.entry_fen} orientation={c.color} />
+                <div className="course-card-body">
+                  <strong>{c.name}</strong>
+                  <span className="colour-home-note">
+                    {c.done} of {c.total}{c.complete ? '' : ' so far'}
+                    {c.due > 0 && <span className="colour-home-count course-due"> · {c.due} to review</span>}
+                  </span>
+                  <span className="course-list-actions">
+                    <button type="button" className="btn btn-sm btn-primary" disabled={c.due === 0}
+                      onClick={() => onStart(c, 'review')}>
+                      Review <span className="count-badge">{c.due}</span>
+                    </button>
+                    <button type="button" className="btn btn-sm btn-secondary" onClick={() => onStart(c, 'learn')}>
+                      Learn
+                    </button>
+                    <button type="button" className="btn btn-sm btn-secondary" onClick={() => onStart(c, 'variations')}>
+                      Variations
+                    </button>
+                    <button type="button" className="btn btn-sm btn-secondary" title={`Delete ${c.name}`}
+                      onClick={() => remove(c)}>
+                      Delete
+                    </button>
+                  </span>
+                </div>
+                <Knight pose="waving" size={48} className="course-card-knight" />
               </li>
             ))}
           </ul>

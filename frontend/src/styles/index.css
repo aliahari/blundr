@@ -727,33 +727,19 @@ body {
 }
 
 .landing-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   text-align: center;
-  padding: 3rem 1rem 2.5rem;
+  padding: 2rem 0 2.5rem;
 }
 
-.landing-hero-brand {
-  font-family: var(--font-ui);
-  font-weight: 600;
-  font-size: 3rem;
-  letter-spacing: -0.01em;
-  color: var(--md-sys-color-on-surface);
-  margin-bottom: 1rem;
-}
-
-.landing-hero-brand span {
-  color: var(--md-sys-color-primary);
-}
-
-.landing-hero-tagline {
-  font-family: var(--font-ui);
-  font-size: 1.5rem;
-  font-weight: 600;
-  margin-bottom: 0.75rem;
-}
+.landing-hero .logo { font-size: 1.75rem; }
+.landing-knight { margin: 1.25rem 0 0.75rem; }
+.landing-hero-tagline { margin-bottom: 0.75rem; }
 
 .landing-hero-sub {
   color: var(--md-sys-color-on-surface-variant);
-  font-size: 1rem;
   max-width: 560px;
   margin: 0 auto 2rem;
 }
@@ -765,41 +751,25 @@ body {
   flex-wrap: wrap;
 }
 
-.landing-features {
+.landing-areas {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 2rem;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 1.25rem;
-  padding: 0 1rem 2rem;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1rem;
 }
 
-.landing-feature {
-  background: var(--md-sys-color-surface-container-low);
-  border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--md-sys-shape-corner-medium);
-  padding: 1.5rem;
-}
-
-.landing-feature-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--md-sys-shape-corner-small);
-  background: var(--md-sys-color-surface-container-high);
-  color: var(--md-sys-color-primary);
+.landing-area {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 1rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
 }
 
-.landing-feature h3 {
-  font-size: 1rem;
-  margin-bottom: 0.5rem;
-}
-
-.landing-feature p {
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: 0.9rem;
-}
+.landing-area p { color: var(--md-sys-color-on-surface-variant); margin: 0; }
+.landing-area h2 { margin: 0; }
+.landing-soon { height: 24px; padding: 0 0.6rem; font-size: 0.75rem; }
 
 /* Tabs: text, the active one on a pill. NavLink tabs are <a>. */
 .tab {
@@ -1842,7 +1812,15 @@ body {
 .course-home h3 { margin: 0 0 0.25rem; }
 .course-home p { margin: 0 0 0.75rem; }
 .course-home-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
-.course-list-actions { display: flex; gap: 0.5rem; flex-shrink: 0; }
+.course-list-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.4rem; }
+.course-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
+.course-card { display: flex; align-items: flex-start; gap: 0.9rem; padding: 0.75rem; position: relative; }
+.mini-board { flex: none; pointer-events: none; }
+.course-card-body { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; flex: 1; }
+.course-card-knight { flex: none; align-self: flex-end; }
+@media (max-width: 599.98px) {
+  .course-card-knight { display: none; }
+}
 .count-badge {
   display: inline-block;
   min-width: 1.4em;
@@ -2005,6 +1983,14 @@ body {
 }
 .tactic-ai dd { margin: 0 0 0.5rem; }
 .tactic-game { font-size: 0.85rem; }
+
+/* The pointing knight beside explanations and tips */
+.coach-knight { float: left; margin: 0 0.6rem 0.25rem 0; }
+.explanation:has(> .coach-knight) { display: flow-root; }
+.explanation:has(> .coach-knight) > * + * { margin-top: 0.5rem; }
+@media (max-width: 599.98px) {
+  .coach-knight { display: none; }
+}
 
 /* Teaching card (teach-first.md) */
 .teach-heading { margin: 0 0 0.4rem; font-size: 1.1rem; }

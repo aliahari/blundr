@@ -19,7 +19,7 @@ beforeEach(() => {
 
 const COURSE: CourseOut = {
   id: 4, color: 'white', name: 'Vienna Game', eco: 'C25', depth: 6, done: 2, total: 5,
-  finished: false, complete: true, drill: null, due: 0,
+  finished: false, complete: true, drill: null, due: 0, entry_fen: '',
 };
 const row = (over: Partial<VariationRow> = {}): VariationRow => ({
   moves: ['e4', 'e5', 'Nc3', 'Nf6', 'f4'], branch_ply: 3, opening: null, due: false,
@@ -90,7 +90,7 @@ describe('course list total', () => {
       { ...COURSE, id: 2, name: 'Mapping', complete: false },
     ]);
     render(<OpeningPicker color="white" onStart={() => {}} />);
-    expect(await screen.findByText('· 2 of 5')).toBeTruthy();
-    expect(screen.getByText('· 2 of 5 so far')).toBeTruthy();
+    expect(await screen.findByText('2 of 5')).toBeTruthy();
+    expect(screen.getByText('2 of 5 so far')).toBeTruthy();
   });
 });
