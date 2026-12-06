@@ -1676,6 +1676,11 @@ body {
 .colour-home-block h3 { margin: 0 0 0.5rem; }
 .colour-home-note { font-weight: 400; font-size: 0.9rem; color: var(--text-secondary); }
 
+/* Course Variations screen (specs/features/02-openings/course-variations.md) */
+.variation-row .colour-home-note { margin: 0.15rem 0 0; }
+.variation-moves { font-weight: 600; }
+.variation-exit a { color: var(--primary-light); }
+
 .progress-track {
   height: 10px;
   border-radius: 5px;

@@ -872,6 +872,7 @@ class CourseOut(BaseModel):
     finished: bool
     drill: Drill | None = None  # a resumed course opens in its drill
     due: int = 0  # variations with a move due for review
+    complete: bool = False  # `total` is the whole course (else "so far")
 
 
 class CourseSummary(BaseModel):
@@ -881,6 +882,35 @@ class CourseSummary(BaseModel):
     new_variations: int  # not learned yet, at the course's depth
     learned_moves: int
     mastered_moves: int  # interval of 6 days or more
+
+
+class VariationExit(BaseModel):
+    """A game in which the user left a course variation (course-variations.md D8)."""
+    played_at: datetime
+    lichess_url: str
+    ply: int
+    played_san: str
+    expected_san: str
+    before_learned: bool  # the game was played before that course move was learned
+
+
+class VariationRow(BaseModel):
+    moves: list[str]  # san, from the start
+    branch_ply: int  # the plies before this are shared with other variations
+    opening: OpeningLabel | None = None
+    due: bool = False
+    met: int = 0
+    completed: int = 0
+    exits: int = 0
+    last_exit: VariationExit | None = None
+
+
+class CourseVariations(BaseModel):
+    games: int  # games that reached the course's entry position
+    early_exits: int  # user exits before any variation's branch point
+    last_early_exit: VariationExit | None = None
+    to_learn: int  # variations not learned yet
+    variations: list[VariationRow]
 
 
 class CourseStep(BaseModel):
@@ -902,6 +932,7 @@ class CourseStep(BaseModel):
     done: int
     total: int
     finished: bool
+    complete: bool = False  # `total` is the whole course (else "so far")
     drill: Drill | None = None  # while a variation is being replayed
     opening: OpeningLabel | None = None  # the deepest named opening reached by `fen`
     also_good: list[str] = []  # "yours": sound alternatives that aren't wrong

@@ -7,7 +7,8 @@ import { UserInfo } from './types';
 import LandingPage from './components/LandingPage';
 import HomePage from './pages/HomePage';
 import {
-  CourseLearnPage, CoursePage, CourseReviewPage, OpeningsColourPage, OpeningsLayout, RepertoirePage,
+  CourseLearnPage, CoursePage, CourseReviewPage, CourseVariationsPage, OpeningsColourPage,
+  OpeningsLayout, RepertoirePage,
 } from './pages/OpeningsPage';
 import TacticsPage from './pages/TacticsPage';
 import TacticsStatsPage from './pages/TacticsStatsPage';
@@ -165,6 +166,7 @@ function App() {
               <Route path="courses/:courseId" element={<CoursePage />} />
               <Route path="courses/:courseId/review" element={<CourseReviewPage />} />
               <Route path="courses/:courseId/learn" element={<CourseLearnPage />} />
+              <Route path="courses/:courseId/variations" element={<CourseVariationsPage />} />
               <Route path="repertoire" element={<RepertoirePage />} />
             </Route>
             <Route path="/tactics" element={<TacticsLayout />}>

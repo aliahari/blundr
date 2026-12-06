@@ -10,11 +10,11 @@ import type { Color, CourseConflict, CourseOut, NamedLine, SuggestedFamily } fro
  * Picking a named line starts its course; a clash with your repertoire asks first.
  */
 
-export type CourseScreen = 'review' | 'learn';
+export type CourseScreen = 'review' | 'learn' | 'variations';
 
 interface Props {
   color: Color;
-  /** Open a course's Review or Learn screen; a course just started opens in Learn. */
+  /** Open a course's Review, Learn or Variations screen; a course just started opens in Learn. */
   onStart: (course: CourseOut, screen: CourseScreen) => void;
 }
 
@@ -109,7 +109,7 @@ export default function OpeningPicker({ color, onStart }: Props) {
             {courses.map((c) => (
               <li key={c.id}>
                 <span>
-                  {c.name} <span className="colour-home-note">· {c.done} of {c.total}</span>
+                  {c.name} <span className="colour-home-note">· {c.done} of {c.total}{c.complete ? '' : ' so far'}</span>
                   {c.due > 0 && <span className="colour-home-count course-due"> · {c.due} to review</span>}
                 </span>
                 <span className="course-list-actions">
@@ -119,6 +119,9 @@ export default function OpeningPicker({ color, onStart }: Props) {
                   </button>
                   <button type="button" className="btn btn-sm btn-secondary" onClick={() => onStart(c, 'learn')}>
                     Learn
+                  </button>
+                  <button type="button" className="btn btn-sm btn-secondary" onClick={() => onStart(c, 'variations')}>
+                    Variations
                   </button>
                   <button type="button" className="btn btn-sm btn-secondary" title={`Delete ${c.name}`}
                     onClick={() => remove(c)}>

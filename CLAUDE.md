@@ -117,6 +117,15 @@ first touches it. Don't add a second module-level `TestClient`.
   `allowed_moves()` accepts, from stored engine lines only (`cached_engine_lines`, never a new run).
   Sent as `also_good` on each user move of `/reviews/line` and on a course's "yours" step; the
   boards show them in blue, take them back and don't grade or reveal the course move.
+- Course variations (specs/features/02-openings/course-variations.md): `services/course_variations.py`,
+  pure — `build_lines()` (each variation's full line and branch point, D6), `replay()` (a game's
+  `follow_repertoire` plus the positions it reached) and `variation_stats()` (met / played to the
+  end / left, last exit; the header counts early exits only in games that reached the entry).
+  `GET /courses/{id}/variations` replays every analyzed game of the colour on read (no engine, no
+  Lichess); screen `components/repertoire/CourseVariations.tsx`. A course's total is
+  `course_service.shown_total()`: the larger of the live count and `OpeningCourse.planned_variations`,
+  stored by the explanations job (`planned_complete` = its last walk was whole; "so far" shows only
+  while it isn't; "go deeper" resets both).
 - `services/theory_line.py` — `out_of_theory_at()`, pure: the first move of a line that isn't
   `is_theory()`, sent with a line and a course step for the "Out of theory" marker.
 - `services/repertoire_graph.py` — `build_graph()`, pure: a colour's game tree merged with the
@@ -431,6 +440,13 @@ of a week-long session's usage was re-reading its own history). So:
 ## Project log
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
+
+- **2026-12-06 · Course variations (specs/features/02-openings/course-variations.md, PR pending).**
+  Schema change (`opening_courses.planned_variations` / `planned_complete`): back up the production
+  DB before deploy. The count grew because it came from cached explorer data and learned moves
+  only; the explanations job now stores its whole-course count and existing courses are mapped on
+  their next open (no backfill), so their total shows "so far" until then. New Variations screen per
+  course. Follow-ups: stats inside Review/Learn, opponent exits per variation.
 
 - **2026-12-06 · Tactics teach first (specs/features/03-tactics/teach-first.md, PR pending).**
   Schema change (`tactics.taught_at`): back up the production DB before deploy. A never-answered

@@ -607,3 +607,42 @@ def test_step_yours_lists_also_good_and_theory_marker(explorer):
     r = _step(h, cid, VIENNA + ["h7h6"])
     assert r.status_code == 200, r.text
     assert r.json()["out_of_theory_at"] == 3
+
+
+def _set_plan(cid, planned, complete):
+    con = sqlite3.connect(str(_TEST_DB))
+    try:
+        con.execute("UPDATE opening_courses SET planned_variations = ?, planned_complete = ?"
+                    " WHERE id = ?", (planned, complete, cid))
+        con.commit()
+    finally:
+        con.close()
+
+
+def _plan(cid):
+    con = sqlite3.connect(str(_TEST_DB))
+    try:
+        return con.execute("SELECT planned_variations, planned_complete FROM opening_courses"
+                           " WHERE id = ?", (cid,)).fetchone()
+    finally:
+        con.close()
+
+
+def test_deeper_resets_plan(explorer):
+    h = make_user("cs_plan_deeper", lichess_token="lio_cs20")
+    cid = _course(h)
+    _set_plan(cid, 9, 1)
+    assert client.post(f"/api/courses/{cid}/deeper", headers=h).status_code == 200
+    assert _plan(cid) == (None, 0)
+
+
+def test_course_out_uses_plan(explorer):
+    h = make_user("cs_plan_out", lichess_token="lio_cs21")
+    cid = _course(h)
+    _set_plan(cid, 50, 1)
+    (listed,) = client.get("/api/courses", params={"color": "white"}, headers=h).json()
+    assert listed["total"] == 50 and listed["complete"] is True
+    step = _step(h, cid).json()
+    assert step["total"] == 50 and step["complete"] is True
+    _set_plan(cid, 50, 0)
+    assert _step(h, cid).json()["complete"] is False

@@ -170,6 +170,8 @@ async def create_tables() -> None:
         await _add_missing_columns(conn, "opening_courses", [
             ("drill_uci", "VARCHAR(400)"),
             ("drill_clean", "INTEGER DEFAULT '0' NOT NULL"),
+            ("planned_variations", "INTEGER"),  # course-variations.md D1
+            ("planned_complete", "INTEGER DEFAULT '0' NOT NULL"),
         ])
         # Repertoire moves know their course (specs/features/app-structure/course-openings.md)
         await _add_missing_columns(conn, "repertoire_moves", [

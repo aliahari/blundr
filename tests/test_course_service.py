@@ -197,3 +197,16 @@ def test_course_card_first_review_uses_no_new_quota():
     body = client.get("/api/reviews/line", headers=h).json()
     assert body is not None and body["color"] == "black"
     assert [m["san"] for m in body["moves"] if m["by"] == "user"] == ["e5"]
+
+
+def test_shown_total_takes_the_larger():
+    from types import SimpleNamespace
+
+    from app.services.course_service import shown_total
+
+    def course(planned, complete):
+        return SimpleNamespace(planned_variations=planned, planned_complete=complete)
+
+    assert shown_total(course(5, 0), 7) == (7, False)
+    assert shown_total(course(None, 0), 3) == (3, False)
+    assert shown_total(course(9, 1), 4) == (9, True)

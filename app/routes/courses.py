@@ -27,13 +27,22 @@ from ..models.schemas import (
     CourseOut,
     CourseStep,
     CourseSummary,
+    CourseVariations,
     CreateCourseRequest,
     DrillRunRequest,
     NamedLineOut,
     PlayCourseRequest,
     SuggestedFamily,
+    VariationExit,
+    VariationRow,
 )
-from ..services import builder_prefetch, builder_service, course_service, opening_catalog
+from ..services import (
+    builder_prefetch,
+    builder_service,
+    course_service,
+    course_variations,
+    opening_catalog,
+)
 from ..services.course_walk import course_walk, variation_counts
 from ..services.opening_catalog import NamedLine
 from ..services.repertoire_builder import Walk, completion
@@ -273,12 +282,13 @@ async def _course_out(
         db, request, user, course.color, course.spine_uci.split(), course.entry_ply,
         repertoire, course.depth,
     )
-    done, total = variation_counts(walked)
+    done, live_total = variation_counts(walked)
+    total, complete = course_service.shown_total(course, live_total)
     if rows is None:
         rows = await _accepted_rows(db, user.id, course.color)
     return CourseOut(
         id=course.id, color=course.color, name=course.name, eco=course.eco,
-        depth=course.depth, done=done, total=total, finished=course.finished_at is not None,
+        depth=course.depth, done=done, total=total, complete=complete, finished=course.finished_at is not None,
         drill=course_service.drill_out(course),
         due=_due_variations(course.id, course.color, rows),
     )
@@ -480,7 +490,8 @@ async def course_summary(
         db, request, user, course.color, course.spine_uci.split(), course.entry_ply,
         {r.position_key: r.move_uci for r in rows}, course.depth,
     )
-    done, total = variation_counts(walked)
+    done, live_total = variation_counts(walked)
+    total, _ = course_service.shown_total(course, live_total)
     cards = [c for r in rows if r.course_id == course.id for c in r.cards
              if c.last_reviewed_at is not None]
     return CourseSummary(
@@ -489,6 +500,95 @@ async def course_summary(
         learned_moves=len(cards),
         mastered_moves=sum(1 for c in cards if c.interval_days >= MASTERED_DAYS),
     )
+
+
+def _san_at(positions: list[dict], ply: int, *ucis: str) -> list[str]:
+    """The SANs of `ucis` as played from the position before `ply` of a game."""
+    board = chess.Board()
+    try:
+        for entry in positions[:ply - 1]:
+            board.push_uci(entry["uci"])
+        return [board.san(chess.Move.from_uci(u)) for u in ucis]
+    except (KeyError, TypeError, ValueError, AssertionError):
+        return list(ucis)
+
+
+@router.get("/{course_id}/variations", response_model=CourseVariations)
+async def get_variations(
+    course_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CourseVariations:
+    """Each learned variation of the course with how often it came up in the
+    user's games of its colour and the last time they left it
+    (course-variations.md). Computed on read from stored games; no engine, no Lichess."""
+    course = await _own_course(db, user, course_id)
+    color, spine = course.color, course.spine_uci.split()
+    rows = await _accepted_rows(db, user.id, color)
+    repertoire = {r.position_key: r.move_uci for r in rows}
+    by_key = {r.position_key: r for r in rows}
+    parents = reachable(color, repertoire)
+    chains = []
+    for variation in _variations(course.id, color, rows):
+        keys, node = [], variation[-1].position_key
+        while node is not None:  # every row on the way, other courses' too
+            keys.append(node)
+            node = parents.get(node)
+        chains.append(keys[::-1])
+    board = chess.Board()
+    for uci in spine[:course.entry_ply]:
+        board.push_uci(uci)
+    entry_key = board.epd()
+    lines = course_variations.build_lines(color, repertoire, chains, course.entry_ply, spine)
+
+    games = []
+    for game_id, lichess_id, played_at, raw in (await db.execute(
+        select(AnalyzedGame.id, AnalyzedGame.lichess_game_id, AnalyzedGame.played_at,
+               AnalyzedGame.positions)
+        .where(AnalyzedGame.user_id == user.id, AnalyzedGame.user_color == color,
+               AnalyzedGame.positions.is_not(None))
+    )).all():
+        positions = json.loads(raw)
+        reached, deviation = course_variations.replay(positions, color, repertoire)
+        games.append(course_variations.GameResult(
+            game_id, lichess_id, played_at, reached, deviation, positions))
+    by_game = {g.game_id: g for g in games}
+    header, stats = course_variations.variation_stats(lines, games, entry_key)
+
+    def exit_out(e: course_variations.Exit | None) -> VariationExit | None:
+        if e is None:
+            return None
+        played, expected = _san_at(by_game[e.game_id].positions, e.ply, e.played_uci,
+                                   e.expected_uci)
+        row = by_key.get(e.position_key)
+        return VariationExit(
+            played_at=e.played_at, lichess_url=f"https://lichess.org/{e.lichess_id}#{e.ply}",
+            ply=e.ply, played_san=played, expected_san=expected,
+            before_learned=row is not None and e.played_at < row.created_at)
+
+    now = _now()
+    due_keys = {chain[-1].position_key: any(
+        c.last_reviewed_at is not None and c.due_at <= now for r in chain for c in r.cards)
+        for chain in _variations(course.id, color, rows)}
+    out = []
+    for v, st in zip(lines, stats, strict=True):
+        board = chess.Board()
+        sans = []
+        for uci in v.line:
+            move = chess.Move.from_uci(uci)
+            sans.append(board.san(move))
+            board.push(move)
+        out.append(VariationRow(
+            moves=sans, branch_ply=v.branch_ply,
+            opening=await course_service.opening_at(db, v.line),
+            due=due_keys.get(v.leaf_key, False), met=st.met, completed=st.completed,
+            exits=st.exits, last_exit=exit_out(st.last_exit)))
+    shown = await _course_out(db, request, user, course, repertoire, rows)
+    return CourseVariations(
+        games=header.games, early_exits=header.early_exits,
+        last_early_exit=exit_out(header.last_early_exit),
+        to_learn=max(0, shown.total - shown.done), variations=out)
 
 
 @router.get("/{course_id}/step", response_model=CourseStep)
@@ -641,6 +741,7 @@ async def go_deeper(
                             f"This course already goes up to move {cap}")
     course.depth = min(course.depth + 2, cap)
     course.finished_at = None
+    course.planned_variations, course.planned_complete = None, 0  # mapped again
     await db.commit()
     builder_prefetch.schedule_course_explanations(request.app, user.id, course.id)  # new moves
     repertoire = {
