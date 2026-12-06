@@ -362,7 +362,10 @@ async def sync_games(
         # Older games may still need their moves.
         job = AnalysisJob(state="done")
         jobs[user.id] = job
-        await _mark_synced(user.id)
+        # A first sync that found nothing doesn't count: the next one (perhaps
+        # with other time controls) looks as far back again.
+        if user.last_synced_at is not None:
+            await _mark_synced(user.id)
         _start_sync_task(job, user.id, user.lichess_username, [], _with_token(lichess, token),
                          http_request.app.state.tactics_jobs)
         return AnalysisStatusResponse(state="done", last_synced_at=now.isoformat())

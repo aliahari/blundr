@@ -206,10 +206,11 @@ function Looking({ sync, syncError, onRetry, picked, onPicked, onContinue }: Loo
     return () => { cancelled = true; clearInterval(timer); };
   }, []);
 
-  // "idle" with a skipped sync: nothing runs because it ran recently (a reload later on)
+  // "idle" once starting it was answered: nothing runs, because it ran recently (a reload
+  // later on) or the server restarted and lost the job
   const finished = status != null && !status.sync_running && (
     status.state === 'done' || status.state === 'error'
-    || (status.state === 'idle' && sync?.state === 'skipped'));
+    || (status.state === 'idle' && sync != null));
   const games = overview?.games_analyzed ?? 0;
   const tactics = (overview?.tactics_missed ?? 0) + (overview?.tactics_allowed ?? 0);
   const failed = syncError ?? (status?.state === 'error' ? status.error : null);

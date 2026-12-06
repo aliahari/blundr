@@ -452,7 +452,8 @@ Newest first. What a fresh session needs to know that the code and specs don't a
 - **2026-12-06 · Redesign 4/4: onboarding (PR pending).** Schema change (`users.onboarded_at`, set
   for every existing user as the column is added): back up the production DB before deploy.
   `/welcome` (`WelcomePage.tsx`), `POST /api/onboarding/done`. A first sync (`last_synced_at` NULL)
-  looks `FIRST_SYNC_DAYS` (365) back. The plan's early tactics job wasn't built: `run_analysis_job`
+  looks `FIRST_SYNC_DAYS` (365) back; one that
+  finds nothing leaves it NULL. The plan's early tactics job wasn't built: `run_analysis_job`
   already checks each new game as it finishes (don't run the backfill beside it, it would check
   in-flight games twice).
 

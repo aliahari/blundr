@@ -144,4 +144,13 @@ describe('WelcomePage', () => {
     await waitFor(() => expect(where()).toBe('/tactics'));
     expect(api.finishOnboarding).toHaveBeenCalledTimes(1);
   });
+
+  it('step 4 stops waiting when the server has lost the sync (a restart)', async () => {
+    vi.mocked(api.getAnalysisStatus).mockResolvedValue(status({ state: 'idle' }));
+    vi.mocked(api.getStatsOverview).mockResolvedValue(
+      { games_analyzed: 12, tactics_missed: 2, tactics_allowed: 1 } as StatsOverview);
+    renderWelcome();
+    await goTo(4);
+    expect(await screen.findByText('12 games · 3 tactics found')).toBeTruthy();
+  });
 });

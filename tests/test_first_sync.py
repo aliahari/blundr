@@ -98,3 +98,11 @@ async def test_each_game_is_checked_for_tactics_before_the_next_is_analysed(monk
     await analysis_service.run_analysis_job(job, user_id=987654, lichess_username="me",
                                             games=games)
     assert events == ["analyse fs0", "tactics", "analyse fs1", "tactics"]
+
+
+def test_a_first_sync_that_found_nothing_is_still_to_come():
+    """Nothing in the year (the wrong time controls picked, say): the next sync, after the
+    user changes them, must look a year back too, not be skipped or look a week back."""
+    h = make_user("firstsync_empty")
+    _synced_since(h)
+    assert _synced_since(h) == date.today() - timedelta(days=365)
