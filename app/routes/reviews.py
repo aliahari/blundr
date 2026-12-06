@@ -3,7 +3,7 @@ Spaced-repetition review routes: due queue, answering cards, queue stats.
 """
 import json
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time, timedelta
 
 import chess
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -213,18 +213,28 @@ async def _items_started_today(
         .select_from(first_review_per_card)
         .join(ReviewCard, ReviewCard.id == first_review_per_card.c.card_id)
         .outerjoin(RepertoireMove, RepertoireMove.id == ReviewCard.repertoire_move_id)
+        .outerjoin(Tactic, Tactic.id == ReviewCard.tactic_id)
         .where(*_served_filter(kinds),
-               or_(RepertoireMove.id.is_(None), RepertoireMove.source != "course"))
+               or_(RepertoireMove.id.is_(None), RepertoireMove.source != "course"),
+               # a taught tactic is counted by `taught_at`, not by its first answer
+               Tactic.taught_at.is_(None))
         .group_by(ReviewCard.kind, source_id)
         .subquery()
     )
     today = _utcnow_naive().date().isoformat()
-    count = await db.scalar(
-        select(func.count()).select_from(first_review_per_item).where(
-            func.date(first_review_per_item.c.first_at) == today
-        )
-    )
-    return count or 0
+    answered = {
+        (kind, sid) for kind, sid in (await db.execute(
+            select(first_review_per_item.c.kind, first_review_per_item.c.source_id)
+            .where(func.date(first_review_per_item.c.first_at) == today)
+        )).all()
+    }
+    if kinds is None or "tactic" in kinds:
+        # Tactics taught today: their teaching card was the item's start (teach-first.md)
+        answered |= {("tactic", tid) for tid in (await db.scalars(
+            select(Tactic.id).where(Tactic.user_id == user_id,
+                                    func.date(Tactic.taught_at) == today)
+        )).all()}
+    return len(answered)
 
 
 # How many winner steps a card's tactic has in its line (one find/spot card per step).
@@ -639,6 +649,35 @@ TACTIC_SPACING_CANDIDATES = 20
 def _close(tactic: Tactic, previous: Tactic | None) -> bool:
     """Whether `tactic` is from the same game moment as `previous` (none: never)."""
     return previous is not None and same_moment(moment(tactic), moment(previous))
+
+
+@router.post("/tactic/{tactic_id}/taught")
+async def mark_taught(
+    tactic_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The user read a tactic's teaching card (teach-first.md, T1): its never-seen cards are
+    introduced, first quiz tomorrow (no ReviewLog, no FSRS state), and `taught_at` marks the
+    item as started today. Idempotent."""
+    tactic = await db.get(Tactic, tactic_id)
+    if tactic is None or tactic.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Tactic not found")
+    now = _utcnow_naive()
+    tomorrow = datetime.combine(now.date() + timedelta(days=1), time.min)
+    if tactic.taught_at is None:
+        tactic.taught_at = now
+    cards = (await db.scalars(
+        select(ReviewCard).where(
+            ReviewCard.tactic_id == tactic.id, ReviewCard.last_reviewed_at.is_(None),
+            *_served_filter(["tactic"]),
+        )
+    )).all()
+    for card in cards:
+        card.last_reviewed_at = now
+        card.due_at = tomorrow
+    await db.commit()
+    return {"due_at": tomorrow.isoformat()}
 
 
 @router.get("/tactic", response_model=TacticPractice | None)
