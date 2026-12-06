@@ -46,3 +46,13 @@ describe('TacticsPractice spacing', () => {
     expect(get).toHaveBeenNthCalledWith(2, 0, 3);
   });
 });
+
+describe('TacticsPractice onRunDone', () => {
+  it('is called when the player moves on from an item', async () => {
+    vi.mocked(getTacticPractice).mockReset().mockResolvedValue(tactic(7));
+    const done = vi.fn();
+    render(<TacticsPractice onRunDone={done} />);
+    fireEvent.click(await screen.findByText('Next after 7'));
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+});

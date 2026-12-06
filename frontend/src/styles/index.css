@@ -2251,3 +2251,7 @@ a.link-button {
 @media (max-width: 600px) {
   .area-cards { grid-template-columns: 1fr; }
 }
+
+/* The training session (/train) */
+.train-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 1rem; }
+.train-bar h2 { margin-right: auto; }
