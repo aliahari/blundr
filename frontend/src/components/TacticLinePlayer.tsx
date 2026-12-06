@@ -98,6 +98,8 @@ export default function TacticLinePlayer({ practice: t, mode, onFinished, onNext
   const [phase, setPhase] = useState<Phase>('auto');
   const [fen, setFen] = useState(t.start_fen);
   const [played, setPlayed] = useState<string | null>(null); // the wrong move just tried
+  const [repeated, setRepeated] = useState(false); // ...and it was the game move (review, teach-first.md)
+  const [why, setWhy] = useState(false); // the explanation is open (review)
   const [note, setNote] = useState<string | null>(null); // another accepted move was played
   const [missed, setMissed] = useState(0); // asked moves answered wrong
   const [result, setResult] = useState<DrillResult | null>(null);
@@ -185,6 +187,12 @@ export default function TacticLinePlayer({ practice: t, mode, onFinished, onNext
       setMissed((n) => n + 1);
       if (mode === 'review' && move.card_id !== null) save(move.card_id, false);
     }
+    // Review: the move played in the game (find / avoid, first asked move) brings the
+    // explanation back; any other wrong move offers "Why?" (teach-first.md, T2)
+    const again = mode === 'review' && t.card_type !== 'spot' && uci === t.played_uci
+      && t.moves.findIndex((m) => isAsked(m, mode)) === index;
+    setRepeated(again);
+    if (again) setWhy(true);
     setPlayed(tried.san);
     setPhase('wrong');
     return false;
@@ -260,11 +268,25 @@ export default function TacticLinePlayer({ practice: t, mode, onFinished, onNext
 
             {phase === 'ask' && <p>{firstStep ? firstPrompt(t) : 'Keep going: your move.'}</p>}
 
+            {phase === 'wrong' && repeated && (
+              <>
+                <p className="attempt-wrong">That's the move you played in the game.</p>
+                <TacticExplanation practice={t} mistakeFirst />
+              </>
+            )}
             {phase === 'wrong' && (
               <p className="attempt-wrong">
-                {played ? `${played} isn't it. ` : ''}The move here is <span className="sym move-good">{move.san}</span>.
-                Play it to go on.
+                {repeated ? '' : played ? `${played} isn't it. ` : ''}The move here is{' '}
+                <span className="sym move-good">{move.san}</span>. Play it to go on.
               </p>
+            )}
+            {phase === 'wrong' && mode === 'review' && !repeated && (
+              <>
+                <p className="tactic-why">
+                  <button type="button" className="tactic-why-link" onClick={() => setWhy((w) => !w)}>Why?</button>
+                </p>
+                {why && <TacticExplanation practice={t} />}
+              </>
             )}
 
             {note && phase !== 'done' && <p className="intro-note">{note}</p>}
@@ -278,7 +300,16 @@ export default function TacticLinePlayer({ practice: t, mode, onFinished, onNext
                 <div className="theme-chips" aria-label="Themes">
                   {themes.map((label) => <span key={label} className="theme-chip">{label}</span>)}
                 </div>
-                <TacticExplanation practice={t} />
+                {mode === 'review' ? (
+                  <>
+                    {!why && (
+                      <p className="tactic-why">
+                        <button type="button" className="tactic-why-link" onClick={() => setWhy(true)}>Why?</button>
+                      </p>
+                    )}
+                    {why && <TacticExplanation practice={t} />}
+                  </>
+                ) : <TacticExplanation practice={t} />}
                 <p className="tactic-game">
                   <a href={`https://lichess.org/${t.lichess_game_id}`} target="_blank" rel="noopener noreferrer">
                     Your game vs {t.opponent} · {formatGameDate(t.played_at)} · move {t.move_number}
