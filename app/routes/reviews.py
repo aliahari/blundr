@@ -45,7 +45,11 @@ from ..services.masters_service import MastersBook, is_theory
 from ..services.repertoire_service import line_to, reachable
 from ..services.srs_service import apply_answer
 from ..services.tactic_payload import (
-    moment, same_moment, tactic_history, tactic_payload, teach_payload,
+    moment,
+    same_moment,
+    tactic_history,
+    tactic_payload,
+    teach_payload,
 )
 from ..services.theory_line import out_of_theory_at
 from .analysis import blunder_to_response
