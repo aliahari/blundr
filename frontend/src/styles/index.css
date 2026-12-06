@@ -1812,7 +1812,15 @@ body {
 .course-home h3 { margin: 0 0 0.25rem; }
 .course-home p { margin: 0 0 0.75rem; }
 .course-home-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
-.course-list-actions { display: flex; gap: 0.5rem; flex-shrink: 0; }
+.course-list-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.4rem; }
+.course-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
+.course-card { display: flex; align-items: flex-start; gap: 0.9rem; padding: 0.75rem; position: relative; }
+.mini-board { flex: none; pointer-events: none; }
+.course-card-body { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; flex: 1; }
+.course-card-knight { flex: none; align-self: flex-end; }
+@media (max-width: 599.98px) {
+  .course-card-knight { display: none; }
+}
 .count-badge {
   display: inline-block;
   min-width: 1.4em;

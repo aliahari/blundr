@@ -237,3 +237,17 @@ def test_create_course_race_resumes(monkeypatch):
     assert r.status_code == 200, r.text
     assert r.json()["id"] == first["id"]
     assert len(_course_rows(h)) == 1
+
+
+def test_course_out_has_entry_fen():
+    import chess
+
+    line = _line("Vienna Game")
+    h = _user_with_games("course_entry_fen", [])
+    r = client.post("/api/courses", json={"color": "white", "spine_uci": line.ucis}, headers=h)
+    assert r.status_code == 200, r.text
+    course = client.get("/api/courses", params={"color": "white"}, headers=h).json()[0]
+    board = chess.Board()
+    for uci in line.ucis[:3]:  # the Vienna's entry point is after 2.Nc3
+        board.push_uci(uci)
+    assert course["entry_fen"] == board.fen()
