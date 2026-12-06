@@ -5,6 +5,7 @@ import {
 import { getCourses } from '../services/api';
 import type { Color, CourseOut } from '../types';
 import ColourHome from '../components/repertoire/ColourHome';
+import CourseVariations from '../components/repertoire/CourseVariations';
 import CourseView from '../components/repertoire/CourseView';
 import OverviewView from '../components/repertoire/OverviewView';
 import OpeningPractice from '../components/OpeningPractice';
@@ -161,6 +162,19 @@ export function CourseLearnPage() {
       <h3 className="course-learn-head">Learn · {course.name}</h3>
       <CourseView key={course.id} course={course}
         onExit={() => navigate(`/openings/${color}`)} />
+    </section>
+  );
+}
+
+/** /openings/:color/courses/:courseId/variations — how each variation met your games. */
+export function CourseVariationsPage() {
+  const { color, course, error } = useCourse();
+  if (!course) return <CourseLoading color={color} error={error} />;
+  return (
+    <section className="course-variations">
+      <BackToColour color={color} />
+      <h3>Variations · {course.name}</h3>
+      <CourseVariations course={course} />
     </section>
   );
 }

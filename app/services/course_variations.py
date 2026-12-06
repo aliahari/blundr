@@ -181,8 +181,8 @@ def variation_stats(
     completed = the position after its last user move was, left = the user
     left the repertoire on a position of the variation from its branch point on.
     The header counts the games that reached the entry position, and the user
-    exits on the course's positions in games that met no variation (they belong
-    to no row).
+    exits on the course's positions, in those games, that met no variation (they
+    belong to no row).
     """
     keyed = [line_keys(v.line) for v in lines]
     stats = [VariationStats(v.leaf_key) for v in lines]
@@ -204,7 +204,8 @@ def variation_stats(
             if user_exit and game.deviation.position_key in on_line:
                 st.exits += 1
                 st.last_exit = _later(st.last_exit, _exit(game))
-        if user_exit and not met_any and game.deviation.position_key in course_keys:
+        if (user_exit and not met_any and entry_key in game.reached
+                and game.deviation.position_key in course_keys):
             header.early_exits += 1
             header.last_early_exit = _later(header.last_early_exit, _exit(game))
     return header, stats

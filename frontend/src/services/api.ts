@@ -8,6 +8,7 @@ import {
   Color,
   CourseConflict,
   CourseOut,
+  CourseVariations,
   CourseStep,
   CourseSummary,
   NamedLine,
@@ -536,6 +537,10 @@ export const reportDrillRun = async (id: number, line: string[], clean: boolean)
 /** A course page's counts: variations to review, new ones to learn, moves learned and mastered. */
 export const getCourseSummary = async (id: number): Promise<CourseSummary> =>
   authFetch<CourseSummary>(`/courses/${id}/summary`);
+
+/** How each learned variation of a course met the user's games, and the last exit. */
+export const getCourseVariations = async (id: number): Promise<CourseVariations> =>
+  authFetch<CourseVariations>(`/courses/${id}/variations`);
 
 /** Delete a course with the moves it taught and their review history. */
 export const deleteCourse = async (id: number): Promise<void> =>

@@ -113,10 +113,17 @@ def test_user_exit_recorded_with_latest():
 
 
 def test_exit_before_split_goes_to_header():
-    game = _game(1, ["e4", "e5", "Bc4"])  # leaves at move 2, before the reply that splits
-    header, (a, b) = variation_stats(_lines(), [game], K("e4", "e5", "Nf3"))
+    # Entered after 1.e4: the user leaves at move 2, between the entry and the reply that splits
+    game = _game(1, ["e4", "e5", "Bc4"])
+    header, (a, b) = variation_stats(_lines(entry_ply=1), [game], K("e4"))
     assert header.early_exits == 1 and header.last_early_exit.game_id == 1
     assert a.exits == b.exits == 0
+
+
+def test_exit_before_the_course_is_not_this_courses():
+    game = _game(1, ["d4", "d5"])  # never reached the course's entry
+    header, _ = variation_stats(_lines(), [game], K("e4", "e5", "Nf3"))
+    assert header.games == 0 and header.early_exits == 0
 
 
 def test_opponent_exit_not_counted():

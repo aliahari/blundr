@@ -304,6 +304,7 @@ export default function CourseView({ course, onExit, exitLabel }: {
   const drill = step ? step.drill : course.drill;
   const done = step?.done ?? course.done;
   const total = step?.total ?? course.total;
+  const complete = step?.complete ?? course.complete;
   // This variation's moves: a replay's length is known; a first pass is expected
   // to reach your move at the course's depth, and is full once it ends
   const variationEnded = step?.kind === 'end';
@@ -390,8 +391,10 @@ export default function CourseView({ course, onExit, exitLabel }: {
         )}
         {total > 0 && (
           <div className="course-progress">
-            <span className="progress-label" title="Counts can grow as the course is played">
-              Variation {Math.min(done + 1, total)} of {total} <span className="muted">so far</span>
+            <span className="progress-label"
+              title={complete ? undefined : 'Still mapping the course: the count can grow'}>
+              Variation {Math.min(done + 1, total)} of {total}
+              {!complete && <> <span className="muted">so far</span></>}
             </span>
             <div className="progress-bar">
               <div className="progress-fill" style={{ width: `${Math.round((done / total) * 100)}%` }} />

@@ -393,8 +393,39 @@ export interface CourseOut {
   done: number;
   total: number;
   finished: boolean;
+  complete: boolean; // `total` is the whole course (else it can still grow: "so far")
   drill: Drill | null; // a resumed course opens in its drill
   due: number; // variations with a move due for review
+}
+
+// --- Course variations (specs/features/02-openings/course-variations.md) ---
+
+export interface VariationExit {
+  played_at: string;
+  lichess_url: string;
+  ply: number; // 1-based ply of the move the user left on
+  played_san: string;
+  expected_san: string;
+  before_learned: boolean; // the game was played before that course move was learned
+}
+
+export interface VariationRow {
+  moves: string[]; // SAN from the start
+  branch_ply: number; // the plies before this are shared with other variations
+  opening: OpeningLabel | null;
+  due: boolean;
+  met: number;
+  completed: number;
+  exits: number;
+  last_exit: VariationExit | null;
+}
+
+export interface CourseVariations {
+  games: number;
+  early_exits: number;
+  last_early_exit: VariationExit | null;
+  to_learn: number;
+  variations: VariationRow[];
 }
 
 /** A course page's counts (specs/features/app-structure/course-openings.md). */
@@ -428,6 +459,7 @@ export interface CourseStep {
   done: number;
   total: number;
   finished: boolean;
+  complete: boolean; // `total` is the whole course (else "so far")
   drill: Drill | null; // while a variation is being replayed
   opening: OpeningLabel | null; // the deepest named opening reached by `fen`
   also_good: string[]; // "yours": sound alternatives, not wrong (UCI)
