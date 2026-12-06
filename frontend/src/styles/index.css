@@ -2006,6 +2006,14 @@ body {
 .tactic-ai dd { margin: 0 0 0.5rem; }
 .tactic-game { font-size: 0.85rem; }
 
+/* The pointing knight beside explanations and tips */
+.coach-knight { float: left; margin: 0 0.6rem 0.25rem 0; }
+.explanation:has(> .coach-knight) { display: flow-root; }
+.explanation:has(> .coach-knight) > * + * { margin-top: 0.5rem; }
+@media (max-width: 599.98px) {
+  .coach-knight { display: none; }
+}
+
 /* Teaching card (teach-first.md) */
 .teach-heading { margin: 0 0 0.4rem; font-size: 1.1rem; }
 .teach-moves { margin: 0 0 0.4rem; }
