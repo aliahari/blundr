@@ -449,6 +449,12 @@ of a week-long session's usage was re-reading its own history). So:
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
 
+- **2026-12-06 · Redesign 2/4: the knight and the landing page (PR pending).** No schema change.
+  `components/mascot/Knight.tsx` (`pose`, `size`; greens are the `--mascot-*` tokens, the same in
+  both themes); `thinking`, `celebrating` and `asleep` are for Parts 3–4. The pointing knight is
+  `CoachKnight` in `ExplanationPanel.tsx` (also on course / review explanations). Course cards use
+  `MiniBoard` and the new `CourseOut.entry_fen`. Signed out there is no top bar.
+
 - **2026-12-06 · Redesign 1/4: Material theme, light and dark (PR pending).** No schema change.
   Theme tokens, `blundr.theme`, the no-hex test, knight logo and area icons (see Theme above).
   `@material/material-color-utilities` is pinned to 0.3.0 (0.4.0 can't be imported by Node).

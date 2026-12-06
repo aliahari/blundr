@@ -109,41 +109,44 @@ function App() {
   return (
     <div className="min-h-screen">
       {/* Top nav */}
-      <header className="topnav">
-        <div className="topnav-brand">
-          <h1><Logo wordmark /></h1>
-        </div>
+      {/* Signed out, the landing page has its own logo */}
+      {(!sessionChecked || user) && (
+        <header className="topnav">
+          <div className="topnav-brand">
+            <h1><Logo wordmark /></h1>
+          </div>
 
-        {user && (
-          <>
-            <nav className="topnav-tabs" aria-label="Sections">
-              {SECTIONS.map((s) => (
-                <NavLink key={s.to} to={s.to} end={s.end} className={tabClass}>
-                  <s.Icon size={18} />{s.label}
+          {user && (
+            <>
+              <nav className="topnav-tabs" aria-label="Sections">
+                {SECTIONS.map((s) => (
+                  <NavLink key={s.to} to={s.to} end={s.end} className={tabClass}>
+                    <s.Icon size={18} />{s.label}
+                  </NavLink>
+                ))}
+              </nav>
+
+              <div className="topnav-user">
+                <NavLink
+                  to="/settings"
+                  className={({ isActive }) => `topnav-profile ${isActive ? 'topnav-profile-active' : ''}`}
+                  title="Settings"
+                >
+                  <span className="avatar">
+                    {user.avatar_url
+                      ? <img src={user.avatar_url} alt="" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+                      : <span>{displayName.slice(0, 1).toUpperCase()}</span>}
+                  </span>
+                  <span className="topnav-name">{displayName}</span>
                 </NavLink>
-              ))}
-            </nav>
-
-            <div className="topnav-user">
-              <NavLink
-                to="/settings"
-                className={({ isActive }) => `topnav-profile ${isActive ? 'topnav-profile-active' : ''}`}
-                title="Settings"
-              >
-                <span className="avatar">
-                  {user.avatar_url
-                    ? <img src={user.avatar_url} alt="" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-                    : <span>{displayName.slice(0, 1).toUpperCase()}</span>}
-                </span>
-                <span className="topnav-name">{displayName}</span>
-              </NavLink>
-              <button type="button" className="logout-link" onClick={handleLogout}>
-                <IconLogout size={20} /> Log out
-              </button>
-            </div>
-          </>
-        )}
-      </header>
+                <button type="button" className="logout-link" onClick={handleLogout}>
+                  <IconLogout size={20} /> Log out
+                </button>
+              </div>
+            </>
+          )}
+        </header>
+      )}
 
       {user && !user.lichess_connected && (
         <div className="reconnect-banner" role="status">

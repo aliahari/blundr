@@ -16,10 +16,10 @@ const line = { fill: 'none', strokeLinecap: 'round' as const, strokeLinejoin: 'r
 
 /** The leg from the chest to the hoof; `at` is where the hoof ends up. */
 const LEGS: Record<KnightPose, { d: string; at: [number, number] }> = {
-  waving: { d: 'M52 94 Q18 92 15 56', at: [15, 54] },
+  waving: { d: 'M52 94 Q14 98 9 60', at: [10, 56] },
   thinking: { d: 'M56 98 Q32 100 37 84', at: [38, 82] },
   pointing: { d: 'M66 92 Q86 96 106 82', at: [108, 80] },
-  celebrating: { d: 'M52 94 Q16 90 14 44', at: [14, 42] },
+  celebrating: { d: 'M52 94 Q12 96 9 48', at: [10, 44] },
   asleep: { d: 'M56 96 Q46 104 36 102', at: [35, 102] },
 };
 
@@ -49,7 +49,7 @@ function Extras({ pose }: { pose: KnightPose }) {
   const letter = { fill: AROUND, fontWeight: 800, fontFamily: 'var(--font-ui)' };
   switch (pose) {
     case 'waving':
-      return <path d="M6 44 Q3 52 5 60 M13 36 Q17 34 22 36 M26 44 Q30 49 30 55" stroke={AROUND} strokeWidth="2.5" {...line} />;
+      return <path d="M4 43 Q10 39 17 43 M2 35 Q11 28 21 35" stroke={AROUND} strokeWidth="2.5" {...line} />;
     case 'thinking':
       return (
         <>
