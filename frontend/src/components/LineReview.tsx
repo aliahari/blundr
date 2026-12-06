@@ -7,6 +7,7 @@ import ExplanationPanel, { ExplanationParts } from './ExplanationPanel';
 import AnalyseButton from './AnalyseButton';
 import { useClickToMove } from '../utils/clickToMove';
 import { promotionFor } from '../utils/promotion';
+import { BOARD_DARK, BOARD_LIGHT, RIGHT_ARROW } from '../utils/boardColors';
 
 /**
  * Review for opening cards and punish cards (Phase 2). Both are "replay
@@ -29,8 +30,6 @@ const LINE_KINDS = ['opening', 'deviation'];
 
 
 const REPLAY_MS = 350;
-const BOARD_LIGHT = '#e9dcc3';
-const BOARD_DARK = '#8b6b4a';
 
 interface View {
   color: 'white' | 'black';
@@ -292,7 +291,7 @@ function LineReview({ isOwner = false, kinds = LINE_KINDS }: { isOwner?: boolean
 
   const answerArrow: Array<[any, any, string]> =
     phase === 'learn' || phase === 'wrong' || phase === 'right'
-      ? [[view.answerUci.slice(0, 2), view.answerUci.slice(2, 4), '#5cb87a']]
+      ? [[view.answerUci.slice(0, 2), view.answerUci.slice(2, 4), RIGHT_ARROW]]
       : [];
   const ownColor = view.color === 'white' ? 'w' : 'b';
   const remaining = queue.length;

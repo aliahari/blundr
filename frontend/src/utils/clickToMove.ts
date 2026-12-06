@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { CSSProperties } from 'react';
 import { Chess } from 'chess.js';
+import { SELECTED_SQUARE, TARGET_MARK } from './boardColors';
 
 /**
  * Click-to-move for every board: the first click selects one of your pieces
@@ -32,9 +33,9 @@ export interface ClickToMoveOptions {
   squareStyles?: Record<string, CSSProperties>;
 }
 
-const SELECTED: CSSProperties = { background: 'rgba(212, 163, 74, 0.55)' };
-const TARGET: CSSProperties = { background: 'radial-gradient(circle, rgba(212, 163, 74, 0.5) 23%, transparent 25%)' };
-const CAPTURE: CSSProperties = { background: 'radial-gradient(circle, transparent 58%, rgba(212, 163, 74, 0.5) 60%)' };
+const SELECTED: CSSProperties = { background: SELECTED_SQUARE };
+const TARGET: CSSProperties = { background: `radial-gradient(circle, ${TARGET_MARK} 23%, transparent 25%)` };
+const CAPTURE: CSSProperties = { background: `radial-gradient(circle, transparent 58%, ${TARGET_MARK} 60%)` };
 
 /** "wP"-style code of the user's own piece on `square`, else null. */
 function ownPiece(fen: string, square: string, side: 'white' | 'black'): string | null {

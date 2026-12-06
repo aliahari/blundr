@@ -11,6 +11,7 @@ import ComboChart from '../components/ComboChart';
 import Rings from '../components/Rings';
 import TacticRateChart, { RATE_WEEKS } from '../components/TacticRateChart';
 import { IconRefresh } from '../components/icons';
+import { useChartColors } from '../utils/themeColors';
 
 interface HomePageProps {
   hasLichessAccount: boolean;
@@ -52,6 +53,7 @@ const busy = (s: AnalysisStatus) =>
   s.state === 'running' || !!s.sync_running || !!s.tactics_running;
 
 function HomePage({ hasLichessAccount }: HomePageProps) {
+  const chart = useChartColors();
   const [overview, setOverview] = useState<StatsOverview | null>(null);
   const [due, setDue] = useState<{ openings: number; tactics: number } | null>(null);
   const [timeline, setTimeline] = useState<TimelinePoint[]>([]);
@@ -214,7 +216,7 @@ function HomePage({ hasLichessAccount }: HomePageProps) {
 
       {!hasLichessAccount && (
         <div className="status-message">
-          <div className="icon">♟️</div>
+          <div className="icon">{'\u265F\uFE0E'}</div>
           <p>Connect your Lichess account to start syncing games.</p>
           <Link className="btn btn-primary" to="/settings">Open Settings</Link>
         </div>
@@ -269,8 +271,8 @@ function HomePage({ hasLichessAccount }: HomePageProps) {
           }))}
           barLabel="Games analyzed"
           lineLabel="Tactical mistakes per game"
-          barColor="#d4a34a"
-          lineColor="#d96b52"
+          barColor={chart.muted}
+          lineColor={chart.red}
         />
         <ComboChart
           title="Reviews & mastery"
@@ -281,8 +283,8 @@ function HomePage({ hasLichessAccount }: HomePageProps) {
           }))}
           barLabel="Reviews"
           lineLabel="Mastered"
-          barColor="#4aa893"
-          lineColor="#6f9bd6"
+          barColor={chart.green}
+          lineColor={chart.blue}
           lineMax={100}
           lineSuffix="%"
         />
@@ -300,8 +302,8 @@ function HomePage({ hasLichessAccount }: HomePageProps) {
             lineLabel="% where you left it"
             lineMax={100}
             lineSuffix="%"
-            barColor="#8a7f6f"
-            lineColor="#c9a227"
+            barColor={chart.muted}
+            lineColor={chart.amber}
             labelEvery={3}
           />
         ) : (

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import type { RatePhase, TacticRatePoint } from '../types';
 import ComboChart from './ComboChart';
+import { useChartColors } from '../utils/themeColors';
 
 // Tactical-mistake rate chart (Phase 1 R4.4, app-structure W2). A rate from a handful of games is
 // noise, so the line only appears once there are RATE_MIN_WEEKS weeks with
@@ -30,6 +31,7 @@ interface TacticRateChartProps {
  * Data fetching stays with the page.
  */
 export default function TacticRateChart({ points, phase, onPhaseChange, titleLink }: TacticRateChartProps) {
+  const chart = useChartColors();
   // The game count per week is the same whatever the phase filter, so
   // "enough data" doesn't flicker when switching phases.
   const solidWeeks = points.filter(p => p.games >= RATE_MIN_GAMES).length;
@@ -62,8 +64,8 @@ export default function TacticRateChart({ points, phase, onPhaseChange, titleLin
       points={points.map(p => ({ date: p.week, bar: p.games, line: p.rate }))}
       barLabel="Games"
       lineLabel="Tactics missed or allowed per 100 of your moves"
-      barColor="#8a7f6f"
-      lineColor="#d96b52"
+      barColor={chart.muted}
+      lineColor={chart.red}
       labelEvery={3}
       actions={
         <div className="chart-actions">

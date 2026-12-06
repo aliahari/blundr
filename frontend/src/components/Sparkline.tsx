@@ -13,7 +13,7 @@ interface SparklineProps {
  * (aria-hidden): the numbers are elsewhere. Renders nothing when every value is null.
  */
 export default function Sparkline({
-  values, max, color = '#d96b52', width = 80, height = 20,
+  values, max, color = 'var(--chart-2)', width = 80, height = 20,
 }: SparklineProps) {
   const known = values.filter((v): v is number => v !== null);
   if (known.length === 0) return null;

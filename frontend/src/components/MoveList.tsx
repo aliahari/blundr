@@ -1,4 +1,5 @@
 import { Fragment } from 'react';
+import { ALSO_GOOD_SQUARE_COLOR } from '../utils/boardColors';
 
 /**
  * The moves played so far under a board, numbered, with an "Out of theory"
@@ -16,7 +17,7 @@ export function OutOfTheoryTag() {
 }
 
 /** The blue square highlight of an also-good move (C2): neutral, not wrong. */
-export const ALSO_GOOD_SQUARE = { backgroundColor: 'rgba(90, 150, 230, 0.55)' };
+export const ALSO_GOOD_SQUARE = { backgroundColor: ALSO_GOOD_SQUARE_COLOR };
 
 export default function MoveList({ sans, outOfTheoryAt }: { sans: string[]; outOfTheoryAt: number | null }) {
   if (!sans.length) return <p className="line-moves">Starting position</p>;

@@ -11,6 +11,7 @@ import { IconArrowRight } from './icons';
 import { formatGameDate } from './TacticLinePlayer';
 import { useClickToMove } from '../utils/clickToMove';
 import { promotionFor } from '../utils/promotion';
+import { BOARD_DARK, BOARD_LIGHT, RIGHT_SQUARE, WRONG_SQUARE } from '../utils/boardColors';
 
 /**
  * A missed endgame played out against the server (specs/features/04-endgames D9, D10).
@@ -26,10 +27,6 @@ interface Props {
   onNext: () => void;
 }
 
-const BOARD_LIGHT = '#e9dcc3';
-const BOARD_DARK = '#8b6b4a';
-const RED = 'rgba(214, 79, 79, 0.55)';
-const GREEN = 'rgba(92, 184, 122, 0.6)';
 
 // play: your move; wait: a move is being judged (board locked); done: the run is over
 type Phase = 'play' | 'wait' | 'done';
@@ -158,7 +155,7 @@ export default function EndgamePlayer({ practice: p, onNext }: Props) {
   const squareStyles: Record<string, CSSProperties> = {};
   const arrows: Array<[any, any, string]> = [];
   if (slip && slipFen) {
-    for (const [uci, colour] of [[slip.played_uci, RED], [slip.better_uci, GREEN]] as const) {
+    for (const [uci, colour] of [[slip.played_uci, WRONG_SQUARE], [slip.better_uci, RIGHT_SQUARE]] as const) {
       if (!uci) continue;
       squareStyles[uci.slice(0, 2)] = { background: colour };
       squareStyles[uci.slice(2, 4)] = { background: colour };

@@ -16,15 +16,15 @@ interface Props {
 type Kind = 'repertoire' | 'theory' | 'opponent_left' | 'you_left';
 
 const STROKE: Record<Kind, string> = {
-  repertoire: 'var(--success)',
-  theory: 'var(--primary)',
-  opponent_left: 'var(--error)',
-  you_left: 'var(--warning)',
+  repertoire: 'var(--md-sys-color-success)',
+  theory: 'var(--md-sys-color-primary)',
+  opponent_left: 'var(--md-sys-color-error)',
+  you_left: 'var(--md-sys-color-warning)',
 };
 
 const MARK_LABEL: Record<string, { text: string; color: string }> = {
-  you_left_theory: { text: 'you left theory', color: 'var(--warning)' },
-  gap: { text: '+ prepare this', color: 'var(--primary)' },
+  you_left_theory: { text: 'you left theory', color: 'var(--md-sys-color-warning)' },
+  gap: { text: '+ prepare this', color: 'var(--md-sys-color-primary)' },
 };
 const EMPTY = new Set<string>();
 
@@ -207,7 +207,7 @@ export default function RepertoireGraph({
                   <rect x={pos.x} y={pos.y - PILL_HEIGHT / 2} width={PILL_WIDTH} height={PILL_HEIGHT}
                     rx={PILL_HEIGHT / 2}
                     className={edge?.repertoire || !edge ? 'repgraph-pill repertoire' : 'repgraph-pill'}
-                    stroke={selected ? 'var(--text)' : STROKE[kind]}
+                    stroke={selected ? 'var(--md-sys-color-on-surface)' : STROKE[kind]}
                     strokeWidth={selected ? 2.4 : 1.4}
                     strokeDasharray={isGap ? '4 3' : undefined} />
                   <text x={pos.x + 9} y={pos.y + 4} className="repgraph-san">{label}</text>
