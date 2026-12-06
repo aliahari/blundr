@@ -44,7 +44,9 @@ from ..services.explanation_service import preferred_explanation
 from ..services.masters_service import MastersBook, is_theory
 from ..services.repertoire_service import line_to, reachable
 from ..services.srs_service import apply_answer
-from ..services.tactic_payload import moment, same_moment, tactic_history, tactic_payload
+from ..services.tactic_payload import (
+    moment, same_moment, tactic_history, tactic_payload, teach_payload,
+)
 from ..services.theory_line import out_of_theory_at
 from .analysis import blunder_to_response
 from .deps import get_current_user
@@ -671,6 +673,8 @@ async def next_tactic(
         tactic, card_type = pick.tactic, pick.card_type
         try:
             payload = await _tactic_practice(db, tactic, card_type)
+            if await _is_fresh(db, tactic.id):
+                payload.teach = teach_payload(tactic)
         except (ValueError, AssertionError, KeyError) as exc:
             logger.warning(f"Tactic {tactic.id} can't be replayed, skipped: {exc!r}")
             bad = bad | {tactic.id}
@@ -706,6 +710,18 @@ async def next_endgame(
         opponent=game.black_name if game.user_color == "white" else game.white_name,
         due_count=len({c.endgame_id for c in due}),
     )
+
+
+async def _is_fresh(db: AsyncSession, tactic_id: int) -> bool:
+    """Whether no served card of the tactic was ever reviewed or introduced (teach-first.md, T1):
+    the item is new, so it is taught before it is quizzed."""
+    seen = await db.scalar(
+        select(ReviewCard.id).where(
+            ReviewCard.tactic_id == tactic_id, ReviewCard.last_reviewed_at.is_not(None),
+            *_served_filter(["tactic"]),
+        ).limit(1)
+    )
+    return seen is None
 
 
 async def _tactic_practice(db: AsyncSession, tactic: Tactic, card_type: str) -> TacticPractice:

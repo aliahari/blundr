@@ -16,6 +16,8 @@ from ..models.schemas import (
     TacticHistoryDay,
     TacticMove,
     TacticPractice,
+    TacticTeach,
+    TacticTeachMove,
 )
 from .progress_service import local_date
 
@@ -89,6 +91,26 @@ def tactic_moves(
     return start, out
 
 
+def teach_payload(tactic: Tactic) -> TacticTeach:
+    """The teaching card of a tactic (teach-first.md, T1): missed -> the winning line from the
+    position the user faced; allowed -> the game move, then the opponent's winning line.
+    Raises ValueError (like `tactic_moves`) when a stored move isn't legal."""
+    board = chess.Board(tactic.fen_before)
+    push_legal(board.copy(), tactic.best_uci)
+    line: list[TacticTeachMove] = []
+    if tactic.outcome == "allowed":
+        line.append(TacticTeachMove(uci=tactic.played_uci, san=tactic.played_san))
+        push_legal(board, tactic.played_uci)
+    for ply in json.loads(tactic.line).get("plies", []):
+        push_legal(board, ply["uci"])
+        line.append(TacticTeachMove(uci=ply["uci"], san=ply["san"]))
+    return TacticTeach(
+        outcome=tactic.outcome, fen=tactic.fen_before, played_uci=tactic.played_uci,
+        played_san=tactic.played_san, better_uci=tactic.best_uci, better_san=tactic.best_san,
+        line=line,
+    )
+
+
 async def tactic_history(db: AsyncSession, user: User, tactic_id: int) -> TacticHistory:
     """The user's answers so far on any card of this tactic (any card type, any step), for
     the review board (specs/features/03-tactics/progress-stats.md D4)."""
@@ -139,6 +161,7 @@ async def tactic_payload(
         tactic_id=tactic.id, card_type=card_type, trainee_color=trainee,
         start_fen=start.fen(), moves=moves, themes=json.loads(tactic.themes),
         explanation=tactic.explanation, played_san=tactic.played_san,
+        played_uci=tactic.played_uci,
         lichess_game_id=game.lichess_game_id,
         move_number=(tactic.ply + 1) // 2,
         opponent=game.black_name if user_color == "white" else game.white_name,

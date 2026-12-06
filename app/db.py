@@ -158,6 +158,7 @@ async def create_tables() -> None:
             ("ai_model", "VARCHAR(50)"),
             ("ai_version", "INTEGER"),
             ("ai_detector_version", "INTEGER"),
+            ("taught_at", "DATETIME"),  # teach-first.md
         ])
         # Daily rings (specs/features/app-structure/daily-rings.md)
         await _add_missing_columns(conn, "users", [

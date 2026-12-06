@@ -517,3 +517,42 @@ def test_ai_explanation_hidden_when_the_detector_moved_or_a_part_is_missing():
     assert _tactic_review(h)["ai_explanation"] is None
     _explain(tid, "Best.", None)
     assert _tactic_review(h)["ai_explanation"] is None
+
+
+# --- teach first (specs/features/03-tactics/teach-first.md) ------------------------------
+
+
+def test_a_fresh_missed_tactic_is_served_with_teach():
+    h, uid = _user("teach_missed")
+    tid = _tactic(uid, _game(uid, "teachm1"), "missed", line=FIND_LINE)
+    _card(uid, tid, "find", 0)
+    _card(uid, tid, "find", 1)
+    body = _tactic_review(h)
+    teach = body["teach"]
+    assert teach["outcome"] == "missed"
+    assert teach["fen"] == FEN
+    assert (teach["played_uci"], teach["played_san"]) == ("e2e3", "e3")
+    assert (teach["better_uci"], teach["better_san"]) == ("b5c7", "Nc7+")
+    assert [m["san"] for m in teach["line"]] == ["Nc7+", "Kd8", "Nxa8"]
+    assert body["played_uci"] == "e2e3"
+
+
+def test_an_allowed_teach_line_starts_with_the_game_move():
+    h, uid = _user("teach_allowed")
+    tid = _tactic(uid, _game(uid, "teacha1"), "allowed", line=SPOT_LINE, avoid_moves=["b5c7"])
+    _card(uid, tid, "avoid", 0)
+    _card(uid, tid, "spot", 0)
+    body = _tactic_review(h)
+    assert body["teach"]["outcome"] == "allowed"
+    assert [m["uci"] for m in body["teach"]["line"]] == ["e2e3", "h4f2", "e1f2"]
+    assert body["teach"]["better_uci"] == "b5c7"
+
+
+def test_an_answered_tactic_has_no_teach():
+    h, uid = _user("teach_answered")
+    tid = _tactic(uid, _game(uid, "teachn1"), "missed", line=FIND_LINE)
+    _card(uid, tid, "find", 0, due=FUTURE, reviewed=True)
+    _card(uid, tid, "find", 1)
+    body = _tactic_review(h)
+    assert body["teach"] is None
+    assert body["played_uci"] == "e2e3"
