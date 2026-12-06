@@ -323,7 +323,7 @@ function ColourPick({ color, refresh, course, onPicked }: ColourPickProps) {
           {suggested.length > 0 && (
             <>
               <p className="colour-home-note">Suggested from your games</p>
-              <ul>{suggested.slice(0, 3).map((s) => choice(s.line, s.family, `${s.games} games`))}</ul>
+              <ul>{suggested.slice(0, 3).map((s) => choice(s.line, s.family, `${s.games} game${s.games === 1 ? '' : 's'}`))}</ul>
             </>
           )}
           <input className="input" type="search" aria-label={`Search openings as ${capital(color)}`}

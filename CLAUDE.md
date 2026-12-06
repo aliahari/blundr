@@ -449,6 +449,13 @@ of a week-long session's usage was re-reading its own history). So:
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
 
+- **2026-12-06 · Redesign 4/4: onboarding (PR pending).** Schema change (`users.onboarded_at`, set
+  for every existing user as the column is added): back up the production DB before deploy.
+  `/welcome` (`WelcomePage.tsx`), `POST /api/onboarding/done`. A first sync (`last_synced_at` NULL)
+  looks `FIRST_SYNC_DAYS` (365) back. The plan's early tactics job wasn't built: `run_analysis_job`
+  already checks each new game as it finishes (don't run the backfill beside it, it would check
+  in-flight games twice).
+
 - **2026-12-06 · Redesign 3/4: Home and today's training (PR pending).** No schema change.
   `GET /training/plan` (`done/goal/due/todo` per ring area, in ring units) drives Home's Next up and
   area cards and `/train` (openings → tactics → endgames, `utils/trainSession.ts`). The players call

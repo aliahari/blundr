@@ -179,6 +179,13 @@ from what's new, and the rings fill and close at the player's goals.
 
 ---
 
+## Redesign (2026-12-06) *(shipped: 4 PRs)*
+
+A Material look in light and dark with a knight mascot, a Home that starts today's training, and
+onboarding for a new user. [design.md](features/redesign/design.md).
+
+---
+
 ## Phase 4 — Endgames
 
 **Spec:** [features/04-endgames](features/04-endgames/requirements.md)

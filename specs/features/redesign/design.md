@@ -222,6 +222,10 @@ the Stockfish processes a user's first sync uses at no more than today's (`ANALY
 plus the tactics job's one), e.g. by giving one analysis worker's slot to the early tactics check.
 The 2 minutes is a target checked by hand on a fresh local account, not an automated test.
 
+*As built (2026-12-06):* no early start was needed. The analysis already checks each new game for
+tactics as it finishes, newest first; a first tactic appeared 22 s into a 100-game first sync. A
+second tactics job beside it would have checked in-flight games twice.
+
 **First import size.** `sync_days_back` defaults to 7, which can mean very few games for a new
 user. The onboarding's first sync imports the newest games up to `DEFAULT_MAX_GAMES` (100)
 regardless of days back (builder's call how; the setting itself stays for later syncs).
