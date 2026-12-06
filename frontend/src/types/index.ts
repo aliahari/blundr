@@ -459,12 +459,25 @@ export interface TacticPractice {
   themes: string[]; // shown after solving
   explanation: string;
   played_san: string; // the user's move in the game
+  played_uci: string;
   lichess_game_id: string;
   move_number: number; // full-move number of the user's move in the game
   opponent: string;
   played_at: string; // naive UTC
   history?: TacticHistory | null; // review queue only; null in Woodpecker
   ai_explanation?: TacticAiExplanation | null; // Claude's, shown after solving; null until written
+  teach?: TacticTeach | null; // review queue: a never-answered tactic is taught first
+}
+
+/** The teaching card of a never-answered tactic (teach-first.md, T1). */
+export interface TacticTeach {
+  outcome: 'missed' | 'allowed';
+  fen: string; // before the user's game move, user to move
+  played_uci: string;
+  played_san: string;
+  better_uci: string;
+  better_san: string;
+  line: { uci: string; san: string }[]; // to step through from `fen`
 }
 
 /** Claude's explanation of a tactic, in two parts (tactics-polish.md, E). */

@@ -351,6 +351,10 @@ export const getTacticPractice = async (
   return authFetch<TacticPractice | null>(`/reviews/tactic${query ? `?${query}` : ''}`);
 };
 
+/** The user read a tactic's teaching card: its cards are introduced, first quiz tomorrow. */
+export const markTaught = async (tacticId: number): Promise<{ due_at: string }> =>
+  authFetch<{ due_at: string }>(`/reviews/tactic/${tacticId}/taught`, { method: 'POST' });
+
 // --- Woodpecker drills (specs/features/03-tactics/woodpecker.md) ---
 
 export const getWoodpeckerSources = async (): Promise<WoodpeckerSources> =>
