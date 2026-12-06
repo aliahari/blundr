@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getSettings, updateSettings } from '../services/api';
 import { SettingsInfo } from '../types';
+import { getThemePref, setThemePref, ThemePref } from '../utils/theme';
 import { IconSave, IconBullet, IconBlitz, IconRapid, IconClassical, IconCorrespondence, IconSpinner } from './icons';
 
 interface SettingsViewProps {
@@ -23,6 +24,12 @@ const LOOKBACK_OPTIONS = [
   { days: 90, label: '3 months' },
 ];
 
+const THEME_OPTIONS: { id: ThemePref; label: string }[] = [
+  { id: 'system', label: 'System' },
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
+];
+
 // A daily goal is 1–100 (the server checks the same range)
 const clampGoal = (value: string): number => Math.max(1, Math.min(100, Number(value) || 1));
 
@@ -43,6 +50,8 @@ function SettingsView({ onSaved }: SettingsViewProps) {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Saved in this browser, applied at once: no part of the form's Save
+  const [theme, setTheme] = useState<ThemePref>(getThemePref);
 
   useEffect(() => {
     getSettings()
@@ -101,8 +110,26 @@ function SettingsView({ onSaved }: SettingsViewProps) {
 
   return (
     <div className="form-card settings-card">
+      <h2 className="form-title">Appearance</h2>
+      <div className="form-group">
+        <span className="button-group-label" id="set-theme">Theme</span>
+        <div className="segmented" role="group" aria-labelledby="set-theme">
+          {THEME_OPTIONS.map(o => (
+            <button
+              key={o.id}
+              type="button"
+              className="segmented-option"
+              aria-pressed={theme === o.id}
+              onClick={() => { setThemePref(o.id); setTheme(o.id); }}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <form onSubmit={handleSave}>
-        <h2 className="form-title">Profile</h2>
+        <h2 className="form-title settings-section">Profile</h2>
 
         <div className="settings-profile-row">
           <div className="avatar avatar-lg">
