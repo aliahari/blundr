@@ -11,9 +11,14 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import get_db
-from ..models.db_models import TrainingRun, User, utcnow
-from ..models.schemas import RING_AREAS, RingOut, TrainingRunRequest
+from ..models.db_models import OpeningCourse, TrainingRun, User, utcnow
+from ..models.schemas import RING_AREAS, PlanArea, RingOut, TrainingRunRequest
+from .courses import _accepted_rows, _due_variations
 from .deps import get_current_user
+from .reviews import ENDGAME_DUE_MAX, _due_card_list
+
+# The most tactic cards read to count the due items
+TACTIC_DUE_MAX = 1000
 
 router = APIRouter(prefix="/training", tags=["training"])
 
@@ -53,6 +58,10 @@ async def today(
     db: AsyncSession = Depends(get_db),
 ) -> list[RingOut]:
     """Runs finished since the user's local midnight, per area in RING_AREAS."""
+    return await _rings(db, user)
+
+
+async def _rings(db: AsyncSession, user: User) -> list[RingOut]:
     since = day_start_utc(utcnow(), user.timezone)
     rows = await db.execute(
         select(TrainingRun.area, func.count())
@@ -63,3 +72,35 @@ async def today(
     goals = {"openings": user.goal_openings, "tactics": user.goal_tactics,
              "endgames": user.goal_endgames}
     return [RingOut(area=area, done=done.get(area, 0), goal=goals[area]) for area in RING_AREAS]
+
+
+async def _due_by_area(db: AsyncSession, user: User) -> dict[str, int]:
+    """Items due now, in what one training run is: opening variations, tactics, endgames."""
+    openings, rows_by_color = 0, {}
+    for course in await db.scalars(
+        select(OpeningCourse).where(OpeningCourse.user_id == user.id)
+    ):
+        if course.color not in rows_by_color:
+            rows_by_color[course.color] = await _accepted_rows(db, user.id, course.color)
+        openings += _due_variations(course.id, course.color, rows_by_color[course.color])
+    tactics = await _due_card_list(db, user, TACTIC_DUE_MAX, ["tactic"], 0)
+    endgames = await _due_card_list(db, user, ENDGAME_DUE_MAX, ["endgame"], 0)
+    return {
+        "openings": openings,
+        "tactics": len({c.tactic_id for c in tactics}),
+        "endgames": len({c.endgame_id for c in endgames}),
+    }
+
+
+@router.get("/plan", response_model=list[PlanArea])
+async def plan(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[PlanArea]:
+    """Today's rings plus what is due and what is left of each goal."""
+    due = await _due_by_area(db, user)
+    return [
+        PlanArea(**ring.model_dump(), due=due[ring.area],
+                 todo=min(max(ring.goal - ring.done, 0), due[ring.area]))
+        for ring in await _rings(db, user)
+    ]

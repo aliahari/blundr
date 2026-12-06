@@ -200,6 +200,12 @@ class RingOut(BaseModel):
     goal: int
 
 
+class PlanArea(RingOut):
+    """What is left to train today in one area, in ring units (redesign/design.md)."""
+    due: int
+    todo: int
+
+
 # --- Stats ---
 
 class StatsOverviewResponse(BaseModel):
