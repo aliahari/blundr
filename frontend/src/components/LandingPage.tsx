@@ -1,4 +1,8 @@
-import { IconRefresh, IconEye, IconLearn, IconLichess } from './icons';
+import {
+  IconEndgames, IconLichess, IconOpenings, IconStrategy, IconTactics,
+} from './icons';
+import Logo from './Logo';
+import Knight from './mascot/Knight';
 import { LICHESS_SIGN_IN_URL } from '../services/api';
 
 interface LandingPageProps {
@@ -6,40 +10,24 @@ interface LandingPageProps {
   signInError?: string | null;
 }
 
-const FEATURES = [
-  {
-    Icon: IconRefresh,
-    title: 'Automatic sync',
-    body: "Connect your Lichess account once. Blundr keeps fetching your new games in the background — no manual exporting.",
-  },
-  {
-    Icon: IconEye,
-    title: 'Engine-verified tactics',
-    body: "Every position is checked by Stockfish. The tactics you missed, and the ones you let your opponent have, are tagged by theme and shown on the board.",
-  },
-  {
-    Icon: IconLearn,
-    title: 'Spaced repetition training',
-    body: "Review flagged positions like an Anki deck. Miss one and it comes right back for another try in the same session.",
-  },
+const AREAS = [
+  { Icon: IconOpenings, name: 'Openings', body: 'Learn lines move by move, and see where your games left them.' },
+  { Icon: IconTactics, name: 'Tactics', body: 'Solve the tactics you missed, and the ones you let your opponent have.' },
+  { Icon: IconEndgames, name: 'Endgames', body: 'Play out the endings you let slip, until you can hold or win them.' },
+  { Icon: IconStrategy, name: 'Strategy', body: 'Better plans for your middlegames.', soon: true },
 ];
 
-/**
- * Public landing page shown to signed-out visitors, explaining what the
- * app does before asking them to sign in with Lichess.
- */
+/** The page signed-out visitors see: what Blundr trains, then Sign in with Lichess. */
 function LandingPage({ signInError }: LandingPageProps) {
   return (
     <div className="landing">
       <section className="landing-hero">
-        <h1 className="landing-hero-brand">Blund<span>r</span></h1>
-        <p className="landing-hero-tagline">
-          Learn from every mistake you make on Lichess.
-        </p>
+        <Logo size={48} wordmark />
+        <Knight pose="waving" size={160} className="landing-knight" />
+        <h1 className="landing-hero-tagline type-display-s">Learn from your own games.</h1>
         <p className="landing-hero-sub">
-          Blundr syncs your games, uses Stockfish to find the moves that cost
-          you the game, and trains your openings and tactics from them until
-          you stop making those mistakes.
+          Blundr reads your Lichess games, finds where they went wrong with Stockfish, and
+          turns that into training. Everything you practise comes from your own games.
         </p>
         {signInError && <p className="error-message" role="alert">{signInError}</p>}
         <div className="landing-cta">
@@ -50,15 +38,16 @@ function LandingPage({ signInError }: LandingPageProps) {
         <p className="landing-note">Blundr reads your public games. It never posts or plays for you.</p>
       </section>
 
-      <section className="landing-features">
-        {FEATURES.map(f => (
-          <div className="landing-feature" key={f.title}>
-            <div className="landing-feature-icon"><f.Icon size={22} /></div>
-            <h3>{f.title}</h3>
-            <p>{f.body}</p>
-          </div>
+      <ul className="landing-areas">
+        {AREAS.map(({ Icon, name, body, soon }) => (
+          <li className="card-outlined landing-area" key={name}>
+            <span className="icon-chip"><Icon size={24} /></span>
+            <h2 className="type-title-m">{name}</h2>
+            {soon && <span className="chip landing-soon">Coming soon</span>}
+            <p className="type-body-m">{body}</p>
+          </li>
         ))}
-      </section>
+      </ul>
     </div>
   );
 }
