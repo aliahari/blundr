@@ -75,6 +75,8 @@ class Settings(BaseSettings):
 
     # Default settings for game fetching
     DEFAULT_MAX_GAMES: int = 100
+    # How far back a user's first sync looks; later ones use their sync_days_back
+    FIRST_SYNC_DAYS: int = 365
     DEFAULT_GAME_TYPES: CsvList = ["rapid", "blitz", "classical"]
 
     _split_cors = field_validator("CORS_ORIGINS", mode="before")(_split_csv)

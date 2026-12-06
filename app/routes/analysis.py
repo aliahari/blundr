@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from ..config import settings
 from ..db import get_db
 from ..models.db_models import Blunder, User
 from ..models.schemas import (
@@ -310,7 +311,11 @@ async def sync_games(
 
     game_types = _json.loads(user.sync_game_types)
     until = _date.today()
-    since = until - _timedelta(days=user.sync_days_back)
+    # A first sync goes further back: a week can mean very few games for a new
+    # user (specs/features/redesign/design.md). Still the newest 100 at most.
+    days_back = (settings.FIRST_SYNC_DAYS if user.last_synced_at is None
+                 else user.sync_days_back)
+    since = until - _timedelta(days=days_back)
 
     from ..utils.exceptions import NoGamesFoundError
 
@@ -357,7 +362,10 @@ async def sync_games(
         # Older games may still need their moves.
         job = AnalysisJob(state="done")
         jobs[user.id] = job
-        await _mark_synced(user.id)
+        # A first sync that found nothing doesn't count: the next one (perhaps
+        # with other time controls) looks as far back again.
+        if user.last_synced_at is not None:
+            await _mark_synced(user.id)
         _start_sync_task(job, user.id, user.lichess_username, [], _with_token(lichess, token),
                          http_request.app.state.tactics_jobs)
         return AnalysisStatusResponse(state="done", last_synced_at=now.isoformat())
@@ -378,7 +386,7 @@ async def sync_games(
 
     logger.info(
         f"Sync started for user {user.id}: {len(to_analyze)} new games "
-        f"({len(done_ids)} already analyzed) over last {user.sync_days_back}d {game_types}"
+        f"({len(done_ids)} already analyzed) over last {days_back}d {game_types}"
     )
     return _status(job)
 

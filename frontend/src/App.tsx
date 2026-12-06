@@ -6,6 +6,7 @@ import {
 import { UserInfo } from './types';
 import LandingPage from './components/LandingPage';
 import HomePage from './pages/HomePage';
+import WelcomePage from './pages/WelcomePage';
 import {
   CourseLearnPage, CoursePage, CourseReviewPage, CourseVariationsPage, OpeningsColourPage,
   OpeningsLayout, RepertoirePage,
@@ -167,7 +168,18 @@ function App() {
           </>
         ) : (
           <Routes>
-            <Route path="/" element={<HomePage hasLichessAccount={Boolean(user.lichess_username)} name={displayName} />} />
+            <Route
+              path="/"
+              element={user.onboarded
+                ? <HomePage hasLichessAccount={Boolean(user.lichess_username)} name={displayName} />
+                : <Navigate to="/welcome" replace />}
+            />
+            <Route
+              path="/welcome"
+              element={user.onboarded
+                ? <Navigate to="/" replace />
+                : <WelcomePage onFinished={() => setUser(u => u && { ...u, onboarded: true })} />}
+            />
             <Route path="/train" element={<TrainPage isOwner={user.is_owner} />} />
             <Route path="/openings" element={<Navigate to="/openings/white" replace />} />
             <Route path="/openings/:color" element={<OpeningsLayout isOwner={user.is_owner} />}>

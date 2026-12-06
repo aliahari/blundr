@@ -21,7 +21,7 @@ interface Props {
 }
 
 /** The named line's SAN moves as UCI, for the course's spine. */
-function toUci(sans: string[]): string[] {
+export function toUci(sans: string[]): string[] {
   const chess = new Chess();
   return sans.map((san) => {
     const m = chess.move(san);

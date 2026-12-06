@@ -81,6 +81,9 @@ class User(Base):
     goal_openings: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
     goal_endgames: Mapped[int] = mapped_column(Integer, default=3, server_default="3")
     timezone: Mapped[str] = mapped_column(String(64), default="UTC", server_default="UTC")
+    # When the user finished or skipped onboarding (specs/features/redesign);
+    # NULL = /welcome is still to be shown
+    onboarded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     games: Mapped[list["AnalyzedGame"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
