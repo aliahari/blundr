@@ -124,7 +124,7 @@ function ComboChart({
             <g key={v}>
               <line
                 x1={PAD.left} x2={W - PAD.right} y1={yBar(v)} y2={yBar(v)}
-                stroke="var(--border)" strokeWidth="1" strokeDasharray="3 4" opacity="0.5"
+                stroke="var(--md-sys-color-outline-variant)" strokeWidth="1" strokeDasharray="3 4" opacity="0.5"
               />
               <text x={PAD.left - 6} y={yBar(v) + 3} textAnchor="end" className="chart-axis-text">
                 {v}
@@ -143,7 +143,7 @@ function ComboChart({
           {/* Baseline */}
           <line
             x1={PAD.left} x2={W - PAD.right} y1={yBar(0)} y2={yBar(0)}
-            stroke="var(--border)" strokeWidth="1"
+            stroke="var(--md-sys-color-outline-variant)" strokeWidth="1"
           />
 
           {/* Bars: rounded data-end anchored to the baseline */}
@@ -165,7 +165,7 @@ function ComboChart({
           {segments.map((seg, i) => (
             <polyline
               key={i} points={seg} fill="none"
-              stroke="var(--surface)" strokeWidth="4" opacity="0.6"
+              stroke="var(--md-sys-color-surface-container-low)" strokeWidth="4" opacity="0.6"
             />
           ))}
           {segments.map((seg, i) => (
@@ -196,7 +196,7 @@ function ComboChart({
           {hover !== null && points[hover].line !== null && (
             <circle
               cx={cx(hover)} cy={yLine(points[hover].line!)} r="4.5"
-              fill={lineColor} stroke="var(--surface)" strokeWidth="2"
+              fill={lineColor} stroke="var(--md-sys-color-surface-container-low)" strokeWidth="2"
             />
           )}
 

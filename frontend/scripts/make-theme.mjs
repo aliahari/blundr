@@ -72,7 +72,10 @@ function block(selector, dark) {
   return `${selector} {\n${lines.join('\n')}\n}\n`;
 }
 
+// Not per theme. The eval bar is White and Black, so it never flips.
 const shape = `:root {
+  --eval-white: #f2f5ef;
+  --eval-black: #2f352f;
   --md-sys-shape-corner-small: 8px;
   --md-sys-shape-corner-medium: 12px;
   --md-sys-shape-corner-large: 16px;

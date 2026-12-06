@@ -103,6 +103,8 @@
 }
 
 :root {
+  --eval-white: #f2f5ef;
+  --eval-black: #2f352f;
   --md-sys-shape-corner-small: 8px;
   --md-sys-shape-corner-medium: 12px;
   --md-sys-shape-corner-large: 16px;
