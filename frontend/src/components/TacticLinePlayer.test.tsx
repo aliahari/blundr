@@ -213,3 +213,40 @@ describe('TacticLinePlayer theme chips (teach-first.md, T3)', () => {
     expect(await chips('find')).toEqual(['Fork']);
   });
 });
+
+describe('TacticLinePlayer other accepted moves', () => {
+  // One trainee move, not asked (graded false): it plays itself and the line is done
+  const withAccepted = (accepted: string[] | null, card_type: TacticPractice['card_type'] = 'find'): TacticPractice => ({
+    ...practice(null), card_type,
+    moves: [{ uci: 'e2e4', san: 'e4', by: 'trainee', fen_before: START, card_id: null, graded: false, accepted }],
+  });
+
+  it('lists the others in SAN after solving, not the solution', async () => {
+    render(<TacticLinePlayer practice={withAccepted(['e2e4', 'd2d4', 'g1f3'])} mode="review" onNext={() => {}} />);
+    await screen.findByRole('link');
+    expect(screen.getByText('Also good: d4, Nf3.')).toBeTruthy();
+  });
+
+  it('says "Also safe" on an avoid card and caps the list', async () => {
+    const many = ['e2e4', 'a2a3', 'b2b3', 'c2c3', 'd2d3', 'f2f3', 'g2g3'];
+    render(<TacticLinePlayer practice={withAccepted(many, 'avoid')} mode="review" onNext={() => {}} />);
+    await screen.findByRole('link');
+    expect(screen.getByText('Also safe: a3, b3, c3, d3 and 2 more.')).toBeTruthy();
+  });
+
+  it('shows nothing when the solution is the only move', async () => {
+    render(<TacticLinePlayer practice={withAccepted(['e2e4'])} mode="review" onNext={() => {}} />);
+    await screen.findByRole('link');
+    expect(screen.queryByText(/Also (good|safe)/)).toBeNull();
+  });
+
+  it('is hidden before solving', async () => {
+    const asked: TacticPractice = {
+      ...practice(null),
+      moves: [{ uci: 'e2e4', san: 'e4', by: 'trainee', fen_before: START, card_id: 7, graded: true, accepted: ['e2e4', 'd2d4'] }],
+    };
+    render(<TacticLinePlayer practice={asked} mode="review" onNext={() => {}} />);
+    await screen.findByText('White to move.');
+    expect(screen.queryByText(/Also good/)).toBeNull();
+  });
+});

@@ -87,6 +87,27 @@ export function formatGameDate(playedAt: string): string {
   return utc(playedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+const MAX_ALTERNATIVES = 4;
+
+/** The other moves accepted on the line's first trainee move, in SAN ("Rf7+, Rf5"), so a
+ * different top move on the analysis board (which opens there) doesn't read as a
+ * contradiction. Empty when the solution was the only move. */
+export function alternatives(moves: TacticMove[]): string[] {
+  const first = moves.find((m) => m.by === 'trainee');
+  if (!first?.accepted) return [];
+  const sans: string[] = [];
+  for (const uci of first.accepted) {
+    if (uci === first.uci) continue;
+    try {
+      const game = new Chess(first.fen_before);
+      sans.push(game.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san);
+    } catch {
+      // not legal here: leave it out
+    }
+  }
+  return sans;
+}
+
 function isAsked(move: TacticMove, mode: Props['mode']): boolean {
   if (move.by !== 'trainee') return false;
   return mode === 'drill' || (move.graded && move.card_id !== null);
@@ -208,6 +229,7 @@ export default function TacticLinePlayer({ practice: t, mode, onFinished, onNext
   const askedCount = t.moves.filter((m) => isAsked(m, mode)).length;
   const badge = BADGE[t.card_type];
   const themes = themeChips(t, t.card_type !== 'find' && mode === 'review');
+  const others = alternatives(t.moves);
 
   let verdict: string;
   if (mode === 'drill') {
@@ -296,6 +318,13 @@ export default function TacticLinePlayer({ practice: t, mode, onFinished, onNext
                   {verdict}{' '}{numberedMoves(t.moves)}
                 </p>
                 {note && <p className="intro-note">{note}</p>}
+                {others.length > 0 && (
+                  <p className="muted tactic-alternatives">
+                    {t.card_type === 'avoid' ? 'Also safe' : 'Also good'}:{' '}
+                    {others.slice(0, MAX_ALTERNATIVES).join(', ')}
+                    {others.length > MAX_ALTERNATIVES ? ` and ${others.length - MAX_ALTERNATIVES} more` : ''}.
+                  </p>
+                )}
                 <div className="theme-chips" aria-label="Themes">
                   {themes.map((label) => <span key={label} className="theme-chip">{label}</span>)}
                 </div>

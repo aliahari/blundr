@@ -17,7 +17,10 @@
 export const ENGINE_VERSION = '19.0.1';
 export const ENGINE_URL = `/engine/stockfish-${ENGINE_VERSION.split('.')[0]}-lite-single.js`;
 export const ENGINE_SOURCE_URL = `https://github.com/nmrugg/stockfish.js/tree/v${ENGINE_VERSION}`;
-export const ANALYSIS_DEPTH = 16;
+/** 20, not 16: at 16 the lite net disagreed with the server's depth-18 puzzle lines more
+ * often; 20 takes about a second on most positions (worst seen: ~9 s), and lines stream in
+ * as it deepens. 22 took up to 30 s. */
+export const ANALYSIS_DEPTH = 20;
 export const MULTI_PV = 3;
 /** How long the engine may take to load before it counts as unavailable. */
 const LOAD_TIMEOUT_MS = 20000;
