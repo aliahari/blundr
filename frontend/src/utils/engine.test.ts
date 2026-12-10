@@ -72,7 +72,7 @@ describe('analyse', () => {
     analyse(START, () => {});
     expect(w.sent).toEqual([
       'uci', 'setoption name MultiPV value 3', 'isready',
-      `position fen ${START}`, 'go depth 16',
+      `position fen ${START}`, 'go depth 20',
     ]);
   });
 
@@ -81,7 +81,7 @@ describe('analyse', () => {
     analyse(START, (lines) => updates.push(lines));
     expect(await engineAvailable()).toBe(true);
     const w = FakeWorker.last!;
-    expect(w.sent.slice(-2)).toEqual([`position fen ${START}`, 'go depth 16']);
+    expect(w.sent.slice(-2)).toEqual([`position fen ${START}`, 'go depth 20']);
     w.emit('info depth 1 multipv 1 score cp 20 pv e2e4');
     expect(updates).toHaveLength(1);
   });
@@ -96,7 +96,7 @@ describe('analyse', () => {
     expect(first).toHaveLength(1);
 
     analyse(AFTER_E4, (lines, depth) => second.push({ lines, depth }));
-    expect(w.sent.slice(-3)).toEqual(['stop', `position fen ${AFTER_E4}`, 'go depth 16']);
+    expect(w.sent.slice(-3)).toEqual(['stop', `position fen ${AFTER_E4}`, 'go depth 20']);
     // The stopped search still talks until its bestmove
     w.emit('info depth 6 multipv 1 score cp 31 pv e2e4 e7e5');
     w.emit('bestmove e2e4');

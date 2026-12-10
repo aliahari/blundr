@@ -47,8 +47,9 @@ so the calls below marked *(call)* are the planner's.
   `setoption name MultiPV value 3`; parses `info … multipv N score cp|mate … pv …` lines into
   `{multipv, depth, scoreCp | mate, pv: uci[]}` (score from the side to move, converted to White's
   view for the bar); ignores lines of an older position (track a generation counter, since `stop`
-  answers asynchronously). `ANALYSIS_DEPTH = 16` *(call: strong enough to show tactics, done in
-  about a second on a laptop)*. A pure `parseInfo(line)` is exported for tests.
+  answers asynchronously). `ANALYSIS_DEPTH = 20` *(was 16; raised 2026-12-09 because the board
+  disagreed with tactic solutions (server: Stockfish 18 at depth 18); 20 is about a second on
+  most puzzle positions, ~9 s at worst, 22 up to 30 s)*. A pure `parseInfo(line)` is exported for tests.
 - If the worker fails to load (old browser, file missing): the board still works, the engine panel
   says "Engine unavailable".
 

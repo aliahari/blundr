@@ -3,6 +3,7 @@ A new user's first sync (specs/features/redesign/design.md, "Onboarding"): it lo
 year back instead of sync_days_back, and its tactics don't wait for the sync to end.
 """
 import sqlite3
+import time
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -40,6 +41,16 @@ def _synced_since(headers) -> date:
     finally:
         app.dependency_overrides.pop(get_game_service, None)
     return lichess.since[0]
+
+
+def _wait_for_sync(headers) -> None:
+    """Until the sync's background task (the move backfill) has ended: while it runs, another
+    sync reports it instead of fetching (slow CI runners lose that race)."""
+    for _ in range(200):
+        if not client.get("/api/analysis/status", headers=headers).json()["sync_running"]:
+            return
+        time.sleep(0.05)
+    raise AssertionError("the first sync never finished")
 
 
 def test_first_sync_looks_a_year_back():
@@ -105,4 +116,5 @@ def test_a_first_sync_that_found_nothing_is_still_to_come():
     user changes them, must look a year back too, not be skipped or look a week back."""
     h = make_user("firstsync_empty")
     _synced_since(h)
+    _wait_for_sync(h)
     assert _synced_since(h) == date.today() - timedelta(days=365)

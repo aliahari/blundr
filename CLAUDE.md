@@ -374,7 +374,7 @@ Analysis board (specs/features/analysis-board/): `components/AnalyseButton.tsx` 
 `AnalysisBoard.tsx` (modal; both sides move, one flat line of moves) at a board's position. A board
 shows the button only while no graded or drilled answer is pending (the spec's table). The engine
 runs in the browser: `utils/engine.ts`, one lazy Web Worker with Stockfish's single-threaded lite
-WebAssembly build, MultiPV 3 to depth 16, never the server engine. Its files are committed in
+WebAssembly build, MultiPV 3 to depth 20, never the server engine. Its files are committed in
 `frontend/public/engine/` (GPL-3: `COPYING.txt` beside them, the board links to the source);
 update them with `scripts/copy-engine.mjs` and `ENGINE_VERSION`.
 
@@ -448,6 +448,11 @@ of a week-long session's usage was re-reading its own history). So:
 ## Project log
 
 Newest first. What a fresh session needs to know that the code and specs don't already say.
+
+- **2026-12-09 · Analysis board at depth 20; "Also good" after a tactic (PR pending).** No schema
+  change. The board's lite net at depth 16 disagreed with puzzle solutions (server: SF 18 at depth
+  18) on 6 of 82 production tactics, mostly equal alternatives; one missed mate (tactic 70) the
+  lite net misses at any depth. A solved tactic now lists the first move's other accepted moves.
 
 - **2026-12-06 · Redesign 4/4: onboarding (PR pending).** Schema change (`users.onboarded_at`, set
   for every existing user as the column is added): back up the production DB before deploy.
