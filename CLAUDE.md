@@ -170,7 +170,7 @@ first touches it. Don't add a second module-level `TestClient`.
   - `services/tactic_explanations.py` — Claude explains each `missed` / `allowed` tactic in
     two parts (`ai_best_move` / `ai_your_move` on `tactics`, `TACTIC_PROMPT_VERSION`), a third
     batch kind in the explanation worker (`ExplanationBatch.kind="tactic"`, custom ids
-    `tc-<id>-<detector_version>`, at most 500 a batch); shown after solving (`ai_explanation`,
+    `tc-<id>-<detector_version>`, at most 500 a batch); shown on the teaching card (`ai_explanation`,
     only while `ai_detector_version` matches), else the rule-built line
     (specs/features/03-tactics/tactics-polish.md).
   - `GET /reviews/tactic?after=<tactic id>`: never the same game moment (that tactic, or its
@@ -184,9 +184,10 @@ first touches it. Don't add a second module-level `TestClient`.
     reviewed or introduced; the frontend shows `TacticTeachCard` (ungraded, no ring run) instead
     of the puzzle. `POST /reviews/tactic/{id}/taught` sets `Tactic.taught_at` and introduces its
     cards for tomorrow (no `ReviewLog`); `_items_started_today` counts a tactic by `taught_at`
-    and leaves a taught tactic's later answers out. In the quiz, repeating `played_uci` on a
-    find/avoid card brings the explanation back, other wrong moves get "Why?", and spot/avoid
-    theme chips read "Their tactic: …". Woodpecker is unchanged.
+    and leaves a taught tactic's later answers out. The explanation is written about the game,
+    so the quiz and Woodpecker don't show it (the Analyse board does that job); the one
+    exception is repeating `played_uci` on a find/avoid card. Spot/avoid theme chips read
+    "Their tactic: …".
   - `services/tactic_payload.py` — `tactic_payload(db, tactic, card_type, cards=None)`: the
     board payload of one tactic, shared by `/reviews/tactic` (with its cards) and Woodpecker
     (no cards: nothing graded).

@@ -18,7 +18,10 @@ import { BOARD_DARK, BOARD_LIGHT, RIGHT_ARROW } from '../utils/boardColors';
  * review queue and Woodpecker drills (woodpecker.md). The other side's moves play
  * themselves; on an asked move any accepted move is right, anything else is wrong,
  * and after a wrong move the answer is shown and the line goes on once you play it.
- * The theme and the explanation only show after the last move (R3.5).
+ * The theme only shows after the last move (R3.5). The explanation is written about
+ * the game (the move played there and the reply to it), so the puzzle doesn't show it:
+ * the teaching card does, and the analysis board covers the rest. The one exception is
+ * replaying the game move itself, where the explanation is about that very move.
  *
  * review: asks only the due (graded) moves, sends each answer as soon as it is
  * played and posts the tactics ring run at the end.
@@ -119,7 +122,7 @@ export default function TacticLinePlayer({ practice: t, mode, onFinished, onNext
   const [fen, setFen] = useState(t.start_fen);
   const [played, setPlayed] = useState<string | null>(null); // the wrong move just tried
   const [repeated, setRepeated] = useState(false); // ...and it was the game move (review, teach-first.md)
-  const [why, setWhy] = useState(false); // the explanation is open (review)
+  const [why, setWhy] = useState(false); // the explanation was shown this run (game move replayed)
   const [note, setNote] = useState<string | null>(null); // another accepted move was played
   const [missed, setMissed] = useState(0); // asked moves answered wrong
   const [result, setResult] = useState<DrillResult | null>(null);
@@ -208,7 +211,7 @@ export default function TacticLinePlayer({ practice: t, mode, onFinished, onNext
       if (mode === 'review' && move.card_id !== null) save(move.card_id, false);
     }
     // Review: the move played in the game (find / avoid, first asked move) brings the
-    // explanation back; any other wrong move offers "Why?" (teach-first.md, T2)
+    // explanation back (teach-first.md, T2); other wrong moves don't show it
     const again = mode === 'review' && t.card_type !== 'spot' && uci === t.played_uci
       && t.moves.findIndex((m) => isAsked(m, mode)) === index;
     setRepeated(again);
@@ -301,14 +304,6 @@ export default function TacticLinePlayer({ practice: t, mode, onFinished, onNext
                 <span className="sym move-good">{move.san}</span>. Play it to go on.
               </p>
             )}
-            {phase === 'wrong' && mode === 'review' && !repeated && (
-              <>
-                <p className="tactic-why">
-                  <button type="button" className="tactic-why-link" onClick={() => setWhy((w) => !w)}>Why?</button>
-                </p>
-                {why && <TacticExplanation practice={t} />}
-              </>
-            )}
 
             {note && phase !== 'done' && <p className="intro-note">{note}</p>}
 
@@ -328,16 +323,7 @@ export default function TacticLinePlayer({ practice: t, mode, onFinished, onNext
                 <div className="theme-chips" aria-label="Themes">
                   {themes.map((label) => <span key={label} className="theme-chip">{label}</span>)}
                 </div>
-                {mode === 'review' ? (
-                  <>
-                    {!why && (
-                      <p className="tactic-why">
-                        <button type="button" className="tactic-why-link" onClick={() => setWhy(true)}>Why?</button>
-                      </p>
-                    )}
-                    {why && <TacticExplanation practice={t} />}
-                  </>
-                ) : <TacticExplanation practice={t} />}
+                {why && <TacticExplanation practice={t} mistakeFirst />}
                 <p className="tactic-game">
                   <a href={`https://lichess.org/${t.lichess_game_id}`} target="_blank" rel="noopener noreferrer">
                     Your game vs {t.opponent} · {formatGameDate(t.played_at)} · move {t.move_number}

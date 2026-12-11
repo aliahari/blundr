@@ -1998,8 +1998,6 @@ body {
 .teach-played { color: var(--md-sys-color-error); font-weight: 600; }
 .teach-stepper { display: flex; align-items: center; justify-content: center; gap: 0.75rem; margin-top: 0.5rem; }
 .teach-stepper .line-moves { margin: 0; min-width: 8rem; text-align: center; }
-.tactic-why { margin: 0.4rem 0; }
-.tactic-why-link { background: none; border: 0; padding: 0; color: var(--md-sys-color-primary); cursor: pointer; text-decoration: underline; font: inherit; }
 .tactic-game a { color: var(--md-sys-color-primary); }
 
 /* Strategy and Endgames before their phases ship */

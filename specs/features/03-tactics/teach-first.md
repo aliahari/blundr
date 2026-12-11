@@ -106,12 +106,13 @@ Today's puzzle flow, with these changes in review mode only (Woodpecker: none):
   is `t.played_uci`: graded wrong as now, and the panel shows "That's the move you played in the
   game." followed by the teaching panel (the two explanation parts, or the fallback text), above
   today's "The move here is X. Play it to go on." The board flow doesn't change.
-- **Other wrong move.** Today's text, plus a "Why?" button that opens the same panel inline.
-- **After solving.** The explanation is collapsed behind "Why?" (open by default when the panel
-  was already shown during this run) *(call: the player has read it on the teaching card; showing
-  it after every solve was the reason the solved screen felt long)*. Theme chips, game link,
-  history strip, Next and Analyse as today.
-- `spot` cards have no game move of the player's to repeat; they get only the "Why?" link.
+- **Other wrong move.** Today's text, no explanation.
+- **After solving.** No explanation, unless it was shown during this run (the game move
+  replayed) *(call, 2026-12-11: the explanation is written about the game — the move played
+  there and the reply to it — so in the puzzle it often didn't fit; the teaching card shows it,
+  and the Analyse board covers why another move fails. The "Why?" link is gone; Woodpecker
+  doesn't show it either)*. Theme chips, game link, history strip, Next and Analyse as today.
+- `spot` cards have no game move of the player's to repeat, so they never show it.
 
 ## T3: theme chip
 
