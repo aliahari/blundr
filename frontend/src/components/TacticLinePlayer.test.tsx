@@ -74,38 +74,19 @@ describe('TacticLinePlayer after solving', () => {
     await screen.findByRole('link');
     expect(screen.getByText('AVOID')).toBeTruthy();
     expect(screen.getByText('vs alice')).toBeTruthy();
-    fireEvent.click(screen.getByText('Why?'));
-    expect(screen.getByText(/In the game you played e3, which allowed a tactic\./)).toBeTruthy();
   });
 });
 
-describe('TacticLinePlayer explanation by Claude', () => {
+describe('TacticLinePlayer explanation (written about the game, so not in the puzzle)', () => {
   const AI = { best_move: 'Nf7 forks king and queen.', your_move: 'Qe2 let the knight jump in.' };
 
-  it('shows both labelled parts after the last move', async () => {
-    render(<TacticLinePlayer practice={{ ...practice(null), ai_explanation: AI }} mode="review" onNext={() => {}} />);
+  it.each(['review', 'drill'] as const)('is not shown after a clean solve in %s mode', async (mode) => {
+    render(<TacticLinePlayer practice={{ ...practice(null), explanation: 'Nf7 forks', ai_explanation: AI }} mode={mode} onNext={() => {}} />);
     await screen.findByRole('link');
-    expect(screen.queryByText(AI.best_move)).toBeNull(); // behind "Why?" after a clean solve
-    fireEvent.click(screen.getByText('Why?'));
-    expect(screen.getByText('The best move')).toBeTruthy();
-    expect(screen.getByText(AI.best_move)).toBeTruthy();
-    expect(screen.getByText('Your move in the game')).toBeTruthy();
-    expect(screen.getByText(AI.your_move)).toBeTruthy();
+    expect(screen.queryByText(AI.best_move)).toBeNull();
     expect(screen.queryByText(/In the game you played/)).toBeNull();
-  });
-
-  it('labels a spot card with their winning move, in drill mode too', async () => {
-    render(<TacticLinePlayer practice={{ ...practice(null), card_type: 'spot', ai_explanation: AI }} mode="drill" onNext={() => {}} />);
-    await screen.findByRole('link');
-    expect(screen.getByText('Their winning move')).toBeTruthy();
-  });
-
-  it('keeps the old line without one', async () => {
-    render(<TacticLinePlayer practice={{ ...practice(null), explanation: 'Nf7 forks', ai_explanation: null }} mode="review" onNext={() => {}} />);
-    await screen.findByRole('link');
-    fireEvent.click(screen.getByText('Why?'));
-    expect(screen.getByText('In the game you played e3 instead. Nf7 forks.')).toBeTruthy();
-    expect(screen.queryByText('The best move')).toBeNull();
+    expect(screen.queryByText('Why?')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Analyse' })).toBeTruthy();
   });
 
   it('never shows before the puzzle is solved', async () => {
@@ -139,7 +120,7 @@ describe('TacticLinePlayer Analyse button', () => {
   });
 });
 
-describe('TacticLinePlayer repeated game move and Why? (teach-first.md, T2)', () => {
+describe('TacticLinePlayer repeated game move (teach-first.md, T2)', () => {
   const AI = { best_move: 'BEST TEXT', your_move: 'YOUR TEXT' };
   // One asked move, e4; the game move was e3
   const quiz = (card_type: TacticPractice['card_type'] = 'find'): TacticPractice => ({
@@ -161,22 +142,21 @@ describe('TacticLinePlayer repeated game move and Why? (teach-first.md, T2)', ()
     expect(screen.queryByText('Why?')).toBeNull();
   });
 
-  it('another wrong move shows only Why?, which opens the explanation', async () => {
+  it('another wrong move shows no explanation', async () => {
     render(<TacticLinePlayer practice={quiz()} mode="review" onNext={() => {}} />);
     await screen.findByText('White to move.');
     drop('a2', 'a3');
     expect(screen.queryByText(GAME_MOVE)).toBeNull();
     expect(screen.queryByText('YOUR TEXT')).toBeNull();
-    fireEvent.click(screen.getByText('Why?'));
-    expect(screen.getByText('YOUR TEXT')).toBeTruthy();
+    expect(screen.queryByText('Why?')).toBeNull();
   });
 
-  it('a spot card has no game move text, only Why?', async () => {
+  it('a spot card has no game move text and no explanation', async () => {
     render(<TacticLinePlayer practice={quiz('spot')} mode="review" onNext={() => {}} />);
     await screen.findByText('White to move.');
     drop('e2', 'e3');
     expect(screen.queryByText(GAME_MOVE)).toBeNull();
-    expect(screen.getByText('Why?')).toBeTruthy();
+    expect(screen.queryByText('YOUR TEXT')).toBeNull();
   });
 
   it('after a run where it was shown, the explanation stays open once solved', async () => {
